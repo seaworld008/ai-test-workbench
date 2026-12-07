@@ -257,7 +257,7 @@ export const DISCOVERY_TOOLS = [
         target: { type: 'string', description: 'Target repository or QA directory' },
         repo: { type: 'string', description: 'Optional host source directory path' },
         repos: { type: 'array', items: { type: 'string' }, description: 'Optional list of frontend/backend source repository paths' },
-        maxScanFiles: { type: 'integer', minimum: 100, maximum: 200000, description: 'Per-repository source scan file budget (default: 16000)' },
+        maxScanFiles: { type: 'integer', minimum: 100, maximum: 200000, description: 'Per-repository source scan file budget (default: 32000)' },
         engine: {
           type: 'string',
           enum: ['auto', 'builtin', 'codebase-memory-mcp'],
@@ -265,10 +265,19 @@ export const DISCOVERY_TOOLS = [
         },
         query: {
           type: 'string',
-          description: 'Optional composite graph query (symbols, callers/callees, hotspots) returned alongside CodeMap sync',
+          description: 'Optional composite graph + data atlas query (routes, APIs, chains, tables, enums, metrics, warnings)',
         },
+        schemaPath: {
+          type: 'string',
+          description: 'Optional DB schema snapshot JSON (information_schema export) or .sql DDL path to fuse into Data Atlas',
+        },
+        semanticRulesPath: {
+          type: 'string',
+          description: 'Optional semantic-rules.json path overriding table roles, business metrics, excluded actors, and caveats',
+        },
+        noHtml: { type: 'boolean', description: 'Skip writing offline knowledge/atlas-viewer.html interactive viewer' },
         qaDir: { type: 'string', description: 'Optional QA subdirectory name or path' },
-        force: { type: 'boolean', description: 'Force rewrite of code-map.json and SYSTEM_MAP.md even if unchanged' },
+        force: { type: 'boolean', description: 'Force rewrite of code-map.json, SYSTEM_MAP.md, and Data Atlas even if unchanged' },
         noSyncImpact: { type: 'boolean', description: 'Skip auto-updating impact-map.auto.json suggestions' },
         lang: { type: 'string', enum: ['zh', 'en'], description: 'Output language code (zh or en)' },
       },
@@ -292,12 +301,17 @@ export const DISCOVERY_TOOLS = [
       pushOpt(a, '--max-scan-files', args.maxScanFiles);
       pushOpt(a, '--engine', args.engine);
       pushOpt(a, '--query', args.query);
+      pushOpt(a, '--schema', args.schemaPath);
+      pushOpt(a, '--semantic-rules', args.semanticRulesPath);
       pushOpt(a, '--qa-dir', args.qaDir);
+      pushBool(a, '--no-html', args.noHtml);
       pushBool(a, '--force', args.force);
       pushBool(a, '--no-sync-impact', args.noSyncImpact);
       return a;
     },
-    nextActions: () => ['Read aitest://project/{target}/system-map for uncovered routes, dynamic routes, and convergent defects.'],
+    nextActions: () => [
+      'Read aitest://project/{target}/system-map for routes/services and aitest://project/{target}/data-atlas for entity roles, enums, metrics, and caveats.',
+    ],
   },
   {
     name: 'aitest_mcp_hub',

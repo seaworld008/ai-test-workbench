@@ -1,27 +1,31 @@
 // @ts-check
+import {
+  extractJavaEntityDetails,
+  extractJavaEnumDetails,
+  extractPythonDataDetails,
+  extractScheduledAnnotations,
+  extractSqlDdlDetails,
+  extractTsAndPrismaDetails,
+  toSnakeCase,
+} from './data-extractor.mjs';
+import { extractPhpEndpointsAndEntities } from './php-extractor.mjs';
 import { extractPythonEndpointsAndEntities, extractSqlCreateTableNames } from './python-extractor.mjs';
 import { convertBracketSegment, normalizeRoutePath } from './route-matcher.mjs';
 import { extractMybatisXmlEntities, extractSpringEndpointsAndEntities } from './spring-extractor.mjs';
-
-/**
- * Converts a PascalCase/camelCase identifier to `snake_case` (for TypeORM `@Entity()` class inference).
- * @param {string} name
- * @returns {string}
- */
-function toSnakeCase(name) {
-  return String(name || '')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .toLowerCase();
-}
 
 /**
  * @typedef {{ method: string, path: string, file: string, framework: string, packageName?: string, packagePrefixes?: string[], aliasedPaths?: string[] }} BackendEndpoint
  * @typedef {{ table: string, file: string, source: string, namespace?: string }} DbEntity
  * @typedef {{ relFile: string, packageName: string, className: string, fqcn: string, imports: string[], superTypes: string[], fieldTypes: string[], isController: boolean, isService: boolean, isMapper: boolean, isEntity: boolean }} JavaFileMeta
  * @typedef {{ file: string, namespace: string, tables: string[] }} MybatisMapperMeta
- * @typedef {{ relFile: string, ext: string, text: string }} BackendAdapterContext
- * @typedef {{ endpoints?: BackendEndpoint[], entities?: DbEntity[], javaMeta?: JavaFileMeta | null, mybatisMapper?: MybatisMapperMeta | null }} BackendAdapterResult
+ * @typedef {{ relFile: string, ext: string, text: string, tablePrefix?: string }} BackendAdapterContext
+ * @typedef {{
+ *   endpoints?: BackendEndpoint[], entities?: DbEntity[], javaMeta?: JavaFileMeta | null, mybatisMapper?: MybatisMapperMeta | null,
+ *   dataEntities?: import('./data-extractor.mjs').ExtractedDataEntity[],
+ *   relations?: import('./data-extractor.mjs').ExtractedRelation[],
+ *   domainEnums?: import('./data-extractor.mjs').ExtractedDomainEnum[],
+ *   scheduledJobs?: import('./data-extractor.mjs').ExtractedScheduledJob[],
+ * }} BackendAdapterResult
  * @typedef {{ id: string, description?: string, extract: (ctx: BackendAdapterContext) => BackendAdapterResult | null | undefined }} BackendCodeMapAdapter
  */
 
@@ -52,9 +56,15 @@ export const BUILTIN_BACKEND_ADAPTERS = [
   },
   {
     id: 'spring',
-    description: 'Java/Kotlin Spring MVC mappings (class header/body split, @FeignClient skip) & JPA/MyBatis entities',
+    description: 'Java/Kotlin Spring MVC mappings (class header/body split, @FeignClient skip) & JPA/MyBatis entities/enums/jobs',
     extract({ relFile, ext, text }) {
-      return extractSpringEndpointsAndEntities(relFile, ext, text);
+      const base = extractSpringEndpointsAndEntities(relFile, ext, text);
+      if (ext !== '.java' && ext !== '.kt') return base;
+      const dataEntities = extractJavaEntityDetails(relFile, text);
+      const domainEnums = extractJavaEnumDetails(relFile, text);
+      const scheduledJobs = extractScheduledAnnotations(relFile, text);
+      if (!base && dataEntities.length === 0 && domainEnums.length === 0 && scheduledJobs.length === 0) return null;
+      return { ...(base || {}), dataEntities, domainEnums, scheduledJobs };
     },
   },
   {
@@ -113,7 +123,8 @@ export const BUILTIN_BACKEND_ADAPTERS = [
           entities.push({ table, file: relFile, source: 'typeorm' });
         }
       }
-      return { endpoints, entities };
+      const tsMeta = extractTsAndPrismaDetails(relFile, ext, text);
+      return { endpoints, entities, dataEntities: tsMeta.dataEntities, relations: tsMeta.relations, domainEnums: tsMeta.domainEnums };
     },
   },
   {
@@ -134,7 +145,9 @@ export const BUILTIN_BACKEND_ADAPTERS = [
     description: 'Python FastAPI / Flask / Blueprint / aiohttp / Starlette / Django routes & ORM/DDL entities',
     extract({ relFile, ext, text }) {
       if (ext !== '.py') return null;
-      return extractPythonEndpointsAndEntities({ relFile, text });
+      const base = extractPythonEndpointsAndEntities({ relFile, text });
+      const rich = extractPythonDataDetails(relFile, text);
+      return { ...(base || {}), ...rich };
     },
   },
   {
@@ -169,36 +182,37 @@ export const BUILTIN_BACKEND_ADAPTERS = [
   },
   {
     id: 'php',
-    description: 'PHP Laravel / ThinkPHP Route::get|post|put|delete|any',
-    extract({ relFile, ext, text }) {
+    description: 'PHP ThinkPHP/FastAdmin convention controllers, Model/Db entities, ORM relations, Laravel routes & domain enums',
+    extract({ relFile, ext, text, tablePrefix }) {
       if (ext !== '.php') return null;
-      /** @type {BackendEndpoint[]} */
-      const endpoints = [];
-      for (const m of text.matchAll(/Route::(get|post|put|delete|any)\s*\(\s*['"]([^'"]+)['"]/g)) {
-        endpoints.push({ method: m[1].toUpperCase(), path: normalizeRoutePath(m[2]), file: relFile, framework: 'php' });
-      }
-      return { endpoints };
+      const out = extractPhpEndpointsAndEntities({ relFile, text, tablePrefix: tablePrefix || '' });
+      return {
+        endpoints: out.endpoints,
+        entities: out.entities,
+        dataEntities: out.dataEntities,
+        relations: out.relations,
+        domainEnums: out.enums,
+      };
     },
   },
   {
     id: 'prisma',
-    description: 'Prisma schema model declarations',
+    description: 'Prisma schema model & @relation declarations',
     extract({ relFile, ext, text }) {
       if (ext !== '.prisma') return null;
-      /** @type {DbEntity[]} */
-      const entities = [];
-      for (const m of text.matchAll(/^\s*model\s+([A-Za-z0-9_]+)\s*\{/gm)) {
-        entities.push({ table: m[1], file: relFile, source: 'prisma' });
-      }
-      return { entities };
+      const tsMeta = extractTsAndPrismaDetails(relFile, ext, text);
+      const entities = tsMeta.dataEntities.map((d) => ({ table: d.table, file: relFile, source: 'prisma' }));
+      return { entities, dataEntities: tsMeta.dataEntities, relations: tsMeta.relations, domainEnums: tsMeta.domainEnums };
     },
   },
   {
     id: 'sql',
-    description: 'SQL CREATE TABLE DDL declarations',
+    description: 'SQL CREATE TABLE DDL declarations, column comments & REFERENCES foreign keys',
     extract({ relFile, ext, text }) {
       if (ext !== '.sql') return null;
-      return { entities: extractSqlCreateTableNames(text).map((table) => ({ table, file: relFile, source: 'sql' })) };
+      const ddl = extractSqlDdlDetails(relFile, text);
+      const entities = extractSqlCreateTableNames(text).map((table) => ({ table, file: relFile, source: 'sql' }));
+      return { entities, dataEntities: ddl.dataEntities, relations: ddl.relations };
     },
   },
 ];

@@ -2,16 +2,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadAndValidateAitestConfigFile } from '../core/config.mjs';
-import { redactSecrets } from '../core/redact.mjs';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
 import { buildLabeledRepoRoots, collectSpringAutoConfigRegistry } from '../impact/global-infra-guard.mjs';
 import { buildGraphImpactIndex, loadGraphImpactIndex } from '../impact/graph-index.mjs';
 import { serializeGraphImpactIndex } from '../impact/graph-index-codec.mjs';
-import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 import { DEFAULT_PER_REPO_SCAN_FILES, indexQaSpecs, indexRepositoriesSource } from './adapters.mjs';
+import { generateDataAtlasHtml } from './atlas-viewer.mjs';
+import { buildLivingDataAtlas, generateDataAtlasMarkdown } from './data-atlas.mjs';
 import { mergeLivingCodeMap } from './merger.mjs';
 import { queryGraphComposite, resolveGraphSnapshot } from './providers/registry.mjs';
+import { buildCompositeCodeMapQuery } from './query.mjs';
 import { generateLivingSystemMapMarkdown, syncImpactMapFromCodeMap } from './reporter.mjs';
+import { loadSchemaSnapshot, loadSemanticRules } from './schema-ingest.mjs';
+
+export { buildCompositeCodeMapQuery };
 
 /** @param {string} filePath @returns {any} */
 function readJsonOptional(filePath) {
@@ -23,10 +27,15 @@ function readJsonOptional(filePath) {
   }
 }
 
-/** @param {unknown} val @param {number} [maxLen] @returns {string} */
-function cleanMeta(val, maxLen = 260) {
-  const s = sanitizeUntrustedCodeMetadata(redactSecrets(String(val ?? ''))).replace(/\s+/g, ' ').trim();
-  return s.length > maxLen ? s.slice(0, maxLen) : s;
+/** @param {string | null | undefined} raw @param {string} defaultRoot @param {string} qaDir @returns {string} */
+function resolveOptionalFile(raw, defaultRoot, qaDir) {
+  if (!raw || !String(raw).trim()) return '';
+  const s = String(raw).trim();
+  if (path.isAbsolute(s)) return s;
+  const fromCwd = path.resolve(process.cwd(), s);
+  if (fs.existsSync(fromCwd)) return fromCwd;
+  const fromParent = path.resolve(defaultRoot, s);
+  return fs.existsSync(fromParent) ? fromParent : path.resolve(qaDir, s);
 }
 
 /** @param {string | string[] | undefined} raw @param {string} baseDir @returns {string[]} */
@@ -106,161 +115,13 @@ export function resolveCodeMapInputs(qaDir, existingMap, options) {
   const apiPrefixes = [...new Set([...(options.apiPrefixes || []), ...(cfg.apiPrefixes || [])])];
   const codeMapConfig = cfg.codeMap || {};
   const engine = String(options.engine || codeMapConfig.engine || 'auto').trim() || 'auto';
-  return { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig };
+  const schemaPath = resolveOptionalFile(/** @type {any} */ (options).schemaPath || codeMapConfig.schemaPath, defaultRoot, qaDir);
+  const semanticRulesPath = resolveOptionalFile(/** @type {any} */ (options).semanticRulesPath || codeMapConfig.semanticRulesPath, defaultRoot, qaDir);
+  return { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath };
 }
 
 /**
- * Builds a bounded, sanitized 1-call composite full-stack query view over merged `codeMap`,
- * `graphImpactIndex`, and optional live CBM `queryGraphComposite` results.
- * @param {string} rawQuery
- * @param {Record<string, any>} codeMap
- * @param {Record<string, any>} graphIndex
- * @param {Record<string, any> | null} [liveQueryRes]
- */
-export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQueryRes = null) {
-  const query = cleanMeta(rawQuery, 160);
-  const needle = query.toLowerCase();
-  if (!needle) {
-    return {
-      query: '', mode: 'builtin-fallback', matchedRoutes: [], matchedApis: [], matchedServiceChains: [],
-      symbols: [], hotspots: [], callers: {}, callees: {}, truncated: false,
-    };
-  }
-
-  /** @param {unknown} v */
-  const hit = (v) => String(v ?? '').toLowerCase().includes(needle);
-
-  const matchedRoutes = Object.values(codeMap?.routes || {})
-    .filter((r) => !r.stale && (hit(r.route) || hit(r.frontendFile) || (r.linkedApis || []).some(hit) || (r.linkedBackendFiles || []).some(hit) || (r.linkedDbTables || []).some(hit)))
-    .slice(0, 15)
-    .map((r) => ({
-      route: cleanMeta(r.route, 200),
-      frontendFile: r.frontendFile ? cleanMeta(r.frontendFile, 260) : null,
-      linkedApis: (r.linkedApis || []).slice(0, 8).map((/** @type {string} */ a) => cleanMeta(a, 200)),
-      linkedBackendFiles: (r.linkedBackendFiles || []).slice(0, 6).map((/** @type {string} */ b) => cleanMeta(b, 260)),
-      linkedDbTables: (r.linkedDbTables || []).slice(0, 8).map((/** @type {string} */ t) => cleanMeta(t, 120)),
-      coveringSpecs: (r.coveringSpecs || []).slice(0, 8).map((/** @type {string} */ s) => cleanMeta(s, 260)),
-    }));
-
-  const matchedApis = Object.entries(codeMap?.apis || {})
-    .filter(([k, api]) => hit(k) || hit(api?.path) || hit(api?.controllerFile) || hit(api?.controllerMethod) || (api?.frontendApiFiles || []).some(hit) || (api?.frontendFnNames || []).some(hit) || (api?.linkedDbTables || []).some(hit))
-    .slice(0, 20)
-    .map(([key, api]) => ({
-      key: cleanMeta(key, 240),
-      method: cleanMeta(api?.method || 'ANY', 16),
-      path: cleanMeta(api?.path || '', 200),
-      controllerFile: api?.controllerFile ? cleanMeta(api.controllerFile, 260) : null,
-      controllerMethod: api?.controllerMethod ? cleanMeta(api.controllerMethod, 120) : null,
-      frontendApiFiles: (api?.frontendApiFiles || []).slice(0, 6).map((/** @type {string} */ f) => cleanMeta(f, 260)),
-      frontendFnNames: (api?.frontendFnNames || []).slice(0, 8).map((/** @type {string} */ fn) => cleanMeta(fn, 120)),
-      linkedRoutes: (api?.linkedRoutes || []).slice(0, 8).map((/** @type {string} */ rt) => cleanMeta(rt, 200)),
-      linkedDbTables: (api?.linkedDbTables || []).slice(0, 8).map((/** @type {string} */ tb) => cleanMeta(tb, 120)),
-    }));
-
-  const matchedServiceChains = (Array.isArray(codeMap?.serviceChains) ? codeMap.serviceChains : [])
-    .filter((ch) =>
-      hit(ch.route) || hit(ch.viewFile) || hit(ch.apiPath) || hit(ch.apiFnName) ||
-      hit(ch.controllerFile) || hit(ch.controllerMethod) ||
-      (ch.serviceFiles || []).some(hit) || (ch.feignFiles || []).some(hit) || (ch.dbTables || []).some(hit)
-    )
-    .slice(0, 15)
-    .map((ch) => ({
-      route: cleanMeta(ch.route, 200),
-      viewFile: ch.viewFile ? cleanMeta(ch.viewFile, 260) : null,
-      apiMethod: cleanMeta(ch.apiMethod || 'ANY', 16),
-      apiPath: cleanMeta(ch.apiPath, 200),
-      apiFnName: ch.apiFnName ? cleanMeta(ch.apiFnName, 120) : null,
-      controllerFile: ch.controllerFile ? cleanMeta(ch.controllerFile, 260) : null,
-      controllerMethod: ch.controllerMethod ? cleanMeta(ch.controllerMethod, 120) : null,
-      serviceFiles: (ch.serviceFiles || []).slice(0, 6).map((/** @type {string} */ s) => cleanMeta(s, 260)),
-      feignFiles: (ch.feignFiles || []).slice(0, 6).map((/** @type {string} */ f) => cleanMeta(f, 260)),
-      dbTables: (ch.dbTables || []).slice(0, 8).map((/** @type {string} */ t) => cleanMeta(t, 120)),
-      coveringSpecs: (ch.coveringSpecs || []).slice(0, 6).map((/** @type {string} */ s) => cleanMeta(s, 260)),
-    }));
-
-  /** @type {Array<{ id: string, name: string, kind: string, file: string, startLine: number, inDegree: number, outDegree: number }>} */
-  const symbols = [];
-  /** @type {Set<string>} */
-  const seenSym = new Set();
-  if (liveQueryRes?.ok && Array.isArray(liveQueryRes.symbols)) {
-    for (const s of liveQueryRes.symbols.slice(0, 20)) {
-      const id = cleanMeta(s?.id, 200);
-      if (!id || seenSym.has(id)) continue;
-      seenSym.add(id);
-      symbols.push({
-        id, name: cleanMeta(s?.name, 120), kind: cleanMeta(s?.kind || 'Symbol', 48),
-        file: cleanMeta(s?.file, 260), startLine: Math.max(0, Number(s?.startLine || 0)),
-        inDegree: Math.max(0, Number(s?.inDegree || 0)), outDegree: Math.max(0, Number(s?.outDegree || 0)),
-      });
-    }
-  }
-  const callersMap = graphIndex?.symbolCallers || {};
-  for (const [file, list] of Object.entries(graphIndex?.fileSymbols || {})) {
-    for (const sym of Array.isArray(list) ? list : []) {
-      if (symbols.length >= 25) break;
-      const rawSid = String(sym?.id || (sym?.name ? `${file}#${sym.name}` : ''));
-      if (!hit(rawSid) && !hit(sym?.name) && !hit(file)) continue;
-      const id = cleanMeta(rawSid, 200);
-      if (!id || seenSym.has(id)) continue;
-      seenSym.add(id);
-      symbols.push({
-        id, name: cleanMeta(sym.name, 120), kind: cleanMeta(sym.kind || 'Symbol', 48),
-        file: cleanMeta(file, 260), startLine: Math.max(0, Number(sym.startLine || 0)),
-        inDegree: Array.isArray(callersMap[rawSid]) ? callersMap[rawSid].length : 0, outDegree: 0,
-      });
-    }
-  }
-
-  const hotspots = (liveQueryRes?.ok && Array.isArray(liveQueryRes.hotspots) && liveQueryRes.hotspots.length > 0
-    ? liveQueryRes.hotspots.slice(0, 5).map((/** @type {any} */ h) => ({
-        id: cleanMeta(h?.id, 200), name: cleanMeta(h?.name, 120), kind: cleanMeta(h?.kind, 48),
-        file: cleanMeta(h?.file, 260), startLine: Math.max(0, Number(h?.startLine || 0)),
-        inDegree: Math.max(0, Number(h?.inDegree || 0)), outDegree: Math.max(0, Number(h?.outDegree || 0)),
-      }))
-    : symbols.slice(0, 5));
-
-  /** @type {Record<string, Array<{ id: string, file: string, hop: number, kind: string }>>} */
-  const callers = {};
-  /** @type {Record<string, Array<{ id: string, file: string, hop: number, kind: string }>>} */
-  const callees = {};
-  if (liveQueryRes?.ok) {
-    for (const [k, arr] of Object.entries(liveQueryRes.callers || {})) {
-      callers[cleanMeta(k, 200)] = (Array.isArray(arr) ? arr : []).slice(0, 15).map((/** @type {any} */ c) => ({
-        id: cleanMeta(c?.id, 200), file: cleanMeta(c?.file, 260), hop: Math.max(1, Number(c?.hop || 1)), kind: cleanMeta(c?.kind || 'CALLS', 32),
-      }));
-    }
-    for (const [k, arr] of Object.entries(liveQueryRes.callees || {})) {
-      callees[cleanMeta(k, 200)] = (Array.isArray(arr) ? arr : []).slice(0, 15).map((/** @type {any} */ c) => ({
-        id: cleanMeta(c?.id, 200), file: cleanMeta(c?.file, 260), hop: Math.max(1, Number(c?.hop || 1)), kind: cleanMeta(c?.kind || 'CALLS', 32),
-      }));
-    }
-  }
-  for (const spot of hotspots) {
-    if (!callers[spot.id] && Array.isArray(callersMap[spot.id])) {
-      callers[spot.id] = callersMap[spot.id].slice(0, 15).map((/** @type {string} */ cid) => ({
-        id: cleanMeta(cid, 200), file: cleanMeta(cid.includes('#') ? cid.split('#')[0] : '', 260), hop: 1, kind: 'CALLS',
-      }));
-    }
-  }
-
-  return {
-    query,
-    mode: liveQueryRes?.ok ? 'enriched' : String(codeMap?.meta?.graphEngine?.mode || 'builtin-fallback'),
-    matchedRoutes,
-    matchedApis,
-    matchedServiceChains,
-    symbols: symbols.slice(0, 20),
-    hotspots,
-    callers,
-    callees,
-    truncated: Boolean(liveQueryRes?.truncated || symbols.length >= 25),
-  };
-}
-
-/**
- * Synchronizes Living Code Map v5 (`<qaDir>/knowledge/code-map.json`, `SYSTEM_MAP.md`,
- * `graph-impact-index.json`, and `impact-map.auto.json`) fusing L0 full-stack extractors
- * with optional pinned sidecar graph providers (`codebase-memory-mcp` or SPI plugins).
+ * Synchronizes Living Code Map v5 + Living Data & Semantic Atlas v1 under `<qaDir>/knowledge/`.
  * @param {string} qaDir
  * @param {{
  *   lang?: string,
@@ -278,6 +139,9 @@ export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQu
  *   skipWriteIfUnchanged?: boolean,
  *   syncImpact?: boolean | 'force',
  *   force?: boolean,
+ *   schemaPath?: string,
+ *   semanticRulesPath?: string,
+ *   noHtml?: boolean,
  * }} [options]
  */
 export async function syncLivingCodeMap(qaDir, options = {}) {
@@ -286,9 +150,17 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const codeMapPath = path.join(knowledgeDir, 'code-map.json');
   const systemMapMdPath = path.join(knowledgeDir, 'SYSTEM_MAP.md');
   const graphImpactIndexPath = path.join(knowledgeDir, 'graph-impact-index.json');
+  const dataAtlasPath = path.join(knowledgeDir, 'data-atlas.json');
+  const dataAtlasMdPath = path.join(knowledgeDir, 'DATA_ATLAS.md');
+  const atlasViewerPath = path.join(knowledgeDir, 'atlas-viewer.html');
 
   const existingMap = readJsonOptional(codeMapPath);
-  const { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig } = resolveCodeMapInputs(qaDir, existingMap, options);
+  const existingAtlas = readJsonOptional(dataAtlasPath);
+  const { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath } = resolveCodeMapInputs(
+    qaDir,
+    existingMap,
+    /** @type {any} */ (options)
+  );
   const providerCtx = { qaDir, ...(codeMapConfig.externalEngine || {}), ...(options.providerCtx || {}) };
   const queryStr = typeof options.query === 'string' ? options.query.trim() : '';
   const hasExplicitRepos = Boolean(options.repos || options.repo || options.repoDir);
@@ -304,11 +176,13 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
       const liveQueryRes = engine !== 'builtin'
         ? await queryGraphComposite(queryStr, buildLabeledRepoSpecs(sourceRepos), { engine, providerId: options.providerId, ctx: providerCtx })
         : null;
-      const queryResult = buildCompositeCodeMapQuery(queryStr, existingMap, cachedIdx.index, liveQueryRes);
+      const queryResult = buildCompositeCodeMapQuery(queryStr, existingMap, cachedIdx.index, liveQueryRes, existingAtlas);
       return {
-        codeMapPath, systemMapMdPath, graphImpactIndexPath, revision: existingMap.revision, unchanged: true,
+        codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath, atlasViewerPath,
+        revision: existingMap.revision, unchanged: true,
         truncated: Boolean(existingMap.meta?.truncated), warnings: existingMap.sourceSummary?.warnings || [],
         coverage: existingMap.coverage, graphEngine: existingMap.meta?.graphEngine || null,
+        dataAtlasSummary: existingAtlas?.summary || existingMap.dataAtlasSummary || null,
         apisCount: Object.keys(existingMap.apis || {}).length,
         serviceChainsCount: Array.isArray(existingMap.serviceChains) ? existingMap.serviceChains.length : 0,
         crossServiceBridges: existingMap.crossServiceBridges || {}, impactSync: { manualRulesCount: 0, autoRulesCount: 0 },
@@ -360,6 +234,17 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     },
   };
   const graphImpactIndex = buildGraphImpactIndex(sourceIndexWithInfra, normalizedGraphSnapshot, nextMap);
+  const schemaSnapshot = loadSchemaSnapshot(schemaPath);
+  const semanticRules = loadSemanticRules(semanticRulesPath, qaDir);
+  const nextAtlas = buildLivingDataAtlas({
+    sourceIndex,
+    codeMap: nextMap,
+    schemaSnapshot,
+    semanticRules,
+    previousAtlas: existingAtlas,
+  });
+  const combinedWarnings = [...(sourceIndex.warnings || []), ...(schemaSnapshot?.warnings || []), ...(semanticRules.warnings || [])];
+  /** @type {any} */ (nextMap).dataAtlasSummary = nextAtlas.summary;
 
   let queryResult = null;
   if (typeof options.query === 'string' && options.query.trim()) {
@@ -367,7 +252,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
       normalizedGraphSnapshot?.meta?.mode === 'enriched'
         ? await queryGraphComposite(options.query, repoSpecs, { engine, providerId: options.providerId, ctx: providerCtx })
         : null;
-    queryResult = buildCompositeCodeMapQuery(options.query, nextMap, graphImpactIndex, liveQueryRes);
+    queryResult = buildCompositeCodeMapQuery(options.query, nextMap, graphImpactIndex, liveQueryRes, nextAtlas);
   }
 
   const canSkipWrite =
@@ -375,13 +260,19 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     !options.force &&
     existingMap?.schemaVersion === nextMap.schemaVersion &&
     existingMap?.contentFingerprint === nextMap.contentFingerprint &&
-    fs.existsSync(graphImpactIndexPath);
+    existingAtlas?.schemaVersion === nextAtlas.schemaVersion &&
+    existingAtlas?.contentFingerprint === nextAtlas.contentFingerprint &&
+    fs.existsSync(graphImpactIndexPath) &&
+    fs.existsSync(dataAtlasMdPath) &&
+    (Boolean(options.noHtml) || fs.existsSync(atlasViewerPath));
 
   if (canSkipWrite) {
     return {
-      codeMapPath, systemMapMdPath, graphImpactIndexPath, revision: existingMap.revision, unchanged: true,
-      truncated: Boolean(sourceIndex.truncated), warnings: sourceIndex.warnings || [], coverage: existingMap.coverage,
-      graphEngine: existingMap.meta?.graphEngine || nextMap.meta.graphEngine, apisCount: Object.keys(existingMap.apis || {}).length,
+      codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath, atlasViewerPath,
+      revision: existingMap.revision, unchanged: true,
+      truncated: Boolean(sourceIndex.truncated), warnings: combinedWarnings, coverage: existingMap.coverage,
+      graphEngine: existingMap.meta?.graphEngine || nextMap.meta.graphEngine, dataAtlasSummary: existingAtlas.summary,
+      apisCount: Object.keys(existingMap.apis || {}).length,
       serviceChainsCount: Array.isArray(existingMap.serviceChains) ? existingMap.serviceChains.length : 0,
       crossServiceBridges: existingMap.crossServiceBridges || nextMap.crossServiceBridges,
       impactSync: { manualRulesCount: 0, autoRulesCount: 0 },
@@ -394,6 +285,11 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   fs.writeFileSync(codeMapPath, JSON.stringify(nextMap, null, 2) + '\n', 'utf8');
   fs.writeFileSync(systemMapMdPath, generateLivingSystemMapMarkdown(nextMap, lang), 'utf8');
   fs.writeFileSync(graphImpactIndexPath, serializeGraphImpactIndex(graphImpactIndex) + '\n', 'utf8');
+  fs.writeFileSync(dataAtlasPath, JSON.stringify(nextAtlas, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(dataAtlasMdPath, generateDataAtlasMarkdown(nextAtlas, lang), 'utf8');
+  if (!options.noHtml) {
+    fs.writeFileSync(atlasViewerPath, generateDataAtlasHtml(nextAtlas, nextMap), 'utf8');
+  }
 
   /** @type {{ manualRulesCount: number, autoRulesCount: number, mode?: string, suggestedPath?: string, autoImpactPath?: string }} */
   let impactSync = { manualRulesCount: 0, autoRulesCount: 0 };
@@ -431,9 +327,12 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   }
 
   return {
-    codeMapPath, systemMapMdPath, graphImpactIndexPath, revision: nextMap.revision, unchanged: false,
-    truncated: Boolean(sourceIndex.truncated), warnings: sourceIndex.warnings || [], coverage: nextMap.coverage,
-    graphEngine: nextMap.meta.graphEngine, apisCount: Object.keys(nextMap.apis || {}).length,
+    codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath,
+    ...(options.noHtml ? {} : { atlasViewerPath }),
+    revision: nextMap.revision, unchanged: false,
+    truncated: Boolean(sourceIndex.truncated), warnings: combinedWarnings, coverage: nextMap.coverage,
+    graphEngine: nextMap.meta.graphEngine, dataAtlasSummary: nextAtlas.summary,
+    apisCount: Object.keys(nextMap.apis || {}).length,
     serviceChainsCount: (nextMap.serviceChains || []).length, crossServiceBridges: nextMap.crossServiceBridges,
     impactSync, openDefects: nextMap.defects.filter((d) => d.status === 'open').length,
     ...(queryResult ? { queryResult } : {}),

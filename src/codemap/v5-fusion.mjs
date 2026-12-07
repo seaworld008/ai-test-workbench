@@ -5,7 +5,7 @@ import { buildJavaDbChainIndex } from './correlator.mjs';
 import { getStrippedApiCandidates } from './route-api-linker.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 
-const MAX_SERVICE_CHAINS = 500;
+const MAX_SERVICE_CHAINS = 2000;
 
 /** @param {string} a @param {string} b @returns {number} */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);

@@ -4,6 +4,24 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.8.0] - 2026-12-07
+
+### 活体业务数据与语义图谱 (`CodeMap v5.2` + `Data Atlas v1`, [ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md))
+- **PHP 全栈零依赖提取器与企业级扫描容量升级（`src/codemap/{php-extractor,backend-adapters,adapters,spec-indexer,v5-fusion}.mjs`）**：
+  - 新增零依赖 `src/codemap/php-extractor.mjs`：O(N) 注释剥离后解析 ThinkPHP `application/database.php` 表前缀（自动拼接物理表名）、ThinkPHP/FastAdmin 约定控制器动作与 Laravel `Route::*` 路由；提取 `$name` / `$table` / 类推表名、`Db::name`/`Db::table`、`$readonly`、`SoftDelete`、`belongsTo`/`hasMany`/`hasOne`/`belongsToMany` ORM 关联、`get*List()` 业务字典与 PHP 8.1+ 原生枚举；
+  - 将单仓扫描上限 `DEFAULT_PER_REPO_SCAN_FILES` 提升至 `32000`（兼容保留 `DEFAULT_MAX_SCAN_FILES = 10000`）并将全栈链路预算 `MAX_SERVICE_CHAINS` 提升至 `2000`，消除企业多仓建图截断。
+- **多语言富数据模型、定时任务写表关联与语义陷阱自动识别（`src/codemap/data-extractor.mjs`）**：
+  - 提取 Java DO `@TableName`、`TenantBaseDO`/`BaseDO` 租户键、`@DS` 多数据源、`@TableLogic` 软删除字段、字段 Javadoc 注释、分片物理表归一化（`_sharding_*` 与 `_20xx` 年月分片），以及 SQL DDL（含列级内联 `REFERENCES` 外键）、Prisma 模型/关系与 Python SQLAlchemy/Django 字段；
+  - 提取 `@Scheduled` / `@XxlJob` 定时作业引用 `*Mapper`/`*Repository` 写表线索，并自动捕获 `0=关闭/禁用, 1=开启/启用` 类反转枚举陷阱（`INVERTED_STATUS_TRAP`）；
+  - 实现 `classifyTableActivityRole` 五分类运维表角色模型（`ACTIVITY_SIGNAL_PRIMARY`、`ACTIVITY_SIGNAL_SECONDARY`、`CRON_SNAPSHOT_EXCLUDE`、`ARCHIVE_OR_BACKUP`、`PLATFORM_OR_SHARED`）。
+- **只读数据库快照接入、语义规则层与零 CDN 离线可视化（`src/codemap/{schema-ingest,data-atlas,atlas-viewer}.mjs`）**：
+  - `loadSchemaSnapshot` 兼容多系统 `information_schema` JSON（`{ <sys>: { tables, columns, indexes } }`）、单库 JSON、`{ schemas }` 数组与 `.sql` DDL 导出，计算双向 `schemaDrift`（源码有库无、库有源码无、字段漂移）与跨运行演进指纹日志（保留近 30 次）；
+  - 参考 Wren-MDL / dbt MetricFlow / OpenMetadata 设计，通过 `knowledge/semantic-rules.json`（或 `--semantic-rules`）声明可持久化指标 `metrics[]`、表角色覆写 `tableOverrides`、排除测试/批处理主体 `excludedActors[]` 与领域陷阱 `caveats[]`（经 `sanitizeUntrustedCodeMetadata` + `redactSecrets` 清洗）；
+  - 每次 `map` 自动同步产出 **`knowledge/data-atlas.json`**（`SCHEMA_VERSIONS.dataAtlas = 1`）、**`knowledge/DATA_ATLAS.md`**（Mermaid 关系图 + 主/次活跃与定时排除清单 + 枚举陷阱 + Schema 漂移）及 XSS 安全的零 CDN 离线 **`knowledge/atlas-viewer.html`**（支持 `--no-html` 关闭），三方指纹无变化时 `skipWriteIfUnchanged` 自动返回 `unchanged: true`。
+- **CLI / Config / MCP 协同进化（守恒 17 权威工具，`src/codemap/query.mjs`, `src/mcp/{prompts,resources,security,tools/discovery}.mjs`）**：
+  - `buildCompositeCodeMapQuery` 支持第 5 参数 `dataAtlas`，在 1 次组合查询中联动返回 `matchedEntities`、`matchedEnums`、`matchedRelationships`、`matchedMetrics`、`matchedCaveats` 与自动预警 `queryWarnings`（查定时聚合表自动提示 `EXCLUDE_FROM_ACTIVE_SIGNAL`，查反转枚举自动提示 `INVERTED_STATUS_TRAP`）；
+  - CLI `map` 新增 `--schema`、`--semantic-rules`、`--no-html` 选项（对应 `aitest.config.json` `codeMap.{schemaPath,semanticRulesPath}` 与 MCP `aitest_map_sync` 同名参数并受工作区边界校验）；MCP 新增只读资源 `aitest://project/{target}/data-atlas` / `data-atlas-json`、`understand-business-and-data` Prompt 并在 `graph-summary` 聚合 `dataAtlas` 状态摘要（无 target 基础资源保持 3 个）。
+
 ## [6.7.0] - 2026-11-27
 
 ### 多语言 Monorepo 自动发现与共享 `.git` 差异重映射

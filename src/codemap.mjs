@@ -14,6 +14,8 @@ import {
   registerCodeMapAdapter,
   unregisterCodeMapAdapter,
 } from './codemap/adapters.mjs';
+import { buildLivingDataAtlas, generateDataAtlasMarkdown } from './codemap/data-atlas.mjs';
+import { generateDataAtlasHtml } from './codemap/atlas-viewer.mjs';
 import { mergeLivingCodeMap, migrateCodeMapSchema } from './codemap/merger.mjs';
 import {
   getGraphProvider,
@@ -24,11 +26,15 @@ import {
   unregisterGraphProvider,
 } from './codemap/providers/registry.mjs';
 import { generateLivingSystemMapMarkdown, syncImpactMapFromCodeMap } from './codemap/reporter.mjs';
+import { loadSchemaSnapshot, loadSemanticRules } from './codemap/schema-ingest.mjs';
 import { buildCompositeCodeMapQuery, resolveCodeMapInputs, syncLivingCodeMap } from './codemap/sync.mjs';
 
 export {
   buildCompositeCodeMapQuery,
+  buildLivingDataAtlas,
   createRoutePatternMatcher,
+  generateDataAtlasHtml,
+  generateDataAtlasMarkdown,
   generateLivingSystemMapMarkdown,
   getGraphProvider,
   indexQaSpecs,
@@ -36,6 +42,8 @@ export {
   indexRepositorySource,
   listCodeMapAdapters,
   listGraphProviders,
+  loadSchemaSnapshot,
+  loadSemanticRules,
   matchRuntimeRouteToPattern,
   mergeLivingCodeMap,
   migrateCodeMapSchema,
@@ -62,6 +70,9 @@ export {
  *   maxScanFiles?: number,
  *   engine?: string,
  *   query?: string,
+ *   schemaPath?: string,
+ *   semanticRulesPath?: string,
+ *   noHtml?: boolean,
  *   noSyncImpact?: boolean,
  *   force?: boolean,
  *   dryRun?: boolean,
@@ -124,6 +135,9 @@ export async function runMapCommand(options = {}) {
     maxScanFiles: options.maxScanFiles,
     engine: options.engine,
     query: options.query,
+    schemaPath: options.schemaPath,
+    semanticRulesPath: options.semanticRulesPath,
+    noHtml: Boolean(options.noHtml),
     syncImpact: !options.noSyncImpact,
     skipWriteIfUnchanged: options.force ? false : true,
     force: Boolean(options.force),
@@ -132,17 +146,21 @@ export async function runMapCommand(options = {}) {
   if (!options.json) {
     for (const w of out.warnings || []) console.warn(`[CodeMap WARN] ${w}`);
     const ge = out.graphEngine || { provider: 'builtin', mode: 'builtin-fallback' };
+    const ds = out.dataAtlasSummary;
     console.log(
       lang === 'zh'
-        ? `\n[CodeMap v5] 活体代码知识图谱已更新至 Revision #${out.revision} (引擎=${ge.provider}/${ge.mode})：共 ${out.coverage.totalRoutes} 条活跃路由，覆盖 ${out.coverage.coveredRoutes} 条 (${out.coverage.coveragePct}%)，API ${out.apisCount} 个，调用链 ${out.serviceChainsCount} 条，开放缺陷 ${out.openDefects} 项。`
-        : `\n[CodeMap v5] Living Code Map updated to Revision #${out.revision} (engine=${ge.provider}/${ge.mode}): ${out.coverage.coveredRoutes}/${out.coverage.totalRoutes} active routes covered (${out.coverage.coveragePct}%), ${out.apisCount} APIs, ${out.serviceChainsCount} service chains, ${out.openDefects} open defect(s).`
+        ? `\n[CodeMap v5] 活体代码知识图谱已更新至 Revision #${out.revision} (引擎=${ge.provider}/${ge.mode})：共 ${out.coverage.totalRoutes} 条活跃路由，覆盖 ${out.coverage.coveredRoutes} 条 (${out.coverage.coveragePct}%)，API ${out.apisCount} 个，调用链 ${out.serviceChainsCount} 条，数据表 ${ds?.totalEntities ?? 0} 张，开放缺陷 ${out.openDefects} 项。`
+        : `\n[CodeMap v5] Living Code Map updated to Revision #${out.revision} (engine=${ge.provider}/${ge.mode}): ${out.coverage.coveredRoutes}/${out.coverage.totalRoutes} active routes covered (${out.coverage.coveragePct}%), ${out.apisCount} APIs, ${out.serviceChainsCount} service chains, ${ds?.totalEntities ?? 0} data entities, ${out.openDefects} open defect(s).`
     );
     console.log(`  JSON Knowledge : ${out.codeMapPath}`);
     console.log(`  System Map MD  : ${out.systemMapMdPath}`);
     console.log(`  Graph Index    : ${out.graphImpactIndexPath}`);
+    if (out.dataAtlasPath) console.log(`  Data Atlas     : ${out.dataAtlasPath}`);
+    if (out.dataAtlasMdPath) console.log(`  Data Atlas MD  : ${out.dataAtlasMdPath}`);
+    if (out.atlasViewerPath) console.log(`  Atlas Viewer   : ${out.atlasViewerPath}`);
     if (out.queryResult) {
       console.log(
-        `  Composite Query("${out.queryResult.query}"): routes=${out.queryResult.matchedRoutes.length}, apis=${out.queryResult.matchedApis.length}, chains=${out.queryResult.matchedServiceChains.length}, symbols=${out.queryResult.symbols.length}`
+        `  Composite Query("${out.queryResult.query}"): routes=${out.queryResult.matchedRoutes.length}, apis=${out.queryResult.matchedApis.length}, chains=${out.queryResult.matchedServiceChains.length}, entities=${out.queryResult.matchedEntities?.length ?? 0}, enums=${out.queryResult.matchedEnums?.length ?? 0}, warnings=${out.queryResult.queryWarnings?.length ?? 0}, symbols=${out.queryResult.symbols.length}`
       );
     }
   }
