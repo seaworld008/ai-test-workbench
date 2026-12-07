@@ -15,9 +15,23 @@ export { bootstrapWorkspaceCore, inferRuntimeConfigForRepo, runBootstrapCommand 
 export { runCli } from '../cli.mjs';
 export { CLI_COMMANDS } from '../cli/commands.mjs';
 export {
+  assessMapFreshness,
   buildCompositeCodeMapQuery,
+  buildFeatureMap,
   buildLivingDataAtlas,
+  buildMapEvolution,
+  buildMetricsCookbook,
+  buildSuggestedSemanticRules,
+  collectRepoRevisions,
+  computeBlastRadius,
   createRoutePatternMatcher,
+  diffMapSnapshots,
+  extractControllerDocs,
+  generateFeatureMapMarkdown,
+  generateMetricsCookbookMarkdown,
+  generateOnboardingMarkdown,
+  isReadOnlySelectSql,
+  matchMetricQuestion,
   generateDataAtlasHtml,
   generateDataAtlasMarkdown,
   listCodeMapAdapters,

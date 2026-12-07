@@ -3,7 +3,7 @@ import path from 'node:path';
 import { redactSecrets } from '../core/redact.mjs';
 import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 
-const TIME_COL_RE = /(?:^|_)(?:time|date|at|timestamp)$/i;
+const TIME_COL_RE = /(?:(?:^|_)(?:time|date|at|timestamp)|^(?:create|update|delete|add|reg|register|login|pay|sign|check|start|end)time)$/i;
 const FK_COL_RE = /(?:_id|^uid$|^openid$|^unionid$)$/i;
 
 const CRON_SCHEMA_RE = /(?:^|_)(?:batch|job|canal|liteflow)$/i;

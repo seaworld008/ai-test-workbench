@@ -1,6 +1,36 @@
 // @ts-check
 
 /**
+ * Collapses sharded/partitioned physical tables (`x_sharding_2015..2034`, `x_2025`) sharing the same
+ * system/schema/role into one display row so Markdown summaries stay readable on enterprise schemas.
+ * @param {any[]} entities
+ * @returns {Array<any & { displayName: string, shardCount: number }>}
+ */
+export function groupShardedEntities(entities) {
+  /** @type {Map<string, any>} */
+  const groups = new Map();
+  for (const e of entities || []) {
+    const base = e.shardingBase || null;
+    const key = base ? `${e.system}|${e.schema}|${e.operationalRole}|${String(base).toLowerCase()}` : `${e.id}`;
+    const cur = groups.get(key);
+    if (!cur) {
+      groups.set(key, { ...e, displayName: `${e.schema}.${e.table}`, shardCount: base ? 1 : 0, shardTables: base ? [e.table] : [] });
+      continue;
+    }
+    cur.shardCount += 1;
+    cur.shardTables.push(e.table);
+    if (!cur.comment && e.comment) cur.comment = e.comment;
+  }
+  return [...groups.values()].map((g) => {
+    if (g.shardCount > 1) {
+      const sorted = [...g.shardTables].sort();
+      g.displayName = `${g.schema}.${g.shardingBase}_* (${g.shardCount} shards: ${sorted[0]} … ${sorted[sorted.length - 1]})`;
+    }
+    return g;
+  });
+}
+
+/**
  * Generates concise, actionable Markdown (`knowledge/DATA_ATLAS.md`) from the Living Data Atlas.
  * @param {any} atlas
  * @param {string} [lang]
@@ -22,25 +52,26 @@ export function generateDataAtlasMarkdown(atlas, lang = 'zh') {
     lines.push(isZh ? '- 暂未检测到自动异常或语义陷阱。' : '- No automated caveats detected.');
   } else {
     for (const c of atlas.semanticLayer.caveats.slice(0, 25)) {
-      lines.push(`- **[${c.severity}] ${c.title}**: ${c.description}`);
+      lines.push(`- **[${c.severity}] ${c.title}**: ${c.description}${c.occurrences > 1 ? ` (x${c.occurrences})` : ''}`);
     }
   }
 
-  const primary = atlas.entities.filter((/** @type {any} */ e) => e.operationalRole === 'ACTIVITY_SIGNAL_PRIMARY').slice(0, 30);
-  const secondary = atlas.entities.filter((/** @type {any} */ e) => e.operationalRole === 'ACTIVITY_SIGNAL_SECONDARY').slice(0, 20);
-  const cronExcl = atlas.entities.filter((/** @type {any} */ e) => e.operationalRole === 'CRON_SNAPSHOT_EXCLUDE').slice(0, 25);
+  const byRole = (/** @type {string} */ role) => groupShardedEntities(atlas.entities.filter((/** @type {any} */ e) => e.operationalRole === role));
+  const primary = byRole('ACTIVITY_SIGNAL_PRIMARY').slice(0, 40);
+  const secondary = byRole('ACTIVITY_SIGNAL_SECONDARY').slice(0, 20);
+  const cronExcl = byRole('CRON_SNAPSHOT_EXCLUDE').slice(0, 30);
   lines.push('', isZh ? '## 2. 核心真实活跃信号表 (Primary Activity Tables)' : '## 2. Primary Activity Tables', '');
   lines.push('| System | Schema.Table | Tenant Key | Time Columns | Comment / Filter Hint |', '| --- | --- | --- | --- | --- |');
   for (const e of primary) {
-    lines.push(`| ${e.system} | \`${e.schema}.${e.table}\` | \`${e.tenantKey || '-'}\` | \`${e.timeColumns.slice(0, 3).join(', ') || '-'}\` | ${e.comment || e.filterHint || '-'} |`);
+    lines.push(`| ${e.system} | \`${e.displayName}\` | \`${e.tenantKey || '-'}\` | \`${e.timeColumns.slice(0, 3).join(', ') || '-'}\` | ${e.comment || e.filterHint || '-'} |`);
   }
   if (secondary.length > 0) {
     lines.push('', isZh ? '### 租户业务辅助表 (Secondary Activity Tables)' : '### Secondary Activity Tables', '');
-    for (const e of secondary) lines.push(`- \`${e.schema}.${e.table}\` (${e.system}, key=\`${e.tenantKey || '-'}\`, time=\`${e.timeColumns.slice(0, 2).join(',') || '-'}\`)${e.comment ? ` — ${e.comment}` : ''}`);
+    for (const e of secondary) lines.push(`- \`${e.displayName}\` (${e.system}, key=\`${e.tenantKey || '-'}\`, time=\`${e.timeColumns.slice(0, 2).join(',') || '-'}\`)${e.comment ? ` — ${e.comment}` : ''}`);
   }
   if (cronExcl.length > 0) {
     lines.push('', isZh ? '## 3. 定时任务聚合/快照表（严禁作为真实活跃时间信号）' : '## 3. Scheduled Snapshot Tables (Exclude from Last Active Time)', '');
-    for (const e of cronExcl) lines.push(`- \`${e.schema}.${e.table}\` (${e.system}) — ${e.roleReason}`);
+    for (const e of cronExcl) lines.push(`- \`${e.displayName}\` (${e.system}) — ${e.roleReason}`);
   }
 
   const topRels = atlas.relationships.filter((/** @type {any} */ r) => r.type !== 'SHARD_OF').slice(0, 20);

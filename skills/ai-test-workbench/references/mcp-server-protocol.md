@@ -1,4 +1,4 @@
-# 原生全协议 MCP 服务端协议参考 (`mcp-serve` v6.8.0)
+# 原生全协议 MCP 服务端协议参考 (`mcp-serve` v6.9.0)
 
 > [English Version](./mcp-server-protocol.en.md) · [SKILL.md](../SKILL.md) · [ADR-0001](../../../docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.md) · [ADR-0005](../../../docs/adr/0005-mcp-surface-outcome-and-config.md) · [ADR-0008](../../../docs/adr/0008-living-data-atlas-and-semantic-layer.md)
 
@@ -6,7 +6,7 @@
 
 - **支持协议版本**：`2025-11-25`（最新）、`2025-06-18`、`2025-03-26`、`2024-11-05`（根包零运行时依赖）。
 - **三大传输方式**：
-  1. `stdio`：`node tools/aitest.mjs mcp-serve`（或锁版本 `npx --package=ai-test-workbench@6.8.0 ai-test-workbench mcp-serve`；逐行 NDJSON JSON-RPC，长任务运行于独立子进程 `AITEST_MCP_CHILD=1`，零 `globalThis.console` 劫持）。
+  1. `stdio`：`node tools/aitest.mjs mcp-serve`（或锁版本 `npx --package=ai-test-workbench@6.9.0 ai-test-workbench mcp-serve`；逐行 NDJSON JSON-RPC，长任务运行于独立子进程 `AITEST_MCP_CHILD=1`，零 `globalThis.console` 劫持）。
   2. `Streamable HTTP`：`POST / GET / DELETE /mcp`（仅 `initialize` 分配 `Mcp-Session-Id`；未知或过期会话返回 `404 Not Found`；支持空闲 TTL 与 `maxSessions` 淘汰；`2025-06-18+` 拒绝 JSON-RPC Batch）。
   3. `Legacy HTTP+SSE`：`GET /sse` + `POST /messages`（兼容 `2024-11-05`）。
 - **进度流、取消与异步作业（`src/jobs.mjs`）**：
@@ -44,5 +44,5 @@
 ## 3. Resources 与 Prompts
 
 - **静态 Resources**：`aitest://docs/quickstart`、`aitest://skill/ai-test-workbench`、`aitest://mcp/presets`（8 大支柱目录）
-- **动态 Resource Templates**：`aitest://project/{target}/{system-map|code-map|graph-summary|data-atlas|data-atlas-json|system-overview|diagnostics|perf-summary|verdict-summary|parity-summary|parity-report}`（绑定目标时同步提供 `aitest://current/*` 别名）
-- **Prompts (`prompts/get`)**：`first-time-onboarding`、`explore-unknown-system`、`understand-business-and-data`、`generate-and-verify-specs`、`strict-healer-triage`、`full-link-rca-and-perf`（默认中文，支持 `lang: "en"`）。
+- **动态 Resource Templates**：`aitest://project/{target}/{system-map|code-map|graph-summary|data-atlas|data-atlas-json|feature-map|feature-map-json|metrics-cookbook|metrics-cookbook-json|map-changelog|onboarding|system-overview|diagnostics|perf-summary|verdict-summary|parity-summary|parity-report}`（绑定目标时同步提供 `aitest://current/*` 别名）
+- **Prompts (`prompts/get`)**：`first-time-onboarding`、`explore-unknown-system`、`understand-business-and-data`、`assess-change-risk`、`generate-and-verify-specs`、`strict-healer-triage`、`full-link-rca-and-perf`（默认中文，支持 `lang: "en"`）。

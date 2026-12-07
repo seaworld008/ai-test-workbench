@@ -4,6 +4,7 @@ import { SCHEMA_VERSIONS } from '../core/version.mjs';
 import { classifyTableActivityRole, extractShardingBase } from './data-extractor.mjs';
 
 const MAX_HISTORY_ENTRIES = 30;
+const SOFT_DELETE_COLS = ['deleted', 'is_deleted', 'is_delete', 'is_del', 'del_flag', 'delete_flag', 'delete_status', 'deletetime', 'delete_time', 'deleted_at'];
 const ABSTRACT_BASE_RE = /(?:^base_d_o$|^tenant_base_d_o$|^model$)/i;
 
 /** @param {unknown} v @returns {string} */
@@ -148,10 +149,11 @@ export function buildLivingDataAtlas(input) {
       comment: st.comment || '',
       tableRows: st.tableRows ?? null,
       tenantKey: st.tenantKey || null,
-      softDeleteColumn: st.columns.find((c) => lc(c.name) === 'deleted' || lc(c.name) === 'deletetime')?.name || null,
+      softDeleteColumn: SOFT_DELETE_COLS.map((n) => st.columns.find((c) => lc(c.name) === n)).find(Boolean)?.name || null,
       timeColumns: [...(st.timeColumns || [])],
       primaryKey: [...(st.primaryKey || [])],
       indexedColumns: [...(st.indexedColumns || [])],
+      indexLeadColumns: [...(st.indexLeadColumns || [])],
       foreignKeyHints: [],
       shardingBase: st.shardingBase || null,
       columns: st.columns.map((c) => ({ name: c.name, type: c.type, comment: c.comment || '' })),
@@ -191,7 +193,7 @@ export function buildLivingDataAtlas(input) {
           softDeleteColumn: null,
           timeColumns: [],
           primaryKey: [],
-          indexedColumns: [],
+          indexedColumns: [], indexLeadColumns: [],
           foreignKeyHints: [],
           shardingBase: de.shardingBase || extractShardingBase(tbl),
           columns: [],
@@ -278,6 +280,7 @@ export function buildLivingDataAtlas(input) {
         timeColumns: e.timeColumns,
         primaryKey: e.primaryKey,
         indexedColumns: e.indexedColumns.slice(0, 20),
+        indexLeadColumns: (e.indexLeadColumns || []).slice(0, 20),
         foreignKeyHints: e.foreignKeyHints.slice(0, 20),
         shardingBase: e.shardingBase,
         sources: e.sources,
@@ -338,9 +341,23 @@ export function buildLivingDataAtlas(input) {
 
   /** @type {any[]} */
   const caveats = [...(semanticRules?.caveats || [])];
+  /** @type {Map<string, any>} */
+  const enumCaveatByKey = new Map();
   for (const en of enums) {
     for (const c of en.caveats || []) {
-      caveats.push({ id: `enum-${en.name}`, severity: 'HIGH', title: `Enum value trap: ${en.name}`, description: c, relatedTables: [], relatedEnums: [en.name] });
+      const key = `${String(en.name).toLowerCase()}|${c}`;
+      const existing = enumCaveatByKey.get(key);
+      if (existing) {
+        existing.occurrences += 1;
+        if (en.file && existing.files.length < 5 && !existing.files.includes(en.file)) existing.files.push(en.file);
+        continue;
+      }
+      const entry = {
+        id: `enum-${en.name}`, severity: 'HIGH', title: `Enum value trap: ${en.name}`, description: c,
+        relatedTables: [], relatedEnums: [en.name], occurrences: 1, files: en.file ? [en.file] : [],
+      };
+      enumCaveatByKey.set(key, entry);
+      caveats.push(entry);
     }
   }
   const cronMixed = finalEntities.filter((e) => e.operationalRole === 'ACTIVITY_SIGNAL_PRIMARY' && e.cronWrittenBy.length > 0);

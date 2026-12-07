@@ -32,6 +32,16 @@ const PROMPT_DEFS = [
     ],
   },
   {
+    name: 'assess-change-risk',
+    title: '改动前评估影响面与回归范围（Blast Radius）',
+    description: '改代码或改表前，基于活体地图列出受影响的接口、页面、业务功能与数据表，给出风险等级、必测清单与只读核对 SQL，改完再一键终审。',
+    arguments: [
+      { name: 'target', description: '目标业务仓库或 QA 目录路径', required: true },
+      { name: 'change', description: '要改动的文件路径、接口路径、表名或功能名（逗号分隔多个）', required: true },
+      { name: 'lang', description: '输出语言 zh 或 en（默认 zh）', required: false },
+    ],
+  },
+  {
     name: 'generate-and-verify-specs',
     title: '编写确定性 E2E / API 用例并执行四层防假绿门禁',
     description: '基于 base.ts 编写关联 REQ-xxx 的语义化用例，严格执行一键 aitest_verify_change。',
@@ -64,13 +74,14 @@ export function getMcpPromptDefinitions() {
   return PROMPT_DEFS;
 }
 
-/** @param {string} name @param {{ lang?: string, target?: string, baseUrl?: string, schemaPath?: string, query?: string }} [args] */
+/** @param {string} name @param {{ lang?: string, target?: string, baseUrl?: string, schemaPath?: string, query?: string, change?: string }} [args] */
 export function buildPromptMessages(name, args = {}) {
   const isEn = String(args.lang || 'zh').toLowerCase() === 'en';
   const target = args.target || '<target-repo>';
   const baseUrl = args.baseUrl || '<TEST_BASE_URL>';
   const schemaPath = args.schemaPath ? `, schemaPath="${args.schemaPath}"` : '';
   const queryArg = args.query ? `, query="${args.query}"` : '';
+  const change = args.change || '<file|api|table|feature>';
 
   switch (name) {
     case 'first-time-onboarding':
@@ -112,8 +123,23 @@ export function buildPromptMessages(name, args = {}) {
             content: {
               type: 'text',
               text: isEn
-                ? `Analyze business semantics and data lineage for "${target}":\n1. Call aitest_map_sync(target="${target}"${schemaPath}${queryArg}) to fuse source entities/enums/cron writers with DB schema snapshots.\n2. Read aitest://project/{target}/data-atlas and aitest://project/{target}/graph-summary to separate ACTIVITY_SIGNAL_PRIMARY tables from CRON_SNAPSHOT_EXCLUDE aggregation tables and review inverted enum caveats.\n3. Codify durable SQL metrics, excluded actors, and table overrides into qa/knowledge/semantic-rules.json before running read-only SQL queries.`
-                : `请为 "${target}" 梳理业务数据与语义活图谱：\n1. 调用 aitest_map_sync(target="${target}"${schemaPath}${queryArg}) 融合多仓源码实体、枚举字典、定时任务写表记录与库表快照。\n2. 读取 aitest://project/{target}/data-atlas 与 graph-summary，明确区分核心真实活跃表（ACTIVITY_SIGNAL_PRIMARY）与定时聚合排除表（CRON_SNAPSHOT_EXCLUDE），排查枚举反转（如 0=关闭/1=开启）与分片表陷阱。\n3. 将沉淀的指标口径、排除测试/cron 账号与表角色规则写入 qa/knowledge/semantic-rules.json 并执行只读统计查询。`,
+                ? `Analyze business semantics and data lineage for "${target}":\n1. Call aitest_map_sync(target="${target}"${schemaPath}${queryArg}) to fuse source entities/enums/cron writers with DB schema snapshots.\n2. Read aitest://project/{target}/onboarding, data-atlas and graph-summary to separate ACTIVITY_SIGNAL_PRIMARY tables from CRON_SNAPSHOT_EXCLUDE aggregation tables and review inverted enum caveats.\n3. For an operations question (e.g. "how many schools were active in the last 30 days"), call aitest_map_sync(target="${target}", ask="<question>") and read aitest://project/{target}/metrics-cookbook; treat the returned SQL as a read-only draft, check its caveats, and run it only through a read-only account or replica.\n4. Once a number is confirmed against real data, copy the metric, excluded actors, and table overrides from qa/knowledge/semantic-rules.suggested.json into qa/knowledge/semantic-rules.json.`
+                : `请为 "${target}" 梳理业务数据与语义活图谱：\n1. 调用 aitest_map_sync(target="${target}"${schemaPath}${queryArg}) 融合多仓源码实体、枚举字典、定时任务写表记录与库表快照。\n2. 读取 aitest://project/{target}/onboarding、data-atlas 与 graph-summary，明确区分核心真实活跃表（ACTIVITY_SIGNAL_PRIMARY）与定时聚合排除表（CRON_SNAPSHOT_EXCLUDE），排查枚举反转（如 0=关闭/1=开启）与分片表陷阱。\n3. 遇到运营问数（如“近 30 天有多少活跃学校”），调用 aitest_map_sync(target="${target}", ask="<问题>") 并读取 aitest://project/{target}/metrics-cookbook；返回的 SQL 只是只读草稿，先核对注意事项，再通过只读账号或从库执行。\n4. 数字经真实数据确认后，把 qa/knowledge/semantic-rules.suggested.json 中的口径、排除账号与表角色规则复制到 qa/knowledge/semantic-rules.json 沉淀下来。`,
+            },
+          },
+        ],
+      };
+    case 'assess-change-risk':
+      return {
+        description: 'Pre-change blast radius, risk level, must-test list and post-change verification',
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: isEn
+                ? `Assess the risk of changing "${change}" in "${target}" before editing code:\n1. Call aitest_map_sync(target="${target}", blast="${change}") and check data.freshness; if it is "stale", call aitest_map_sync(target="${target}") first.\n2. Report the risk level, affected APIs/pages/features/tables and the mustTest list from data.blastResult; read aitest://project/{target}/feature-map for the regression queue around those features.\n3. After the change, call aitest_verify_change(target="${target}", mode="impact") and only call it verified when the attested verdict passes; run sanity SQL drafts only through a read-only account.`
+                : `在修改 "${target}" 中的 "${change}" 之前先评估影响面：\n1. 调用 aitest_map_sync(target="${target}", blast="${change}")，检查 data.freshness；若为 "stale"，先调用 aitest_map_sync(target="${target}") 刷新地图。\n2. 根据 data.blastResult 汇报风险等级、受影响的接口/页面/业务功能/数据表与必测清单（mustTest），并读取 aitest://project/{target}/feature-map 查看相关功能的回归优先队列。\n3. 改完后调用 aitest_verify_change(target="${target}", mode="impact")，只有拿到通过的判决才算验证完成；核对 SQL 草稿只能通过只读账号执行。`,
             },
           },
         ],

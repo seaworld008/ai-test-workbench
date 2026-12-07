@@ -243,7 +243,7 @@ export const DISCOVERY_TOOLS = [
     category: 'discovery',
     title: 'Sync Convergent Living Code Map v5',
     description:
-      'Use when synchronizing the codebase topology, graph-impact index, and auto-generated impact map after routes, controllers, or specs change. Writes knowledge/code-map.json (v5), SYSTEM_MAP.md, knowledge/graph-impact-index.json, and knowledge/impact-map.auto.json.',
+      'Use when synchronizing the codebase topology, graph-impact index, and auto-generated impact map after routes, controllers, or specs change, when asking a business/operations data question (ask), or before a change to see what it can break (blast). Writes knowledge/code-map.json (v5), SYSTEM_MAP.md, graph-impact-index.json, impact-map.auto.json, FEATURE_MAP.md, METRICS_COOKBOOK.md, MAP_CHANGELOG.md, and ONBOARDING.md.',
     annotations: {
       title: 'Synchronize Living Code Map v5',
       readOnlyHint: false,
@@ -276,6 +276,14 @@ export const DISCOVERY_TOOLS = [
           description: 'Optional semantic-rules.json path overriding table roles, business metrics, excluded actors, and caveats',
         },
         noHtml: { type: 'boolean', description: 'Skip writing offline knowledge/atlas-viewer.html interactive viewer' },
+        ask: {
+          type: 'string',
+          description: 'Optional natural-language operations question (zh/en, e.g. "近30天有多少活跃租户") matched to read-only SQL recipes from the Metrics Cookbook; SQL is returned as a draft and never executed',
+        },
+        blast: {
+          type: 'string',
+          description: 'Optional comma-separated change targets (file path, File#method, /api/path, table name, or feature name) to compute blast radius: affected APIs, routes, features, tables, risk level, and must-test list',
+        },
         qaDir: { type: 'string', description: 'Optional QA subdirectory name or path' },
         force: { type: 'boolean', description: 'Force rewrite of code-map.json, SYSTEM_MAP.md, and Data Atlas even if unchanged' },
         noSyncImpact: { type: 'boolean', description: 'Skip auto-updating impact-map.auto.json suggestions' },
@@ -301,6 +309,8 @@ export const DISCOVERY_TOOLS = [
       pushOpt(a, '--max-scan-files', args.maxScanFiles);
       pushOpt(a, '--engine', args.engine);
       pushOpt(a, '--query', args.query);
+      pushOpt(a, '--ask', args.ask);
+      pushOpt(a, '--blast', args.blast);
       pushOpt(a, '--schema', args.schemaPath);
       pushOpt(a, '--semantic-rules', args.semanticRulesPath);
       pushOpt(a, '--qa-dir', args.qaDir);
@@ -311,6 +321,7 @@ export const DISCOVERY_TOOLS = [
     },
     nextActions: () => [
       'Read aitest://project/{target}/system-map for routes/services and aitest://project/{target}/data-atlas for entity roles, enums, metrics, and caveats.',
+      'Read aitest://project/{target}/onboarding, feature-map, and metrics-cookbook; use ask for data questions and blast before editing code.',
     ],
   },
   {

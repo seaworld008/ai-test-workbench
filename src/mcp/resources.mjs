@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveQaDirectory } from '../agents.mjs';
 import { MCP_PILLARS, MCP_PILLAR_LABELS, MCP_PRESETS, MCP_PROFILES } from '../mcp-hub/catalog.mjs';
+import { assessMapFreshness, collectRepoRevisions } from '../codemap/evolution.mjs';
 import { redactSecrets } from '../core/redact.mjs';
 import { REPO_ROOT } from '../core/version.mjs';
 import { buildPromptMessages, getMcpPromptDefinitions } from './prompts.mjs';
@@ -40,6 +41,12 @@ export function getMcpResourceDefinitions(defaultTarget = null) {
       { uri: 'aitest://current/graph-summary', name: 'Current CodeMap & Graph Impact Summary (JSON)', description: `Compact summary of knowledge/code-map.json, graph-impact-index.json & data-atlas.json for bound target (${defaultTarget}).`, mimeType: 'application/json' },
       { uri: 'aitest://current/data-atlas', name: 'Current Living Data & Semantic Atlas (Markdown)', description: `Living Data Atlas Markdown (tables, roles, enums, caveats, semantic metrics) for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
       { uri: 'aitest://current/data-atlas-json', name: 'Current Living Data & Semantic Atlas (JSON)', description: `Structured data-atlas.json for bound target (${defaultTarget}).`, mimeType: 'application/json' },
+      { uri: 'aitest://current/onboarding', name: 'Current Start-Here Onboarding Brief', description: `One-page ONBOARDING.md (systems, core modules, P0 features, data entities, how to ask/blast) for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
+      { uri: 'aitest://current/feature-map', name: 'Current Business Feature Map (Markdown)', description: `FEATURE_MAP.md (feature modules, P0-P3 criticality, coverage, regression queue) for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
+      { uri: 'aitest://current/feature-map-json', name: 'Current Business Feature Map (JSON)', description: `Structured feature-map.json for bound target (${defaultTarget}).`, mimeType: 'application/json' },
+      { uri: 'aitest://current/metrics-cookbook', name: 'Current Operations Metrics Cookbook (Markdown)', description: `METRICS_COOKBOOK.md read-only SQL recipes (tenants, users, orders, revenue, activity) for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
+      { uri: 'aitest://current/metrics-cookbook-json', name: 'Current Operations Metrics Cookbook (JSON)', description: `Structured metrics-cookbook.json for bound target (${defaultTarget}).`, mimeType: 'application/json' },
+      { uri: 'aitest://current/map-changelog', name: 'Current Map Evolution Changelog', description: `MAP_CHANGELOG.md (source revisions, API/table/feature deltas between map syncs) for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
       { uri: 'aitest://current/system-overview', name: 'Current Zero-to-One System Overview', description: `Zero-to-one exploration atlas Markdown for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
       { uri: 'aitest://current/diagnostics', name: 'Current Failure Diagnostics Summary', description: `Redacted A/B/C/D diagnostics report for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
       { uri: 'aitest://current/perf-summary', name: 'Current Performance SLO Summary', description: `PerformanceObserver Web Vitals & API SLO summary for bound target (${defaultTarget}).`, mimeType: 'text/markdown' },
@@ -83,6 +90,42 @@ export function getMcpResourceTemplates() {
       name: 'Project Living Data & Semantic Atlas (JSON)',
       description: 'Reads <repo>/qa/knowledge/data-atlas.json for URL-encoded {target}.',
       mimeType: 'application/json',
+    },
+    {
+      uriTemplate: 'aitest://project/{target}/onboarding',
+      name: 'Project Start-Here Onboarding Brief',
+      description: 'Reads <repo>/qa/knowledge/ONBOARDING.md for URL-encoded {target}.',
+      mimeType: 'text/markdown',
+    },
+    {
+      uriTemplate: 'aitest://project/{target}/feature-map',
+      name: 'Project Business Feature Map (Markdown)',
+      description: 'Reads <repo>/qa/knowledge/FEATURE_MAP.md for URL-encoded {target}.',
+      mimeType: 'text/markdown',
+    },
+    {
+      uriTemplate: 'aitest://project/{target}/feature-map-json',
+      name: 'Project Business Feature Map (JSON)',
+      description: 'Reads <repo>/qa/knowledge/feature-map.json for URL-encoded {target}.',
+      mimeType: 'application/json',
+    },
+    {
+      uriTemplate: 'aitest://project/{target}/metrics-cookbook',
+      name: 'Project Operations Metrics Cookbook (Markdown)',
+      description: 'Reads <repo>/qa/knowledge/METRICS_COOKBOOK.md for URL-encoded {target}.',
+      mimeType: 'text/markdown',
+    },
+    {
+      uriTemplate: 'aitest://project/{target}/metrics-cookbook-json',
+      name: 'Project Operations Metrics Cookbook (JSON)',
+      description: 'Reads <repo>/qa/knowledge/metrics-cookbook.json for URL-encoded {target}.',
+      mimeType: 'application/json',
+    },
+    {
+      uriTemplate: 'aitest://project/{target}/map-changelog',
+      name: 'Project Map Evolution Changelog',
+      description: 'Reads <repo>/qa/knowledge/MAP_CHANGELOG.md for URL-encoded {target}.',
+      mimeType: 'text/markdown',
     },
     {
       uriTemplate: 'aitest://project/{target}/system-overview',
@@ -165,6 +208,12 @@ export function readMcpResource(uri, ctx = {}) {
     'graph-summary': { rel: path.join('knowledge', 'code-map.json'), mime: 'application/json' },
     'data-atlas': { rel: path.join('knowledge', 'DATA_ATLAS.md'), mime: 'text/markdown' },
     'data-atlas-json': { rel: path.join('knowledge', 'data-atlas.json'), mime: 'application/json' },
+    onboarding: { rel: path.join('knowledge', 'ONBOARDING.md'), mime: 'text/markdown' },
+    'feature-map': { rel: path.join('knowledge', 'FEATURE_MAP.md'), mime: 'text/markdown' },
+    'feature-map-json': { rel: path.join('knowledge', 'feature-map.json'), mime: 'application/json' },
+    'metrics-cookbook': { rel: path.join('knowledge', 'METRICS_COOKBOOK.md'), mime: 'text/markdown' },
+    'metrics-cookbook-json': { rel: path.join('knowledge', 'metrics-cookbook.json'), mime: 'application/json' },
+    'map-changelog': { rel: path.join('knowledge', 'MAP_CHANGELOG.md'), mime: 'text/markdown' },
     'system-overview': { rel: path.join('specs', 'system-overview.md'), mime: 'text/markdown' },
     diagnostics: { rel: path.join('reports', 'ai-diagnostics.md'), mime: 'text/markdown' },
     'perf-summary': { rel: path.join('reports', 'perf-summary.md'), mime: 'text/markdown' },
@@ -231,6 +280,11 @@ export function readMcpResource(uri, ctx = {}) {
     const cm = loadJson(cmPath);
     const gi = loadJson(idxPath);
     const da = loadJson(daPath);
+    const fm = loadJson(path.join(qaDir, 'knowledge', 'feature-map.json'));
+    const cb = loadJson(path.join(qaDir, 'knowledge', 'metrics-cookbook.json'));
+    const evo = loadJson(path.join(qaDir, 'knowledge', 'map-evolution.json'));
+    const mappedRevisions = Array.isArray(evo?.latestRevisions) ? evo.latestRevisions : [];
+    const mappedPaths = mappedRevisions.map((/** @type {any} */ r) => r.path).filter((/** @type {any} */ p) => typeof p === 'string' && p);
     const payload = !cm && !gi && !da
       ? { exists: false, expectedPaths: [cmPath, idxPath, daPath] }
       : {
@@ -256,6 +310,18 @@ export function readMcpResource(uri, ctx = {}) {
                 summary: da.summary ?? null, schemaDrift: da.schemaDrift ?? null,
               }
             : { present: Boolean(da), parseError: Boolean(da?._parseError) },
+          featureMap: fm && !fm._parseError
+            ? {
+                present: true, schemaVersion: fm.schemaVersion ?? null, generatedAt: fm.generatedAt ?? null, summary: fm.summary ?? null,
+                topRegression: (fm.regressionQueue || []).slice(0, 10).map((/** @type {any} */ q) => ({ rank: q.rank, featureId: q.featureId, name: q.name, tier: q.tier, score: q.score, suggestedTest: q.suggestedTest })),
+              }
+            : { present: Boolean(fm), parseError: Boolean(fm?._parseError) },
+          metricsCookbook: cb && !cb._parseError
+            ? { present: true, schemaVersion: cb.schemaVersion ?? null, generatedAt: cb.generatedAt ?? null, summary: cb.summary ?? null, recipeIds: (cb.recipes || []).slice(0, 40).map((/** @type {any} */ r) => r.id) }
+            : { present: Boolean(cb), parseError: Boolean(cb?._parseError) },
+          freshness: evo && !evo._parseError
+            ? assessMapFreshness(mappedRevisions, mappedPaths.length ? collectRepoRevisions(mappedPaths, { checkDirty: false }) : [], { builtAt: cm?.updatedAt ?? evo.updatedAt ?? null })
+            : { status: 'unknown', advice: 'No map-evolution.json yet; run aitest_map_sync to start tracking source revisions.' },
         };
     return { contents: [{ uri, mimeType: 'application/json', text: redactSecrets(JSON.stringify(payload, null, 2)) }] };
   }

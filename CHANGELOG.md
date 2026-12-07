@@ -4,6 +4,17 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.0] - 2026-12-07
+
+### 活体功能地图、指标菜谱、爆炸半径与图谱演进（Feature Map v1 + Metrics Cookbook v1 + Map Evolution v1，[ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)）
+- **活体功能地图（`src/codemap/feature-map.mjs`）**：在 CodeMap v5.2 路由/API/链路之上聚合 1073+ 业务功能（企业实测），自动提取 Java `@Tag`/`@Operation` 与 PHP 控制器 DocBlock 生成中文功能名与操作清单，按 URL 前缀推导功能模块，结合 `graph-impact-index.json` 扇入与定时任务写表计算 P0–P3 回归分层（实测 P0 145 / P1 236 / P2 419 / P3 273），输出 `knowledge/feature-map.json` 与人读 `knowledge/FEATURE_MAP.md`；
+- **活体指标菜谱（`src/codemap/{metric-sql,metric-cookbook,metric-ask}.mjs`）**：从 Data Atlas（租户键、软删除列、时间列、分片、定时任务写表、反转枚举）自动生成 42 条只读 SELECT 草稿菜谱（租户总数/状态分布、累计与新增用户、今年订单数与金额、近 N 天活跃租户、最后活跃时间与活跃分层）；`--ask "近30天有多少活跃学校"` 自然语言问数直接匹配菜谱并渲染窗口参数；所有 SQL 经 `isReadOnlySelectSql` 单语句只读守卫（字符串/注释掩码后拒绝 `INSERT/UPDATE/DELETE/INTO OUTFILE/SLEEP` 等），整数 epoch 时间列自动渲染 `UNIX_TIMESTAMP(...)`，`idx_cols` 索引首列缺失时输出 PERF 警告；新增金额列排序（`actually_amount` 实付优先于 `amount` 标价）与完成态状态码推导（解析列注释 `3=报名完成` 或同名代码枚举，金额指标自动过滤取消/退款单）；
+- **爆炸半径（`src/codemap/blast-radius.mjs`）**：`--blast teach_apply_order`（或文件、`File#method`、`/api/path`、功能名）一次输出受影响 API/路由/功能/库表、风险等级与必测清单，并为每张受影响表生成只读 `sanitySql` 体检语句；功能级仓库标签不再误计为独立系统；
+- **图谱演进与新鲜度（`src/codemap/evolution.mjs`）**：每次建图落 `knowledge/map-snapshot.json` 与 `map-evolution.json`（`SCHEMA_VERSIONS.mapEvolution = 1`），跨运行 diff 路由/实体/功能增删并输出 `MAP_CHANGELOG.md`；`assessMapFreshness` 对比 Git 修订给出 `fresh` / `stale` 判定；
+- **零基础上手（`src/codemap/onboarding.mjs`）**：自动生成 `knowledge/ONBOARDING.md`（系统清单、数据底座、首选问数与改造前爆炸半径用法）；
+- **CLI / MCP 协同（守恒 17 权威工具）**：`map` 新增 `--ask` / `--blast`（同步注册进 `aitest_map_sync`，受工作区边界守卫）；新增只读资源 `aitest://project/{target}/{onboarding,feature-map,feature-map-json,metrics-cookbook,metrics-cookbook-json,map-changelog}`，`graph-summary` 聚合 `featureMap`（Top 回归功能）/ `metricsCookbook` / `freshness` 摘要，新增 `assess-change-risk` Prompt；
+- **真实库表只读验证**：全部菜谱在双代企业 SaaS（Java/Spring Cloud + OceanBase 与 PHP/ThinkPHP + MySQL）经 CloudDM 只读会话实测可执行，租户数、活跃租户数与登录日志口径与人工审计一致；据此修正金额菜谱口径（完成态状态码 + 实付金额列）。
+
 ## [6.8.0] - 2026-12-07
 
 ### 活体业务数据与语义图谱 (`CodeMap v5.2` + `Data Atlas v1`, [ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md))
