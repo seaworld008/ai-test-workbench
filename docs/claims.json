@@ -284,6 +284,27 @@
       "corpusType": "codemap-v52-composite-query-and-mcp",
       "testFile": "test/unit/v680-data-atlas-and-query.test.mjs",
       "testTitleSubstring": "syncLivingCodeMap end-to-end writes Data Atlas artifacts"
+    },
+    {
+      "id": "CLAIM-43-v690-read-only-metrics-cookbook-and-ask",
+      "claim": "v6.9.0 Metrics Cookbook drafts schema-aware read-only SELECT recipes (tenants, users, orders, revenue, activity tiers) guarded by isReadOnlySelectSql, applies soft-delete filters only on real columns, and answers Chinese/English operations questions via map --ask with the requested time window",
+      "corpusType": "metrics-cookbook-and-ask",
+      "testFile": "test/unit/v690-feature-map-cookbook-blast-evolution.test.mjs",
+      "testTitleSubstring": "v6.9 map sync: feature map, metrics cookbook, ask, blast radius"
+    },
+    {
+      "id": "CLAIM-44-v690-feature-map-and-blast-radius",
+      "claim": "v6.9.0 Feature Map names business features from @Api/@ApiOperation/PHP docblocks, links them to APIs and tables with P0-P3 criticality and a regression queue, and map --blast reports affected APIs, features, tables, risk level, mustTest and read-only sanity SQL for a file, API, table or feature",
+      "corpusType": "feature-map-and-blast-radius",
+      "testFile": "test/unit/v690-feature-map-cookbook-blast-evolution.test.mjs",
+      "testTitleSubstring": "v6.9 map sync: feature map, metrics cookbook, ask, blast radius"
+    },
+    {
+      "id": "CLAIM-45-v690-map-evolution-freshness-and-mcp-resources",
+      "claim": "v6.9.0 records source git revisions per map sync, diffs APIs/tables/features into MAP_CHANGELOG.md, flags cached answers as stale when a repo HEAD moves, reuses the previous schema snapshot, and exposes onboarding/feature-map/metrics-cookbook/map-changelog resources plus the assess-change-risk prompt without adding MCP tools",
+      "corpusType": "map-evolution-and-freshness",
+      "testFile": "test/unit/v690-feature-map-cookbook-blast-evolution.test.mjs",
+      "testTitleSubstring": "v6.9 pure helpers: read-only SQL guard"
     }
   ]
 }

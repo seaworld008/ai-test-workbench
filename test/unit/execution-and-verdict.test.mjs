@@ -253,9 +253,10 @@ test('audit, flaky, diagnose, codemap CLI commands & MCP resources/prompts/tools
     }
     assert.equal(readMcpResource('aitest://unknown/uri', ctx), null);
 
-    // Prompts: all 6 prompts in both zh and en + unknown
+    // Prompts: all 7 prompts in both zh and en + unknown
     const promptDefs = getMcpPromptDefinitions();
-    assert.equal(promptDefs.length, 6);
+    assert.equal(promptDefs.length, 7);
+    assert.ok(promptDefs.some((p) => p.name === 'assess-change-risk'));
     assert.ok(promptDefs.some((p) => p.name === 'understand-business-and-data'));
     for (const p of promptDefs) {
       const zhP = buildPromptMessages(p.name, { target: tmpRepo, baseUrl: 'http://127.0.0.1:4173', lang: 'zh' });

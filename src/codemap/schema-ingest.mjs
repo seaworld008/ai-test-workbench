@@ -5,7 +5,7 @@ import { redactSecrets } from '../core/redact.mjs';
 import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 import { extractShardingBase, extractSqlDdlDetails } from './data-extractor.mjs';
 
-const TIME_COL_RE = /(?:^|_)(?:time|date|at|timestamp)$/i;
+const TIME_COL_RE = /(?:(?:^|_)(?:time|date|at|timestamp)|^(?:create|update|delete|add|reg|register|login|pay|sign|check|start|end)time)$/i;
 const TENANT_COL_RE = /^(?:tenant_id|school_id)$/i;
 
 /**
@@ -13,7 +13,7 @@ const TENANT_COL_RE = /^(?:tenant_id|school_id)$/i;
  * @typedef {{
  *   schema: string, table: string, system: string, engine?: string, comment: string,
  *   tableRows?: number | null, tenantKey: string | null, timeColumns: string[],
- *   primaryKey: string[], indexedColumns: string[], columns: SnapshotColumnMeta[],
+ *   primaryKey: string[], indexedColumns: string[], indexLeadColumns: string[], columns: SnapshotColumnMeta[],
  *   shardingBase: string | null
  * }} SchemaSnapshotTable
  * @typedef {{
@@ -55,11 +55,33 @@ function normalizeInfoSchemaBucket(sysLabel, bucket) {
   const rawCols = Array.isArray(bucket?.columns) ? bucket.columns : [];
   const rawIdxs = Array.isArray(bucket?.indexes) ? bucket.indexes : [];
   const system = cleanText(bucket?.system || sysLabel || 'DB', 24).toUpperCase();
+  const bucketSchema = cleanText(bucket?.schema ?? bucket?.database ?? bucket?.TABLE_SCHEMA ?? '', 80);
+
+  // Some exports (e.g. single-database MySQL dumps) omit TABLE_SCHEMA on table rows while column/index
+  // rows carry it; recover it per table so columns, indexes, tenant keys, and time columns still join.
+  /** @type {Map<string, Set<string>>} */
+  const schemasByTable = new Map();
+  for (const row of [...rawCols, ...rawIdxs]) {
+    const s = cleanText(row?.TABLE_SCHEMA ?? row?.table_schema ?? row?.schema ?? '', 80);
+    const t = cleanText(row?.TABLE_NAME ?? row?.table_name ?? row?.table ?? '', 120).toLowerCase();
+    if (!s || !t) continue;
+    const set = schemasByTable.get(t) || new Set();
+    set.add(s);
+    schemasByTable.set(t, set);
+  }
+  /** @param {any} row @param {string} table @returns {string} */
+  const resolveSchema = (row, table) => {
+    const explicit = cleanText(row?.TABLE_SCHEMA ?? row?.table_schema ?? row?.schema ?? '', 80);
+    if (explicit) return explicit;
+    if (bucketSchema) return bucketSchema;
+    const hinted = schemasByTable.get(String(table || '').toLowerCase());
+    return hinted && hinted.size === 1 ? [...hinted][0] : 'default';
+  };
 
   /** @type {Map<string, SnapshotColumnMeta[]>} */
   const colsByKey = new Map();
   for (const c of rawCols) {
-    const schema = cleanText(c.TABLE_SCHEMA ?? c.table_schema ?? c.schema ?? 'default', 80);
+    const schema = resolveSchema(c, c.TABLE_NAME ?? c.table_name ?? c.table ?? '');
     const table = cleanText(c.TABLE_NAME ?? c.table_name ?? c.table ?? '', 120);
     const name = cleanText(c.COLUMN_NAME ?? c.column_name ?? c.name ?? '', 100);
     if (!table || !name) continue;
@@ -75,26 +97,39 @@ function normalizeInfoSchemaBucket(sysLabel, bucket) {
     colsByKey.set(key, list);
   }
 
-  /** @type {Map<string, { pk: Set<string>, idx: Set<string> }>} */
+  /** @type {Map<string, { pk: Set<string>, idx: Set<string>, lead: Set<string>, seenIdx: Set<string> }>} */
   const idxByKey = new Map();
   for (const idx of rawIdxs) {
-    const schema = cleanText(idx.TABLE_SCHEMA ?? idx.table_schema ?? idx.schema ?? 'default', 80);
+    const schema = resolveSchema(idx, idx.TABLE_NAME ?? idx.table_name ?? idx.table ?? '');
     const table = cleanText(idx.TABLE_NAME ?? idx.table_name ?? idx.table ?? '', 120);
-    const col = cleanText(idx.COLUMN_NAME ?? idx.column_name ?? idx.columnName ?? '', 100);
     const idxName = cleanText(idx.INDEX_NAME ?? idx.index_name ?? idx.indexName ?? '', 80);
-    if (!table || !col) continue;
+    const single = cleanText(idx.COLUMN_NAME ?? idx.column_name ?? idx.columnName ?? '', 100);
+    // GROUP_CONCAT-style exports carry the ordered column list in one row (`idx_cols: "tenant_id,create_time"`).
+    const listRaw = idx.idx_cols ?? idx.IDX_COLS ?? idx.index_columns ?? idx.columns ?? idx.COLUMNS ?? null;
+    const cols = single
+      ? [single]
+      : (Array.isArray(listRaw) ? listRaw : String(listRaw ?? '').split(','))
+          .map((/** @type {unknown} */ c) => cleanText(String(c ?? '').replace(/`/g, '').replace(/\(\d+\)$/, ''), 100))
+          .filter(Boolean);
+    if (!table || cols.length === 0) continue;
     const key = tableKey(schema, table);
-    const cur = idxByKey.get(key) || { pk: new Set(), idx: new Set() };
-    if (idxName.toUpperCase() === 'PRIMARY') cur.pk.add(col);
-    cur.idx.add(col);
+    const cur = idxByKey.get(key) || { pk: new Set(), idx: new Set(), lead: new Set(), seenIdx: new Set() };
+    const seq = Number(idx.SEQ_IN_INDEX ?? idx.seq_in_index ?? NaN);
+    const isLead = single ? (Number.isFinite(seq) ? seq === 1 : !cur.seenIdx.has(idxName)) : true;
+    if (isLead) cur.lead.add(cols[0]);
+    if (idxName) cur.seenIdx.add(idxName);
+    for (const col of cols) {
+      if (idxName.toUpperCase() === 'PRIMARY') cur.pk.add(col);
+      cur.idx.add(col);
+    }
     idxByKey.set(key, cur);
   }
 
   /** @type {SchemaSnapshotTable[]} */
   const out = [];
   for (const t of rawTables) {
-    const schema = cleanText(t.TABLE_SCHEMA ?? t.table_schema ?? t.schema ?? 'default', 80);
     const table = cleanText(t.TABLE_NAME ?? t.table_name ?? t.table ?? t.name ?? '', 120);
+    const schema = resolveSchema(t, table);
     if (!table) continue;
     const k = tableKey(schema, table);
     const inlineCols = Array.isArray(t.columns)
@@ -125,6 +160,7 @@ function normalizeInfoSchemaBucket(sysLabel, bucket) {
       timeColumns,
       primaryKey: [...pkCols],
       indexedColumns: idxInfo ? [...idxInfo.idx] : [],
+      indexLeadColumns: idxInfo ? [...idxInfo.lead] : [],
       columns,
       shardingBase: extractShardingBase(table),
     });
@@ -158,6 +194,7 @@ export function loadSchemaSnapshot(schemaPath) {
       timeColumns: e.timeColumns || [],
       primaryKey: [],
       indexedColumns: [],
+      indexLeadColumns: [],
       columns: (e.columns || []).map((/** @type {any} */ c) => ({ name: c.name, type: c.type, comment: c.comment || '' })),
       shardingBase: e.shardingBase || null,
     }));

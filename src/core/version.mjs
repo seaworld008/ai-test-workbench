@@ -14,9 +14,9 @@ function loadRootPackageVersion() {
   try {
     const pkgPath = path.join(REPO_ROOT, 'package.json');
     const parsed = /** @type {{ version?: unknown }} */ (JSON.parse(fs.readFileSync(pkgPath, 'utf8')));
-    return typeof parsed.version === 'string' && parsed.version.trim() ? parsed.version.trim() : '6.8.0';
+    return typeof parsed.version === 'string' && parsed.version.trim() ? parsed.version.trim() : '6.9.0';
   } catch {
-    return '6.8.0';
+    return '6.9.0';
   }
 }
 
@@ -26,6 +26,9 @@ export const SCHEMA_VERSIONS = Object.freeze({
   resultEnvelope: 2,
   codeMap: 5,
   dataAtlas: 1,
+  metricsCookbook: 1,
+  featureMap: 1,
+  mapEvolution: 1,
   ledgerManifest: 1,
   governanceLock: 1,
   templateManifest: 1,

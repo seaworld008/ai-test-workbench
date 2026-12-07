@@ -28,10 +28,43 @@ import {
 import { generateLivingSystemMapMarkdown, syncImpactMapFromCodeMap } from './codemap/reporter.mjs';
 import { loadSchemaSnapshot, loadSemanticRules } from './codemap/schema-ingest.mjs';
 import { buildCompositeCodeMapQuery, resolveCodeMapInputs, syncLivingCodeMap } from './codemap/sync.mjs';
+import { computeBlastRadius, generateBlastRadiusMarkdown } from './codemap/blast-radius.mjs';
+import { assessMapFreshness, buildMapEvolution, buildMapSnapshot, collectRepoRevisions, diffMapSnapshots, generateMapChangelogMarkdown } from './codemap/evolution.mjs';
+import { buildFeatureMap, deriveFeatureModule, extractControllerDocs, generateFeatureMapMarkdown } from './codemap/feature-map.mjs';
+import {
+  buildMetricsCookbook,
+  buildSuggestedSemanticRules,
+  generateMetricsCookbookMarkdown,
+  isReadOnlySelectSql,
+  matchMetricQuestion,
+  parseQuestionWindow,
+  renderRecipeSql,
+} from './codemap/metric-cookbook.mjs';
+import { generateOnboardingMarkdown } from './codemap/onboarding.mjs';
 
 export {
+  assessMapFreshness,
   buildCompositeCodeMapQuery,
+  buildFeatureMap,
   buildLivingDataAtlas,
+  buildMapEvolution,
+  buildMapSnapshot,
+  buildMetricsCookbook,
+  buildSuggestedSemanticRules,
+  collectRepoRevisions,
+  computeBlastRadius,
+  deriveFeatureModule,
+  diffMapSnapshots,
+  extractControllerDocs,
+  generateBlastRadiusMarkdown,
+  generateFeatureMapMarkdown,
+  generateMapChangelogMarkdown,
+  generateMetricsCookbookMarkdown,
+  generateOnboardingMarkdown,
+  isReadOnlySelectSql,
+  matchMetricQuestion,
+  parseQuestionWindow,
+  renderRecipeSql,
   createRoutePatternMatcher,
   generateDataAtlasHtml,
   generateDataAtlasMarkdown,
@@ -70,6 +103,8 @@ export {
  *   maxScanFiles?: number,
  *   engine?: string,
  *   query?: string,
+ *   ask?: string,
+ *   blast?: string,
  *   schemaPath?: string,
  *   semanticRulesPath?: string,
  *   noHtml?: boolean,
@@ -135,6 +170,8 @@ export async function runMapCommand(options = {}) {
     maxScanFiles: options.maxScanFiles,
     engine: options.engine,
     query: options.query,
+    ask: options.ask,
+    blast: options.blast,
     schemaPath: options.schemaPath,
     semanticRulesPath: options.semanticRulesPath,
     noHtml: Boolean(options.noHtml),
@@ -158,6 +195,23 @@ export async function runMapCommand(options = {}) {
     if (out.dataAtlasPath) console.log(`  Data Atlas     : ${out.dataAtlasPath}`);
     if (out.dataAtlasMdPath) console.log(`  Data Atlas MD  : ${out.dataAtlasMdPath}`);
     if (out.atlasViewerPath) console.log(`  Atlas Viewer   : ${out.atlasViewerPath}`);
+    if (out.featureMapMdPath) console.log(`  Feature Map MD : ${out.featureMapMdPath}`);
+    if (out.metricsCookbookMdPath) console.log(`  Metrics MD     : ${out.metricsCookbookMdPath}`);
+    if (out.onboardingMdPath) console.log(`  Onboarding MD  : ${out.onboardingMdPath}`);
+    if (out.featureMapSummary) {
+      const fs0 = out.featureMapSummary;
+      console.log(`  Features       : ${fs0.features} (P0 ${fs0.byTier.P0}, P1 ${fs0.byTier.P1}; tested ${fs0.testedFeatures}, untested P0 ${fs0.untestedP0})`);
+    }
+    if (out.freshness && out.freshness.status !== 'fresh') console.log(`  Freshness      : ${out.freshness.status} — ${out.freshness.advice}`);
+    if (out.askResult) {
+      console.log(`  Ask("${out.askResult.question}"): ${out.askResult.matches.length} recipe(s), window=${out.askResult.window.label || 'default'}`);
+      for (const m of out.askResult.matches.slice(0, 3)) console.log(`\n-- [${m.recipeId}] ${lang === 'zh' ? m.title.zh : m.title.en} (confidence=${m.confidence})\n${m.sql}`);
+    }
+    if (out.blastResult) {
+      const br = out.blastResult;
+      console.log(`  Blast(${br.targets.join(', ')}): risk=${br.risk.level} apis=${br.counts.apis} routes=${br.counts.routes} features=${br.counts.features} (untested ${br.counts.untestedFeatures}) tables=${br.counts.tables}`);
+      for (const r of br.risk.reasons) console.log(`    - ${r}`);
+    }
     if (out.queryResult) {
       console.log(
         `  Composite Query("${out.queryResult.query}"): routes=${out.queryResult.matchedRoutes.length}, apis=${out.queryResult.matchedApis.length}, chains=${out.queryResult.matchedServiceChains.length}, entities=${out.queryResult.matchedEntities?.length ?? 0}, enums=${out.queryResult.matchedEnums?.length ?? 0}, warnings=${out.queryResult.queryWarnings?.length ?? 0}, symbols=${out.queryResult.symbols.length}`

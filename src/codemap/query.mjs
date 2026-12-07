@@ -156,14 +156,15 @@ function queryDataAtlasSlice(needle, dataAtlas) {
  * @param {Record<string, any>} graphIndex
  * @param {Record<string, any> | null} [liveQueryRes]
  * @param {Record<string, any> | null} [dataAtlas]
+ * @param {Record<string, any> | null} [featureMap]
  */
-export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQueryRes = null, dataAtlas = null) {
+export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQueryRes = null, dataAtlas = null, featureMap = null) {
   const query = cleanMeta(rawQuery, 160);
   const needle = query.toLowerCase();
   if (!needle) {
     return {
       query: '', mode: 'builtin-fallback', matchedRoutes: [], matchedApis: [], matchedServiceChains: [],
-      matchedEntities: [], matchedEnums: [], matchedRelationships: [], matchedMetrics: [], matchedCaveats: [], queryWarnings: [],
+      matchedFeatures: [], matchedEntities: [], matchedEnums: [], matchedRelationships: [], matchedMetrics: [], matchedCaveats: [], queryWarnings: [],
       symbols: [], hotspots: [], callers: {}, callees: {}, truncated: false,
     };
   }
@@ -285,12 +286,29 @@ export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQu
   }
 
   const atlasSlice = queryDataAtlasSlice(needle, dataAtlas);
+  const matchedFeatures = (Array.isArray(featureMap?.features) ? featureMap.features : [])
+    .filter((/** @type {any} */ f) => hit(f.name) || hit(f.id) || hit(f.controllerFile) || (f.operations || []).some((/** @type {any} */ o) => hit(o.title)) || (f.tables || []).some((/** @type {any} */ t) => hit(t.table)))
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => Number(hit(b.name)) - Number(hit(a.name)) || b.criticality.score - a.criticality.score)
+    .slice(0, 15)
+    .map((/** @type {any} */ f) => ({
+      id: cleanMeta(f.id, 200),
+      name: cleanMeta(f.name, 120),
+      module: cleanMeta(f.module, 80),
+      tier: cleanMeta(f.criticality?.tier, 4),
+      score: Number(f.criticality?.score || 0),
+      tested: Boolean(f.tested),
+      apiCount: Number(f.apiCount || 0),
+      controllerFile: cleanMeta(f.controllerFile, 260),
+      operations: (f.operations || []).filter((/** @type {any} */ o) => o.title && (hit(o.title) || hit(f.name))).slice(0, 8).map((/** @type {any} */ o) => ({ api: cleanMeta(o.api, 200), title: cleanMeta(o.title, 120), write: Boolean(o.write) })),
+      tables: (f.tables || []).slice(0, 8).map((/** @type {any} */ t) => cleanMeta(t.table, 120)),
+    }));
   return {
     query,
     mode: liveQueryRes?.ok ? 'enriched' : String(codeMap?.meta?.graphEngine?.mode || 'builtin-fallback'),
     matchedRoutes,
     matchedApis,
     matchedServiceChains,
+    matchedFeatures,
     ...atlasSlice,
     symbols: symbols.slice(0, 20),
     hotspots,

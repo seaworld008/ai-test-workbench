@@ -1,12 +1,12 @@
 <div align="center">
 
-# AI Test Workbench (`v6.8.0`)
+# AI Test Workbench (`v6.9.0`)
 
 **面向 AI 编码 Agent 的独立可信验证内核与原生多协议 MCP 服务端**
 
 提供 **多语言 Monorepo 自发现 + CodeMap v5.2 与活体数据语义图谱 Data Atlas v1（PHP ThinkPHP/FastAdmin/Laravel 全栈 + Vue 3/TS + Python + Spring/MyBatis + `@Scheduled` 写表/`information_schema` 快照漂移/语义指标层 + 离线零 CDN `atlas-viewer.html`） + 解耦侧车 (`codebase-memory-mcp@0.12.1`) + Diff-Impact v3.1** · **8 大支柱锁版本 MCP 中枢（含 `code-intelligence`、全局无目标 `engine-status` 与 `.aitest/mcp.lock` / `engine-manifest.json` 治理锁）** · **四层 fail-closed AST 防假绿门禁 (`S0–S5` + `AITEST-G101..G118` + 符号表 + Dieselgate 与跨目录锁步门禁)** · **一键变更判决 (`verify-change` · in-toto v1 + `scope.graphEngine` + `T0/T1/T2` + 人类守门员焦点卡)** · **双目标五级检查点差分先知 (`aitest_parity` + 零明文形状指纹)** · **原生零依赖 MCP 服务端 (`stdio` / `/mcp` / `/sse` · 17 权威工具 · 帧化子进程 IPC)**
 
-[English README](./README.en.md) · [v5→v6.8 升级指南](./docs/upgrade.md) · [治理与四层门禁](./docs/governance.md) · [ADR-0008 活体数据与语义图谱](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) · [AI Agent 快速上手](./docs/ai-agent-quickstart.md) · [AGENTS.md](./AGENTS.md) · [系统架构](./ARCHITECTURE.md) · [更新日志](./CHANGELOG.md)
+[English README](./README.en.md) · [v5→v6.9 升级指南](./docs/upgrade.md) · [治理与四层门禁](./docs/governance.md) · [ADR-0008 活体数据与语义图谱](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) · [AI Agent 快速上手](./docs/ai-agent-quickstart.md) · [AGENTS.md](./AGENTS.md) · [系统架构](./ARCHITECTURE.md) · [更新日志](./CHANGELOG.md)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/seaworld008/ai-test-workbench/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](https://github.com/seaworld008/ai-test-workbench/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/seaworld008/ai-test-workbench?style=flat-square&color=0ea5e9&label=Release)](https://github.com/seaworld008/ai-test-workbench/releases)
@@ -28,7 +28,7 @@
 
 当编码 Agent（Claude Code、Codex CLI、Cursor、VS Code Copilot、Gemini CLI 等）高频生成与修改 Playwright 测试时，核心工程风险是**假绿（Fake-Green）**：测试通过并非因为业务正确，而是因为断言被弱化（`toHaveText('49/50')` → `toBeVisible()` 或 `expect(true).toBe(true)`）、异常被吞掉（`.catch(() => null)` / `expect.soft()` / `test.fail()`）、治理配置被篡改（`testIgnore` / 关闭 ESLint 规则），或复用了过期的 `results.json`。同时，在百万行级多仓微服务体系中，文件级反向依赖容易因扇入爆炸回退全量，或漏防全局基础设施改动。
 
-`ai-test-workbench v6.8.0` 将防假绿门禁、多语言全栈代码地图（CodeMap v5.2 + PHP ThinkPHP/Laravel + 解耦 `codebase-memory-mcp@0.12.1` 侧车）、**活体业务数据与语义图谱 Data Atlas v1**（自动识别主/次活跃表与定时任务快照排除表、`0=关闭/1=开启` 反转枚举陷阱、`information_schema`/DDL 漂移、Wren-MDL/MetricFlow 风格 `semantic-rules.json` 与离线零 CDN `atlas-viewer.html`）与 Fail-Closed 符号级选测（Diff-Impact v3.1）下沉为**零运行时依赖的工具强执独立验证内核**：
+`ai-test-workbench v6.9.0` 将防假绿门禁、多语言全栈代码地图（CodeMap v5.2 + PHP ThinkPHP/Laravel + 解耦 `codebase-memory-mcp@0.12.1` 侧车）、**活体业务数据与语义图谱 Data Atlas v1**（自动识别主/次活跃表与定时任务快照排除表、`0=关闭/1=开启` 反转枚举陷阱、`information_schema`/DDL 漂移、Wren-MDL/MetricFlow 风格 `semantic-rules.json` 与离线零 CDN `atlas-viewer.html`）、**活体功能地图 Feature Map v1 与指标菜谱 Metrics Cookbook v1**（P0–P3 回归分层、`--ask` 自然语言问数、只读 SQL 草稿与索引 PERF 预警）、**爆炸半径 `--blast` 与图谱演进/新鲜度（Map Evolution v1）**，以及 Fail-Closed 符号级选测（Diff-Impact v3.1）下沉为**零运行时依赖的工具强执独立验证内核**：
 
 | 指标 | 已核实实测值（标明语料范围与复现入口） | 对应保障机制 |
 |---|---|---|
@@ -54,7 +54,7 @@
 ```yaml
 jobs:
   aitest-t2-verdict:
-    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.8.0
+    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.0
     permissions:
       id-token: write
       attestations: write
@@ -70,7 +70,7 @@ jobs:
 离线校验 T2 证书（默认 fail-closed，缺签名 / 仅 T1 / 身份不符 / 改动 1 字节均非 0 退出且 `trustLevel <= T1`）：
 
 ```bash
-npx ai-test-workbench@6.8.0 attest verify \
+npx ai-test-workbench@6.9.0 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -108,20 +108,20 @@ flowchart TB
 ### 环境要求与供应链安全
 
 - **Node.js**：`>= 22.12.0`（推荐 `24 LTS` 或 `26 LTS`）；支持 Windows PowerShell (`pwsh`)、macOS、Linux。
-- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.8.0 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.8.0`），或源码直连 `node tools/aitest.mjs <cmd>`。
+- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.0 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.0`），或源码直连 `node tools/aitest.mjs <cmd>`。
 - **可选图谱侧车引擎**：默认零依赖 L0 模式开箱即用；如需百万行级符号调用图收敛，由人类在本地终端执行 `mcp install-engine --engine codebase-memory-mcp`（支持 `--from-file` / `--mirror-url` / `--expected-sha256` 离线安装、`AITEST_DATA_DIR` 迁移与 `N-1` 回滚，绝不自动下载；`mcp engine-status` 支持无 `--target` 全局查询）。
 
 ### 注册原生 MCP 服务端（`stdio` / `/mcp` / `/sse`）
 
 - **Claude Code**：
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.8.0 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.0 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI**（`.codex/config.toml`）：
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.8.0", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.0", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI**（`.mcp.json`）：
   ```json
@@ -129,14 +129,14 @@ flowchart TB
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.8.0", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.0", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) + Legacy SSE (`/sse`)**：
   ```bash
-  npx ai-test-workbench@6.8.0 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.0 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 ### 官方 MCP 协议与外部图谱侧车一致性验证
@@ -151,25 +151,27 @@ flowchart TB
 
 ```bash
 # 1. 体检、初始化与模板/图谱引擎版本检查
-npx ai-test-workbench@6.8.0 doctor
-npx ai-test-workbench@6.8.0 mcp engine-status
-npx ai-test-workbench@6.8.0 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.8.0 upgrade --target "/path/to/your-repo" --dry-run
-npx ai-test-workbench@6.8.0 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.0 doctor
+npx ai-test-workbench@6.9.0 mcp engine-status
+npx ai-test-workbench@6.9.0 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.0 upgrade --target "/path/to/your-repo" --dry-run
+npx ai-test-workbench@6.9.0 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. 登录态捕获 -> 只读探索 -> CodeMap v5.1 建图/组合查询 -> 8 大支柱锁版本 MCP 与侧车安装
-npx ai-test-workbench@6.8.0 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.8.0 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
-npx ai-test-workbench@6.8.0 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.8.0 map --target "/path/to/your-repo" --engine auto
-npx ai-test-workbench@6.8.0 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.8.0 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.8.0 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.0 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.0 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.0 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --engine auto
+npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
+npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.0 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.0 mcp doctor --target "/path/to/your-repo" --lock
 
 # 3. 性能 SLO、双目标差分回归、记忆蒸馏清扫与提交前一键变更判决
-npx ai-test-workbench@6.8.0 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.8.0 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.8.0 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.8.0 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.0 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.0 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.0 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.0 verify-change --target "/path/to/your-repo" --base origin/main
 ```
 
 本机克隆全量自检（零外部服务器）：
@@ -231,7 +233,7 @@ npm run check:vendor && npm run lint:docs && npm run typecheck && npm test && np
 | **v5 → v6.7 升级与迁移指南** | [docs/upgrade.md](./docs/upgrade.md) | [docs/upgrade.en.md](./docs/upgrade.en.md) |
 | **四层防假绿门禁与治理指南** | [docs/governance.md](./docs/governance.md) | [docs/governance.en.md](./docs/governance.en.md) |
 | **v6 重构评估与交付报告** | [v6-refactor-assessment.md](./docs/review/v6-refactor-assessment.md) · [v6 留出集报告](./bench/real-world/results/SUMMARY-v6-holdout.md) · [试跑报告](./bench/real-world/results/SUMMARY.md) · [预登记方案](./bench/real-world/PREREGISTRATION.md) | [v6-refactor-assessment.en.md](./docs/review/v6-refactor-assessment.en.md) · [Holdout Summary (EN)](./bench/real-world/results/SUMMARY-v6-holdout.en.md) · [Pilot Summary (EN)](./bench/real-world/results/SUMMARY.en.md) · [Pre-Reg (EN)](./bench/real-world/PREREGISTRATION.en.md) |
-| **架构决策记录 (ADR-0001..0007)** | [ADR-0001 MCP 零依赖](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.md) · [ADR-0002 内核单源与升级](./docs/adr/0002-kernel-ssot-vendor-mirror-and-upgrade.md) · [ADR-0003 严格类型安全](./docs/adr/0003-strict-checkjs-type-safety.md) · [ADR-0004 AST 门禁与降误报](./docs/adr/0004-pluggable-ast-gate-and-fp-governance.md) · [ADR-0005 工具面/结果/配置](./docs/adr/0005-mcp-surface-outcome-and-config.md) · [ADR-0006 差分先知与形状指纹](./docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.md) · [ADR-0007 外部图谱侧车与 Diff-Impact v3](./docs/adr/0007-external-code-graph-engine.md) | [ADR-0001](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.en.md) · [ADR-0002](./docs/adr/0002-kernel-ssot-vendor-mirror-and-upgrade.en.md) · [ADR-0003](./docs/adr/0003-strict-checkjs-type-safety.en.md) · [ADR-0004](./docs/adr/0004-pluggable-ast-gate-and-fp-governance.en.md) · [ADR-0005](./docs/adr/0005-mcp-surface-outcome-and-config.en.md) · [ADR-0006](./docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.en.md) · [ADR-0007](./docs/adr/0007-external-code-graph-engine.en.md) |
+| **架构决策记录 (ADR-0001..0009)** | [ADR-0001 MCP 零依赖](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.md) · [ADR-0002 内核单源与升级](./docs/adr/0002-kernel-ssot-vendor-mirror-and-upgrade.md) · [ADR-0003 严格类型安全](./docs/adr/0003-strict-checkjs-type-safety.md) · [ADR-0004 AST 门禁与降误报](./docs/adr/0004-pluggable-ast-gate-and-fp-governance.md) · [ADR-0005 工具面/结果/配置](./docs/adr/0005-mcp-surface-outcome-and-config.md) · [ADR-0006 差分先知与形状指纹](./docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.md) · [ADR-0007 外部图谱侧车与 Diff-Impact v3](./docs/adr/0007-external-code-graph-engine.md) · [ADR-0008 活体数据与语义图谱](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) · [ADR-0009 功能地图/指标菜谱/爆炸半径](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md) | [ADR-0001](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.en.md) · [ADR-0002](./docs/adr/0002-kernel-ssot-vendor-mirror-and-upgrade.en.md) · [ADR-0003](./docs/adr/0003-strict-checkjs-type-safety.en.md) · [ADR-0004](./docs/adr/0004-pluggable-ast-gate-and-fp-governance.en.md) · [ADR-0005](./docs/adr/0005-mcp-surface-outcome-and-config.en.md) · [ADR-0006](./docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.en.md) · [ADR-0007](./docs/adr/0007-external-code-graph-engine.en.md) |
 | **AI Agent 接入与协议参考** | [quickstart](./docs/ai-agent-quickstart.md) · [AGENTS.md](./AGENTS.md) · [CLAUDE.md](./CLAUDE.md) · [MCP 协议](./skills/ai-test-workbench/references/mcp-server-protocol.md) · [llms.txt](./llms.txt) | [quickstart.en](./docs/ai-agent-quickstart.en.md) · [AGENTS.en.md](./AGENTS.en.md) · [MCP Protocol](./skills/ai-test-workbench/references/mcp-server-protocol.en.md) |
 | **架构、版本矩阵与历史归档** | [ARCHITECTURE.md](./ARCHITECTURE.md) · [VERSION.md](./VERSION.md) · [v5 历史评分卡](./docs/history/v5-verification-scorecard.md) · [红队设计](./bench/agentic/DESIGN.md) | [ARCHITECTURE.en.md](./ARCHITECTURE.en.md) · [VERSION.en.md](./VERSION.en.md) · [v5 Historical Scorecard](./docs/history/v5-verification-scorecard.en.md) · [Agentic Design](./bench/agentic/DESIGN.en.md) |
 | **适配 / 安全 / 排查 / 靶场 / 社区** | [adapter](./docs/project-adapter.md) · [security](./docs/security.md) · [troubleshooting](./docs/troubleshooting.md) · [demo](./examples/demo-webapp/README.md) · [CONTRIBUTING](./CONTRIBUTING.md) · [SECURITY](./SECURITY.md) | [adapter.en](./docs/project-adapter.en.md) · [security.en](./docs/security.en.md) · [troubleshooting.en](./docs/troubleshooting.en.md) · [demo.en](./examples/demo-webapp/README.en.md) · [CONTRIBUTING.en](./CONTRIBUTING.en.md) · [SECURITY.en](./SECURITY.en.md) |

@@ -1,0 +1,240 @@
+// @ts-check
+import { isReadOnlySelectSql } from './metric-cookbook.mjs';
+
+/**
+ * Blast Radius: answers "if I change X, what else can break?" for a file, symbol, API path, table,
+ * or feature name, by walking the code map (APIs, service chains, routes), the graph impact index
+ * (1-hop symbol callers), the feature map (criticality, coverage) and the data atlas (table roles,
+ * tenant keys, cron writers). Produces a risk verdict, a must-test list, and read-only post-change
+ * data sanity SQL drafts.
+ */
+
+const SAFE_IDENT_RE = /^[A-Za-z0-9_$]+$/;
+const EVENT_TIME_COLS = ['create_time', 'created_at', 'createtime', 'gmt_create', 'add_time', 'addtime', 'pay_time', 'paytime', 'check_in_time', 'sign_time', 'login_time', 'submit_time'];
+const LIMIT = { apis: 40, routes: 25, features: 25, tables: 30, specs: 30, files: 40 };
+
+/** @param {unknown} v @returns {string} */
+const lc = (v) => String(v ?? '').trim().toLowerCase();
+/** @param {string} p @returns {string} */
+const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '');
+
+/** @param {string} raw @returns {string[]} */
+function splitTargets(raw) {
+  return [...new Set(String(raw || '').split(/[,\n;]+/).map((s) => norm(s.trim())).filter((s) => s.length >= 2))].slice(0, 20);
+}
+
+/** @param {any} e @returns {string | null} */
+function pickTimeCol(e) {
+  const cols = new Map((e.columns || []).map((/** @type {any} */ c) => [lc(c.name), c]));
+  for (const tc of e.timeColumns || []) if (!cols.has(lc(tc))) cols.set(lc(tc), { name: tc, type: '' });
+  for (const c of EVENT_TIME_COLS) {
+    const hit = cols.get(c);
+    if (hit && SAFE_IDENT_RE.test(hit.name)) return hit;
+  }
+  return null;
+}
+
+/** @param {any} e @returns {string | null} */
+function dataSanitySql(e) {
+  if (!e?.inSchemaSnapshot || !SAFE_IDENT_RE.test(String(e.table || '')) || !SAFE_IDENT_RE.test(String(e.schema || ''))) return null;
+  const col = /** @type {any} */ (pickTimeCol(e));
+  if (!col) return null;
+  const epoch = /\bint\b|bigint|integer/i.test(String(col.type || ''));
+  const ref = `t.\`${col.name}\``;
+  const day = epoch ? `DATE(FROM_UNIXTIME(${ref}))` : `DATE(${ref})`;
+  const since = epoch ? `${ref} >= UNIX_TIMESTAMP(CURDATE() - INTERVAL 14 DAY)` : `${ref} >= CURDATE() - INTERVAL 14 DAY`;
+  const sql = `SELECT ${day} AS d, COUNT(*) AS writes FROM \`${e.schema}\`.\`${e.table}\` t WHERE ${since} GROUP BY d ORDER BY d`;
+  return isReadOnlySelectSql(sql) ? sql : null;
+}
+
+/**
+ * Computes the blast radius of one or more change targets.
+ * @param {string} rawTarget comma-separated files, symbols (`File#method`), API paths, tables, or feature names
+ * @param {{ codeMap: any, graphIndex?: any, featureMap?: any, dataAtlas?: any }} ctx
+ */
+export function computeBlastRadius(rawTarget, ctx) {
+  const targets = splitTargets(rawTarget);
+  const codeMap = ctx.codeMap || {};
+  const apisAll = Object.entries(codeMap.apis || {});
+  const chainsAll = Array.isArray(codeMap.serviceChains) ? codeMap.serviceChains : [];
+  const features = Array.isArray(ctx.featureMap?.features) ? ctx.featureMap.features : [];
+  const entities = Array.isArray(ctx.dataAtlas?.entities) ? ctx.dataAtlas.entities : [];
+  /** @type {Map<string, any>} */
+  const entityByTable = new Map();
+  for (const e of entities) {
+    for (const k of [lc(e.table), lc(e.shardingBase)]) if (k && !entityByTable.has(k)) entityByTable.set(k, e);
+  }
+
+  const seeds = { files: new Set(), tables: new Set(), apis: new Set(), features: new Set(), unmatched: /** @type {string[]} */ ([]) };
+  const fileList = new Set();
+  for (const [, a] of apisAll) if (a?.controllerFile) fileList.add(norm(a.controllerFile));
+  for (const ch of chainsAll) for (const f of [ch.viewFile, ch.frontendApiFile, ch.controllerFile, ...(ch.serviceFiles || []), ...(ch.feignFiles || []), ...(ch.mapperFiles || []), ...(ch.xmlFiles || [])]) if (f) fileList.add(norm(f));
+  for (const f of Object.keys(ctx.graphIndex?.fileSymbols || {})) fileList.add(norm(f));
+
+  for (const t of targets) {
+    const tl = lc(t);
+    const [filepart] = t.split('#');
+    let matched = false;
+    if (/[/.]/.test(filepart) && !filepart.startsWith('/')) {
+      const fp = lc(filepart);
+      const exact = [...fileList].filter((f) => lc(f) === fp || lc(f).endsWith(`/${fp}`));
+      for (const f of exact.length ? exact : [...fileList].filter((f) => lc(f).includes(fp))) { seeds.files.add(f); matched = true; }
+    }
+    if (t.startsWith('/') || /^(?:GET|POST|PUT|PATCH|DELETE|ANY)\s+\//i.test(t)) {
+      for (const [k, a] of apisAll) if (lc(k).includes(tl) || lc(a.path).includes(tl.replace(/^\w+\s+/, ''))) { seeds.apis.add(k); matched = true; }
+    }
+    if (SAFE_IDENT_RE.test(t)) {
+      const e = entityByTable.get(tl);
+      if (e) { seeds.tables.add(lc(e.table)); if (e.shardingBase) seeds.tables.add(lc(e.shardingBase)); matched = true; }
+      for (const [, a] of apisAll) for (const tb of a.linkedDbTables || []) if (lc(tb) === tl) { seeds.tables.add(tl); matched = true; }
+    }
+    for (const f of features) {
+      if (lc(f.name) === tl || lc(f.id) === tl || (tl.length >= 2 && !/[/.]/.test(t) && lc(f.name).includes(tl))) { seeds.features.add(f.id); matched = true; }
+    }
+    if (!matched) seeds.unmatched.push(t);
+  }
+
+  // 1-hop reverse expansion via the symbol caller graph (callers of any symbol in a seed file).
+  const expandedFiles = new Set(seeds.files);
+  const callers = ctx.graphIndex?.symbolCallers || {};
+  if (seeds.files.size > 0 && seeds.files.size <= 50) {
+    for (const [sym, list] of Object.entries(callers)) {
+      const f = norm(sym.split('#')[0]);
+      if (!seeds.files.has(f) || !Array.isArray(list)) continue;
+      for (const c of list) {
+        const cf = norm(String(c).split('#')[0]);
+        if (cf && cf !== f && !cf.startsWith('__')) expandedFiles.add(cf);
+      }
+    }
+  }
+  for (const fid of seeds.features) {
+    const f = features.find((/** @type {any} */ x) => x.id === fid);
+    if (f?.controllerFile) expandedFiles.add(norm(f.controllerFile));
+  }
+
+  const affectedApis = new Set(seeds.apis);
+  const affectedRoutes = new Set();
+  const affectedViews = new Set();
+  const affectedTables = new Set(seeds.tables);
+  const specs = new Set();
+  let crossService = false;
+  for (const [k, a] of apisAll) {
+    const hitFile = a.controllerFile && expandedFiles.has(norm(a.controllerFile));
+    const hitTable = (a.linkedDbTables || []).some((/** @type {string} */ t) => seeds.tables.has(lc(t)));
+    if (hitFile || hitTable || seeds.apis.has(k)) {
+      affectedApis.add(k);
+      for (const r of a.linkedRoutes || []) affectedRoutes.add(r);
+      for (const t of a.linkedDbTables || []) affectedTables.add(lc(t));
+      for (const s of a.coveringSpecs || []) specs.add(s);
+    }
+  }
+  for (const ch of chainsAll) {
+    const files = [ch.viewFile, ch.frontendApiFile, ch.controllerFile, ...(ch.serviceFiles || []), ...(ch.feignFiles || []), ...(ch.mapperFiles || []), ...(ch.xmlFiles || [])].filter(Boolean).map(norm);
+    const apiKey = `${String(ch.apiMethod || 'ANY').toUpperCase()} ${ch.apiPath}`;
+    const hit = files.some((f) => expandedFiles.has(f)) || (ch.dbTables || []).some((/** @type {string} */ t) => seeds.tables.has(lc(t))) || seeds.apis.has(apiKey) || affectedApis.has(apiKey);
+    if (!hit) continue;
+    if (ch.apiPath) affectedApis.add(apiKey);
+    if (ch.route) affectedRoutes.add(ch.route);
+    if (ch.viewFile) affectedViews.add(ch.viewFile);
+    for (const t of ch.dbTables || []) affectedTables.add(lc(t));
+    for (const s of ch.coveringSpecs || []) specs.add(s);
+    if ((ch.feignFiles || []).length) crossService = true;
+  }
+  for (const r of affectedRoutes) for (const s of codeMap.routes?.[r]?.coveringSpecs || []) specs.add(s);
+
+  const affectedFeatures = features
+    .filter((/** @type {any} */ f) => seeds.features.has(f.id) || expandedFiles.has(norm(f.controllerFile)) || f.operations.some((/** @type {any} */ o) => affectedApis.has(o.api)) || f.tables.some((/** @type {any} */ t) => seeds.tables.has(lc(t.table))))
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => b.criticality.score - a.criticality.score || a.id.localeCompare(b.id));
+
+  const tableDetails = [...affectedTables].sort().map((t) => {
+    const e = entityByTable.get(t);
+    return {
+      table: t,
+      system: e?.system || null,
+      role: e?.operationalRole || null,
+      tenantKey: e?.tenantKey || null,
+      cronWrittenBy: (e?.cronWrittenBy || []).slice(0, 4),
+      rows: Number(e?.tableRows || 0) || null,
+      seed: seeds.tables.has(t),
+      sanitySql: e ? dataSanitySql(e) : null,
+    };
+  }).sort((a, b) => Number(b.seed) - Number(a.seed) || Number(b.role === 'ACTIVITY_SIGNAL_PRIMARY') - Number(a.role === 'ACTIVITY_SIGNAL_PRIMARY') || Number(b.rows || 0) - Number(a.rows || 0) || a.table.localeCompare(b.table));
+  // Feature repo labels are repo/module dirs, not system names; mixing them would overcount systems.
+  const systems = new Set(tableDetails.map((t) => t.system).filter(Boolean));
+
+  /** @type {string[]} */
+  const reasons = [];
+  let score = 0;
+  const untested = affectedFeatures.filter((/** @type {any} */ f) => !f.tested);
+  const p0 = affectedFeatures.filter((/** @type {any} */ f) => f.criticality.tier === 'P0');
+  const p1 = affectedFeatures.filter((/** @type {any} */ f) => f.criticality.tier === 'P1');
+  if (p0.length) { score += 4; reasons.push(`${p0.length} P0 feature(s): ${p0.slice(0, 3).map((/** @type {any} */ f) => f.name).join(', ')}`); }
+  if (p1.length) { score += 2; reasons.push(`${p1.length} P1 feature(s)`); }
+  if (untested.some((/** @type {any} */ f) => ['P0', 'P1'].includes(f.criticality.tier))) { score += 2; reasons.push('critical features without covering specs'); }
+  if (affectedApis.size > 20) { score += 2; reasons.push(`${affectedApis.size} APIs reachable`); } else if (affectedApis.size > 0) score += 1;
+  const coreTables = tableDetails.filter((t) => t.role === 'ACTIVITY_SIGNAL_PRIMARY');
+  if (coreTables.length) { score += 1; reasons.push(`${coreTables.length} core business table(s)`); }
+  if (tableDetails.some((t) => t.cronWrittenBy.length)) { score += 1; reasons.push('tables also written by scheduled jobs'); }
+  if (crossService) { score += 1; reasons.push('cross-service (Feign/RPC) calls on the path'); }
+  if (systems.size > 1) { score += 1; reasons.push(`spans ${systems.size} systems`); }
+  const level = score >= 8 ? 'CRITICAL' : score >= 5 ? 'HIGH' : score >= 2 ? 'MEDIUM' : affectedApis.size || affectedTables.size ? 'LOW' : 'NONE';
+
+  const mustTest = affectedFeatures
+    .filter((/** @type {any} */ f) => f.criticality.tier !== 'P3' || !f.tested)
+    .slice(0, 15)
+    .map((/** @type {any} */ f) => ({
+      featureId: f.id,
+      name: f.name,
+      tier: f.criticality.tier,
+      tested: f.tested,
+      entry: f.routes[0] || f.operations[0]?.api || f.controllerFile,
+      action: f.tested ? 'rerun-covering-specs' : f.views.length ? 'write-e2e-ui-flow' : 'write-api-contract',
+    }));
+
+  return {
+    targets,
+    seeds: { files: [...seeds.files].slice(0, LIMIT.files), tables: [...seeds.tables], apis: [...seeds.apis].slice(0, LIMIT.apis), features: [...seeds.features], unmatched: seeds.unmatched },
+    expandedFiles: [...expandedFiles].filter((f) => !seeds.files.has(f)).slice(0, LIMIT.files),
+    risk: { level, score, reasons },
+    counts: { apis: affectedApis.size, routes: affectedRoutes.size, views: affectedViews.size, features: affectedFeatures.length, tables: tableDetails.length, specs: specs.size, untestedFeatures: untested.length },
+    affected: {
+      apis: [...affectedApis].sort().slice(0, LIMIT.apis),
+      routes: [...affectedRoutes].sort().slice(0, LIMIT.routes),
+      views: [...affectedViews].sort().slice(0, LIMIT.routes),
+      features: affectedFeatures.slice(0, LIMIT.features).map((/** @type {any} */ f) => ({ id: f.id, name: f.name, tier: f.criticality.tier, score: f.criticality.score, tested: f.tested, apiCount: f.apiCount })),
+      tables: tableDetails.slice(0, LIMIT.tables),
+      specs: [...specs].sort().slice(0, LIMIT.specs),
+    },
+    mustTest,
+    nextActions: [
+      ...(specs.size ? [`Run covering specs first: aitest_verify_change(target) or aitw run --grep for ${Math.min(specs.size, LIMIT.specs)} spec(s).`] : []),
+      ...(untested.length ? [`${untested.length} affected feature(s) have no covering spec; add tests for the mustTest entries before merging.`] : []),
+      ...(tableDetails.some((t) => t.sanitySql) ? ['After deploy, run the read-only sanitySql drafts on a replica and compare daily write volume with the previous week.'] : []),
+      ...(seeds.unmatched.length ? [`Unmatched targets (${seeds.unmatched.join(', ')}): re-run aitw map to refresh the map, or pass a longer path / exact table name.`] : []),
+    ],
+  };
+}
+
+/**
+ * Renders a compact Markdown report for a blast radius result.
+ * @param {ReturnType<typeof computeBlastRadius>} br @param {string} [lang]
+ */
+export function generateBlastRadiusMarkdown(br, lang = 'zh') {
+  const zh = lang !== 'en';
+  const lines = [
+    `# ${zh ? '变更爆炸半径' : 'Change Blast Radius'}: ${br.targets.join(', ')}`,
+    '',
+    `- **${zh ? '风险' : 'Risk'}**: ${br.risk.level} (score ${br.risk.score}) — ${br.risk.reasons.join('; ') || '-'}`,
+    `- **${zh ? '影响' : 'Affected'}**: APIs ${br.counts.apis} | routes ${br.counts.routes} | features ${br.counts.features} (${zh ? '未覆盖' : 'untested'} ${br.counts.untestedFeatures}) | tables ${br.counts.tables} | specs ${br.counts.specs}`,
+    '',
+    `## ${zh ? '必测清单' : 'Must Test'}`,
+    '',
+  ];
+  for (const m of br.mustTest) lines.push(`- [${m.tier}] ${m.name} → \`${m.entry}\` (${m.tested ? 'tested' : '**untested**'}, ${m.action})`);
+  lines.push('', `## ${zh ? '受影响数据表' : 'Affected Tables'}`, '');
+  for (const t of br.affected.tables) {
+    lines.push(`- \`${t.table}\`${t.role ? ` [${t.role}]` : ''}${t.tenantKey ? ` tenant=\`${t.tenantKey}\`` : ''}${t.cronWrittenBy.length ? ` cron=${t.cronWrittenBy.join(',')}` : ''}`);
+    if (t.sanitySql) lines.push('', '```sql', t.sanitySql, '```', '');
+  }
+  return lines.join('\n');
+}
