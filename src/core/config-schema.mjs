@@ -43,7 +43,7 @@ const SHA256_VALUE_RE = /^(?:sha256:)?[0-9a-f]{64}$/i;
  * @typedef {{ normalizePaths?: string[]; strictByteEscape?: boolean; maxLatencyRatio?: number; maxTtftRatio?: number; privacyMode?: 'redacted' | 'shape-only'; authStorageKeys?: string[]; failOnAuthError?: boolean }} ParityConfig
  * @typedef {{ logsBackend?: 'loki' | 'victorialogs' | 'elk'; traceProtocol?: 'w3c' | 'sw8' | 'all' }} ObservabilityConfig
  * @typedef {{ pinnedVersion?: string; binarySha256?: string; binaryPath?: string; strictChecksum?: boolean; timeoutMs?: number; maxRssMb?: number; runtimeDir?: string; cacheDir?: string }} CodeMapExternalEngineConfig
- * @typedef {{ engine?: 'auto' | 'builtin' | 'codebase-memory-mcp'; externalEngine?: CodeMapExternalEngineConfig }} CodeMapConfig
+ * @typedef {{ engine?: 'auto' | 'builtin' | 'codebase-memory-mcp'; schemaPath?: string; semanticRulesPath?: string; externalEngine?: CodeMapExternalEngineConfig }} CodeMapConfig
  * @typedef {{
  *   assertFunctionNames: string[]; criticalTags: string[]; maxFlaky: number; maxSkipped: number; maxWaivers: number; maxWaiverDays: number;
  *   sourceRepos: string[]; maxScanFiles?: number; apiPrefixes: string[]; observability?: ObservabilityConfig; codeMap?: CodeMapConfig;
@@ -114,6 +114,12 @@ function validateCodeMapConfig(rawCodeMap, errors) {
     if (typeof cm.engine !== 'string' || !CODE_MAP_ENGINES.has(cm.engine)) {
       errors.push('aitest.config.json "codeMap.engine" must be "auto", "builtin", or "codebase-memory-mcp".');
     } else out.engine = /** @type {'auto' | 'builtin' | 'codebase-memory-mcp'} */ (cm.engine);
+  }
+  for (const k of /** @type {const} */ (['schemaPath', 'semanticRulesPath'])) {
+    if (cm[k] === undefined) continue;
+    if (typeof cm[k] !== 'string' || !cm[k].trim() || cm[k].includes('\0')) {
+      errors.push(`aitest.config.json "codeMap.${k}" must be a non-empty path string without NUL bytes.`);
+    } else out[k] = cm[k].trim();
   }
   if (cm.externalEngine !== undefined) {
     if (!cm.externalEngine || typeof cm.externalEngine !== 'object' || Array.isArray(cm.externalEngine)) {

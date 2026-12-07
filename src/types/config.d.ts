@@ -39,6 +39,8 @@ export interface AitestCodeMapExternalEngineConfig {
 
 export interface AitestCodeMapConfig {
   engine?: CodeMapEngineMode;
+  schemaPath?: string;
+  semanticRulesPath?: string;
   externalEngine?: AitestCodeMapExternalEngineConfig;
 }
 

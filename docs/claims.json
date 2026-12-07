@@ -263,6 +263,27 @@
       "corpusType": "sidecar-isolation-and-ergonomics",
       "testFile": "test/unit/v670-monorepo-impact-ergonomics.test.mjs",
       "testTitleSubstring": "v6.7.0 global mcp engine-status"
+    },
+    {
+      "id": "CLAIM-40-v680-php-fullstack-and-data-extractors",
+      "claim": "v6.8.0 CodeMap v5.2 adds zero-dep PHP ThinkPHP/FastAdmin/Laravel full-stack extraction (database.php prefix, Model ORM relations, get*List() dicts, PHP 8.1 enums) plus Java/SQL/Prisma/Python data-model, Javadoc, @Scheduled/@XxlJob cron-writer, and inverted 0=disabled/1=enabled enum trap extractors",
+      "corpusType": "codemap-v52-php-and-data-extractors",
+      "testFile": "test/unit/v680-php-and-data-extractor.test.mjs",
+      "testTitleSubstring": "extractPhpEndpointsAndEntities extracts ThinkPHP controllers"
+    },
+    {
+      "id": "CLAIM-41-v680-living-data-atlas-and-semantic-layer",
+      "claim": "v6.8.0 Living Data & Semantic Atlas ingests external information_schema/DDL snapshots and semantic-rules.json (metrics, tableOverrides, excludedActors, caveats), classifies tables into 5 operational roles separating ACTIVITY_SIGNAL_PRIMARY from CRON_SNAPSHOT_EXCLUDE, detects bidirectional schemaDrift, and renders DATA_ATLAS.md plus XSS-safe zero-CDN atlas-viewer.html",
+      "corpusType": "living-data-atlas-and-semantic-layer",
+      "testFile": "test/unit/v680-data-atlas-and-query.test.mjs",
+      "testTitleSubstring": "loadSchemaSnapshot + loadSemanticRules + buildLivingDataAtlas fuse multi-repo"
+    },
+    {
+      "id": "CLAIM-42-v680-composite-query-mcp-and-idempotent-sync",
+      "claim": "v6.8.0 composite query returns matchedEntities, matchedEnums, matchedRelationships, matchedMetrics, matchedCaveats, and automatic queryWarnings while preserving the 17-tool MCP invariant, workspace-bounded aitest_map_sync schemaPath/semanticRulesPath, data-atlas resources, understand-business-and-data prompt, and idempotent skipWriteIfUnchanged sync",
+      "corpusType": "codemap-v52-composite-query-and-mcp",
+      "testFile": "test/unit/v680-data-atlas-and-query.test.mjs",
+      "testTitleSubstring": "syncLivingCodeMap end-to-end writes Data Atlas artifacts"
     }
   ]
 }

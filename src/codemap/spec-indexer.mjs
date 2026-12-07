@@ -29,7 +29,7 @@ const CODE_EXTS = new Set([
 ]);
 
 export const DEFAULT_MAX_SCAN_FILES = 10000;
-export const DEFAULT_PER_REPO_SCAN_FILES = 16000;
+export const DEFAULT_PER_REPO_SCAN_FILES = 32000;
 
 /**
  * Detects independent child frontend/backend repository roots under a multi-repo parent

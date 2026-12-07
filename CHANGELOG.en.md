@@ -4,6 +4,24 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.8.0] - 2026-12-07
+
+### Living Business Data & Semantic Atlas (`CodeMap v5.2` + `Data Atlas v1`, [ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.en.md))
+- **Zero-Dep PHP Full-Stack Extractor & Higher Enterprise Scan Budgets (`src/codemap/{php-extractor,backend-adapters,adapters,spec-indexer,v5-fusion}.mjs`)**:
+  - Added zero-dep `src/codemap/php-extractor.mjs` stripping comments in O(N), resolving ThinkPHP `application/database.php` table prefixes onto physical tables, extracting ThinkPHP/FastAdmin convention controllers + Laravel `Route::*` endpoints, `$name`/`$table`/inferred Model tables, `Db::name`/`Db::table`, `$readonly`, `SoftDelete`, `belongsTo`/`hasMany`/`hasOne`/`belongsToMany` ORM relations, `get*List()` dictionaries, and PHP 8.1+ enums;
+  - Raised per-repo scan budget `DEFAULT_PER_REPO_SCAN_FILES` from `16000` to `32000` (keeping `DEFAULT_MAX_SCAN_FILES = 10000` backward-compatible) and raised `MAX_SERVICE_CHAINS` to `2000` to avoid multi-repo truncation.
+- **Polyglot Rich Data Models, Scheduled Job Writers & Semantic Trap Detection (`src/codemap/data-extractor.mjs`)**:
+  - Extracts Java DO `@TableName`, `TenantBaseDO`/`BaseDO` tenant keys, `@DS` datasource hints, `@TableLogic` soft-delete fields, column Javadoc comments, sharding rollup bases (`_sharding_*` and `_20xx`), SQL DDL tables/columns/inline `REFERENCES` FKs, Prisma models/`@relation`, and Python SQLAlchemy/Django ORM fields & enums;
+  - Extracts `@Scheduled` / `@XxlJob` cron writers touching `*Mapper`/`*Repository` tables and auto-flags inverted status enums (`0=disabled, 1=enabled`) with `INVERTED_STATUS_TRAP` caveats;
+  - Implements deterministic 5-role operational table classification (`classifyTableActivityRole`: `ACTIVITY_SIGNAL_PRIMARY`, `ACTIVITY_SIGNAL_SECONDARY`, `CRON_SNAPSHOT_EXCLUDE`, `ARCHIVE_OR_BACKUP`, `PLATFORM_OR_SHARED`).
+- **Schema Snapshot Ingestion, Semantic Layer & Zero-CDN Offline Viewer (`src/codemap/{schema-ingest,data-atlas,atlas-viewer}.mjs`)**:
+  - `loadSchemaSnapshot` ingests multi-system `information_schema` JSON (`{ <sys>: { tables, columns, indexes } }`), single-system JSON, `{ schemas }` arrays, and `.sql` DDL dumps, computing bidirectional `schemaDrift` (`missingInDb`, `undocumentedInCode`, `columnMismatches`) and a 30-entry `evolutionHistory`;
+  - Inspired by Wren-MDL, dbt MetricFlow, and OpenMetadata, `loadSemanticRules` ingests `knowledge/semantic-rules.json` (or `--semantic-rules`) for durable business `metrics[]`, `tableOverrides`, `excludedActors[]`, and `caveats[]` (sanitized via `sanitizeUntrustedCodeMetadata` + `redactSecrets`);
+  - Writes **`knowledge/data-atlas.json`** (`SCHEMA_VERSIONS.dataAtlas = 1`), **`knowledge/DATA_ATLAS.md`** (Mermaid ER diagram, Primary/Secondary vs Cron-Exclude tables, enum caveats, metrics, drift), and XSS-safe zero-CDN **`knowledge/atlas-viewer.html`** (disable via `--no-html`), skipping unchanged rewrites when code, schema, and semantic fingerprints match.
+- **Composite Data Query, CLI, Config & MCP Evolution (Preserving 17 Canonical Tools, `src/codemap/query.mjs`, `src/mcp/{prompts,resources,security,tools/discovery}.mjs`)**:
+  - Extended `buildCompositeCodeMapQuery` with an optional 5th `dataAtlas` parameter returning `matchedEntities`, `matchedEnums`, `matchedRelationships`, `matchedMetrics`, `matchedCaveats`, and actionable `queryWarnings` (`EXCLUDE_FROM_ACTIVE_SIGNAL` for cron snapshot tables and `INVERTED_STATUS_TRAP` warnings);
+  - Added `--schema`, `--semantic-rules`, and `--no-html` flags on `map` (mirrored into `aitest.config.json` `codeMap.{schemaPath,semanticRulesPath}` and workspace-bounded `aitest_map_sync` arguments); added `aitest://project/{target}/data-atlas`, `data-atlas-json`, and `understand-business-and-data` prompt while enriching `graph-summary` (keeping targetless resources at 3).
+
 ## [6.7.0] - 2026-11-27
 
 ### Polyglot Monorepo Auto-Discovery & Shared-`.git` Diff Remapping

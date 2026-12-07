@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildJavaDbChainIndex } from './correlator.mjs';
+import { createEmptySourceIndex } from './data-extractor.mjs';
+import { extractPhpDatabasePrefix } from './php-extractor.mjs';
 import {
   getCodeMapAdapters,
   listCodeMapAdapters,
@@ -77,43 +79,18 @@ const MAX_FILE_BYTES = 256 * 1024;
 /** @param {string} prefix @param {string | null | undefined} rel @returns {string} */
 const applyPrefix = (prefix, rel) => (!prefix || !rel ? String(rel || '') : `${prefix}/${rel}`);
 
-/** @param {string} repoDir @param {string[]} repos */
-function createEmptySourceIndex(repoDir, repos) {
-  return {
-    repoDir: normalizeSlash(repoDir || ''),
-    repos,
-    fileCount: 0,
-    truncated: false,
-    warnings: /** @type {string[]} */ ([]),
-    frontendRoutes: /** @type {import('./registry.mjs').FrontendRouteEntry[]} */ ([]),
-    brokenRouteImports: /** @type {import('./registry.mjs').BrokenRouteImport[]} */ ([]),
-    frontendApiCalls: /** @type {Array<import('./registry.mjs').FrontendApiCall & { rawPath?: string, clientFile?: string, clientPrefix?: string, generatedBy?: string }>} */ ([]),
-    backendEndpoints: /** @type {import('./backend-adapters.mjs').BackendEndpoint[]} */ ([]),
-    dbEntities: /** @type {import('./backend-adapters.mjs').DbEntity[]} */ ([]),
-    backendFileTexts: /** @type {Record<string, string>} */ ({}),
-    viewFiles: /** @type {string[]} */ ([]),
-    frontendImports: /** @type {Record<string, string[]>} */ ({}),
-    frontendNamedImports: /** @type {Record<string, Record<string, string[]>>} */ ({}),
-    axiosPrefixes: /** @type {string[]} */ ([]),
-    axiosPrefixByFile: /** @type {Record<string, string>} */ ({}),
-    springPackagePrefixes: /** @type {import('./spring-prefix-resolver.mjs').SpringPrefixRule[]} */ ([]),
-    springPrefixRules: /** @type {import('./spring-prefix-resolver.mjs').SpringPrefixRule[]} */ ([]),
-    javaFileInfos: /** @type {Record<string, import('./correlator.mjs').ExtendedJavaFileMeta>} */ ({}),
-    mybatisMappers: /** @type {Array<import('./backend-adapters.mjs').MybatisMapperMeta & { statements?: any[] }>} */ ([]),
-    mybatisXmlLinks: /** @type {import('./rpc-mybatis-extractor.mjs').MybatisXmlLink[]} */ ([]),
-    feignBridges: /** @type {import('./rpc-mybatis-extractor.mjs').FeignBridgeEntry[]} */ ([]),
-    feignMethodCallers: /** @type {import('./rpc-mybatis-extractor.mjs').FeignMethodCallerEntry[]} */ ([]),
-    dubboServices: /** @type {import('./rpc-mybatis-extractor.mjs').DubboServiceEntry[]} */ ([]),
-    dubboReferences: /** @type {import('./rpc-mybatis-extractor.mjs').DubboReferenceEntry[]} */ ([]),
-    mqEdges: /** @type {Array<{ topic: string, producerFile: string | null, producerClass: string | null, consumerFile: string, consumerClass: string, consumerGroup: string }>} */ ([]),
-    xxlJobs: /** @type {import('./rpc-mybatis-extractor.mjs').XxlJobEntry[]} */ ([]),
-    globalComponents: /** @type {import('./vue-template-factory.mjs').GlobalVueComponent[]} */ ([]),
-    vueTemplateRefs: /** @type {Record<string, string[]>} */ ({}),
-    layoutRoutes: /** @type {Record<string, string>} */ ({}),
-    layoutFile: /** @type {string | null} */ (null),
-    apiModules: /** @type {Record<string, { prefix: string, exports: Array<{ fnName?: string, method: string, path: string, rawPath: string, generatedBy?: string }> }>} */ ({}),
-    controllerChains: /** @type {Record<string, import('./correlator.mjs').ControllerDbChain>} */ ({}),
-  };
+/** @param {string[]} files @returns {string} */
+function resolvePhpTablePrefixFromFiles(files) {
+  for (const fp of files) {
+    if (!/(?:^|[\\/])database\.php$/i.test(fp)) continue;
+    try {
+      const pfx = extractPhpDatabasePrefix(fs.readFileSync(fp, 'utf8'));
+      if (pfx) return pfx;
+    } catch {
+      /* ignore unreadable config */
+    }
+  }
+  return '';
 }
 
 /**
@@ -151,26 +128,38 @@ export function extractFrontendData(filePath, relFile, text, repoDir, fileIndex)
   return { routes, brokenImports, apiCalls, imports: [...new Set(imports)], axiosPrefixes: [...new Set(axiosPrefixes)], namedImports };
 }
 
-/** @param {string} relFile @param {string} text */
-export function extractBackendAndDbData(relFile, text) {
+/** @param {string} relFile @param {string} text @param {{ tablePrefix?: string }} [extraCtx] */
+export function extractBackendAndDbData(relFile, text, extraCtx = {}) {
   /** @type {import('./registry.mjs').BackendEndpoint[]} */
   const endpoints = [];
   /** @type {import('./registry.mjs').DbEntity[]} */
   const entities = [];
+  /** @type {import('./data-extractor.mjs').ExtractedDataEntity[]} */
+  const dataEntities = [];
+  /** @type {import('./data-extractor.mjs').ExtractedRelation[]} */
+  const relations = [];
+  /** @type {import('./data-extractor.mjs').ExtractedDomainEnum[]} */
+  const domainEnums = [];
+  /** @type {import('./data-extractor.mjs').ExtractedScheduledJob[]} */
+  const scheduledJobs = [];
   /** @type {import('./correlator.mjs').ExtendedJavaFileMeta | null} */
   let javaMeta = null;
   /** @type {(import('./backend-adapters.mjs').MybatisMapperMeta & { statements?: any[] }) | null} */
   let mybatisMapper = null;
-  const ctx = { relFile, ext: path.extname(relFile).toLowerCase(), text };
+  const ctx = { relFile, ext: path.extname(relFile).toLowerCase(), text, ...extraCtx };
   for (const adapter of getCodeMapAdapters().backend) {
     const out = adapter.extract(ctx);
     if (!out) continue;
     if (out.endpoints?.length) endpoints.push(...out.endpoints);
     if (out.entities?.length) entities.push(...out.entities);
+    if (out.dataEntities?.length) dataEntities.push(...out.dataEntities);
+    if (out.relations?.length) relations.push(...out.relations);
+    if (out.domainEnums?.length) domainEnums.push(...out.domainEnums);
+    if (out.scheduledJobs?.length) scheduledJobs.push(...out.scheduledJobs);
     if (out.javaMeta) javaMeta = out.javaMeta;
     if (out.mybatisMapper) mybatisMapper = out.mybatisMapper;
   }
-  return { endpoints, entities, javaMeta, mybatisMapper };
+  return { endpoints, entities, javaMeta, mybatisMapper, dataEntities, relations, domainEnums, scheduledJobs };
 }
 
 /** @param {string} repoDir @param {number} maxScanFiles @param {string} repoPrefix */
@@ -215,6 +204,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
   const exportedConstsByFile = {};
   /** @type {Array<{ filePath: string, bareRel: string, relFile: string, ext: string, imports: string[] }>} */
   const feImportCandidates = [];
+  const phpTablePrefix = resolvePhpTablePrefixFromFiles(walked.files);
 
   for (const filePath of walked.files) {
     let stat;
@@ -300,9 +290,13 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
       }
     }
 
-    const be = extractBackendAndDbData(bareRel, text);
+    const be = extractBackendAndDbData(bareRel, text, phpTablePrefix ? { tablePrefix: phpTablePrefix } : undefined);
     for (const ep of be.endpoints) part.backendEndpoints.push({ ...ep, file: applyPrefix(repoPrefix, ep.file) });
     for (const ent of be.entities) part.dbEntities.push({ ...ent, file: applyPrefix(repoPrefix, ent.file) });
+    for (const de of be.dataEntities) part.dataEntities.push({ ...de, file: applyPrefix(repoPrefix, de.file) });
+    for (const rel of be.relations) part.ormRelations.push({ ...rel, file: applyPrefix(repoPrefix, rel.file) });
+    for (const en of be.domainEnums) part.domainEnums.push({ ...en, file: applyPrefix(repoPrefix, en.file) });
+    for (const job of be.scheduledJobs) part.scheduledJobs.push({ ...job, file: applyPrefix(repoPrefix, job.file) });
     if (be.endpoints.length > 0) part.backendFileTexts[relFile] = text;
     if (be.javaMeta) part.javaFileInfos[relFile] = { ...be.javaMeta, relFile };
     if (be.mybatisMapper) part.mybatisMappers.push({ ...be.mybatisMapper, file: relFile });
@@ -377,6 +371,10 @@ export function indexRepositoriesSource(repos, options = {}) {
     acc.frontendApiCalls.push(...part.frontendApiCalls);
     acc.backendEndpoints.push(...part.backendEndpoints);
     acc.dbEntities.push(...part.dbEntities);
+    acc.dataEntities.push(...part.dataEntities);
+    acc.ormRelations.push(...part.ormRelations);
+    acc.domainEnums.push(...part.domainEnums);
+    acc.scheduledJobs.push(...part.scheduledJobs);
     Object.assign(acc.backendFileTexts, part.backendFileTexts);
     acc.viewFiles.push(...part.viewFiles);
     Object.assign(acc.frontendImports, part.frontendImports);

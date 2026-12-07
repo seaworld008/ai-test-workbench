@@ -189,6 +189,28 @@ export function validateToolPathArgs(args, target, allowedRoots) {
     }
   }
 
+  for (const field of ['schemaPath', 'semanticRulesPath']) {
+    const val = args[field];
+    if (val === undefined || val === null || val === '') continue;
+    const raw = String(val);
+    if (raw.includes('\0')) {
+      return {
+        ok: false,
+        error: `[Workspace Boundary Blocked] Parameter "${field}" contains invalid NUL byte.`,
+        blockedPath: raw,
+      };
+    }
+    const baseDir = target ? path.resolve(target) : allowedRoots[0];
+    const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(baseDir, raw);
+    if (!isTargetWithinAllowedRoots(resolved, allowedRoots)) {
+      return {
+        ok: false,
+        error: `[Workspace Boundary Blocked] Parameter "${field}" ("${raw}") is outside allowed workspace roots. Add it via --workspace-root or AITEST_MCP_WORKSPACE_ROOTS.`,
+        blockedPath: raw,
+      };
+    }
+  }
+
   return { ok: true, error: null };
 }
 

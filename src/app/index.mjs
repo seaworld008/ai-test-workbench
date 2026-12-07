@@ -16,12 +16,18 @@ export { runCli } from '../cli.mjs';
 export { CLI_COMMANDS } from '../cli/commands.mjs';
 export {
   buildCompositeCodeMapQuery,
+  buildLivingDataAtlas,
   createRoutePatternMatcher,
+  generateDataAtlasHtml,
+  generateDataAtlasMarkdown,
   listCodeMapAdapters,
   listGraphProviders,
+  loadSchemaSnapshot,
+  loadSemanticRules,
   queryGraphComposite,
   registerCodeMapAdapter,
   registerGraphProvider,
+  resolveCodeMapInputs,
   resolveGraphSnapshot,
   runMapCommand,
   syncLivingCodeMap,

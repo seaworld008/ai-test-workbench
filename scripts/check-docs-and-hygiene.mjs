@@ -73,6 +73,7 @@ const BILINGUAL_STRUCTURE_PAIRS = [
   'docs/adr/0005-mcp-surface-outcome-and-config.md',
   'docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.md',
   'docs/adr/0007-external-code-graph-engine.md',
+  'docs/adr/0008-living-data-atlas-and-semantic-layer.md',
   'docs/review/v6-refactor-assessment.md',
   'bench/agentic/DESIGN.md',
   'bench/agentic/results/SUMMARY.md',

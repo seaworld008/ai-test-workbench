@@ -121,6 +121,13 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
             : `- **Cross-Service & Persistence Bridges**: ${chains.length} service chain(s) · Feign ${bridges.feignLinkedCount ?? 0}/${bridges.feignCount ?? 0} linked · Dubbo ${bridges.dubboCount ?? 0} · RocketMQ ${bridges.mqCount ?? 0} · XXL-Job ${bridges.xxlJobCount ?? 0} · MyBatis XML statements ${bridges.mybatisStatementsCount ?? 0}`,
         ]
       : []),
+    ...(codeMap.dataAtlasSummary
+      ? [
+          isZh
+            ? `- **数据与语义活图谱**：数据表 \`${codeMap.dataAtlasSummary.totalEntities ?? 0}\` 张（主活跃信号 \`${codeMap.dataAtlasSummary.roleCounts?.ACTIVITY_SIGNAL_PRIMARY ?? 0}\` · 定时排除 \`${codeMap.dataAtlasSummary.roleCounts?.CRON_SNAPSHOT_EXCLUDE ?? 0}\`）· 枚举 \`${codeMap.dataAtlasSummary.totalEnums ?? 0}\` 个 · 关联 \`${codeMap.dataAtlasSummary.totalRelationships ?? 0}\` 条 · 陷阱 \`${codeMap.dataAtlasSummary.caveatCount ?? 0}\` 条（详见 \`knowledge/DATA_ATLAS.md\` / \`atlas-viewer.html\`）`
+            : `- **Living Data & Semantic Atlas**: ${codeMap.dataAtlasSummary.totalEntities ?? 0} entities (primary activity=${codeMap.dataAtlasSummary.roleCounts?.ACTIVITY_SIGNAL_PRIMARY ?? 0}, cron-exclude=${codeMap.dataAtlasSummary.roleCounts?.CRON_SNAPSHOT_EXCLUDE ?? 0}) · ${codeMap.dataAtlasSummary.totalEnums ?? 0} enums · ${codeMap.dataAtlasSummary.totalRelationships ?? 0} relationships · ${codeMap.dataAtlasSummary.caveatCount ?? 0} caveats (see \`knowledge/DATA_ATLAS.md\` / \`atlas-viewer.html\`)`,
+        ]
+      : []),
     ...(Array.isArray(codeMap.meta?.sourceRepos) && codeMap.meta.sourceRepos.length > 1
       ? [
           isZh
