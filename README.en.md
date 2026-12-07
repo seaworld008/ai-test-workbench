@@ -20,6 +20,13 @@ Provides **Polyglot Monorepo Auto-Discovery + CodeMap v5.2 & Living Data & Seman
 
 ---
 
+<details>
+<summary><strong>Visual Capability Overview (Simplified Chinese Infographic)</strong></summary>
+<p align="center">
+  <img src="./docs/assets/ai-test-workbench-overview.jpg" alt="AI Test Workbench — AI-Driven System Exploration, Living Map & Trustworthy Verification Overview" width="760" />
+</p>
+</details>
+
 ## 1. Scope & Verified Benchmarks
 
 When AI coding agents (Claude Code, Codex CLI, Cursor, VS Code Copilot, Gemini CLI) generate or edit Playwright tests at high velocity, the primary risk is **fake-green passes**: tests turn green not because the application is correct, but because assertions were weakened (`toHaveText('49/50')` → `toBeVisible()` or `expect(true).toBe(true)`), errors were swallowed (`.catch(() => null)` / `expect.soft()` / `test.fail()`), governance configs were altered (`testIgnore` / disabled ESLint rules), or stale `results.json` artifacts were replayed. At million-LOC multi-repo microservice scale, file-level diff-impact also suffers from fan-in fallback cliffs and unguarded global infrastructure edits.

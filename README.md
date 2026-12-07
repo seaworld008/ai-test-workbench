@@ -16,6 +16,10 @@
 [![MCP Protocol](https://img.shields.io/badge/MCP-2024--11--05%20..%202025--11--25-0284c7?style=flat-square)](./skills/ai-test-workbench/references/mcp-server-protocol.md)
 [![Playwright](https://img.shields.io/badge/Playwright-1.65.1-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
 
+<br />
+
+<img src="./docs/assets/ai-test-workbench-overview.jpg" alt="AI Test Workbench — AI 驱动的系统探索、认知与可信验证工作台" width="760" />
+
 </div>
 
 ---
