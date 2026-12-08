@@ -4,6 +4,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.1] - 2026-12-08
+
+### Fixed
+- Enforce the same workspace path boundary for explicit, configured, and remembered Atlas inputs from MCP.
+- Preserve columns and foreign keys following parameterized SQL types.
+- Refresh the atlas when field, enum, or semantic content changes, and invalidate cached queries after snapshot changes.
+
 ## [6.9.0] - 2026-12-07
 
 ### Living Feature Map, Metrics Cookbook, Blast Radius & Map Evolution (Feature Map v1 + Metrics Cookbook v1 + Map Evolution v1, [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.en.md))

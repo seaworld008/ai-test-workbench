@@ -1,9 +1,11 @@
 // @ts-check
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadAndValidateAitestConfigFile } from '../core/config.mjs';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
 import { buildLabeledRepoRoots, collectSpringAutoConfigRegistry } from '../impact/global-infra-guard.mjs';
+import { canonicalAtlasInput } from '../mcp/security.mjs';
 import { buildGraphImpactIndex, loadGraphImpactIndex } from '../impact/graph-index.mjs';
 import { serializeGraphImpactIndex } from '../impact/graph-index-codec.mjs';
 import { DEFAULT_PER_REPO_SCAN_FILES, indexQaSpecs, indexRepositoriesSource } from './adapters.mjs';
@@ -35,6 +37,7 @@ function readJsonOptional(filePath) {
 /** @param {string | null | undefined} raw @param {string} defaultRoot @param {string} qaDir @returns {string} */
 function resolveOptionalFile(raw, defaultRoot, qaDir) {
   if (!raw || !String(raw).trim()) return '';
+  if (path.isAbsolute(raw)) return raw;
   const s = String(raw).trim();
   if (path.isAbsolute(s)) return s;
   const fromCwd = path.resolve(process.cwd(), s);
@@ -144,6 +147,7 @@ export function resolveCodeMapInputs(qaDir, existingMap, options) {
  *   skipWriteIfUnchanged?: boolean,
  *   syncImpact?: boolean | 'force',
  *   force?: boolean,
+ *   atlasRoots?: string[],
  *   schemaPath?: string,
  *   semanticRulesPath?: string,
  *   noHtml?: boolean,
@@ -197,12 +201,28 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   // Re-use the schema snapshot / semantic rules of the previous sync so an unattended `aitw map` keeps data fidelity.
   const prevInputs = existingEvolution?.inputs || {};
   const reusable = (/** @type {unknown} */ p) => (typeof p === 'string' && p && fs.existsSync(p) ? p : '');
-  const effectiveSchemaPath = schemaPath || reusable(prevInputs.schemaPath);
-  const effectiveRulesPath = semanticRulesPath || reusable(prevInputs.semanticRulesPath);
+  const selectedSchema = schemaPath || reusable(prevInputs.schemaPath);
+  const selectedRules = semanticRulesPath || reusable(prevInputs.semanticRulesPath);
+  const defaultRules = path.join(qaDir, 'knowledge', 'semantic-rules.json');
+  const boundedRoots = process.env.AITEST_INTERNAL_ATLAS_ROOTS;
+  const roots = options.atlasRoots ?? (boundedRoots === undefined ? undefined : JSON.parse(boundedRoots));
+  if (roots !== undefined && (!Array.isArray(roots) || !roots.every((root) => typeof root === 'string'))) {
+    throw new Error('Invalid internal workspace roots for Atlas inputs.');
+  }
+  const effectiveSchemaPath = roots && selectedSchema
+    ? canonicalAtlasInput(selectedSchema, qaDir, roots) : selectedSchema;
+  const effectiveRulesPath = roots && (selectedRules || fs.existsSync(defaultRules))
+    ? canonicalAtlasInput(selectedRules || defaultRules, qaDir, roots) : selectedRules;
+  const schemaSnapshot = loadSchemaSnapshot(effectiveSchemaPath);
+  // When bounded, no unvalidated fallback can reach the loader.
+  const semanticRules = loadSemanticRules(effectiveRulesPath, roots ? null : qaDir);
+  const inputFingerprint = crypto.createHash('sha256')
+    .update(JSON.stringify([schemaSnapshot, semanticRules])).digest('hex');
+  const sameAtlasInputs = prevInputs.fingerprint === inputFingerprint;
 
   // Fast-path cached --query / --ask / --blast (~1-2s instead of a full re-index) when artifacts exist and !force
   if (
-    (queryStr || askStr || blastStr) && !options.force && !options.graphSnapshot && sameRepos &&
+    (queryStr || askStr || blastStr) && !options.force && !options.graphSnapshot && sameRepos && sameAtlasInputs &&
     existingMap?.schemaVersion === SCHEMA_VERSIONS.codeMap && fs.existsSync(graphImpactIndexPath) &&
     existingFeatureMap?.schemaVersion === SCHEMA_VERSIONS.featureMap && existingCookbook?.schemaVersion === SCHEMA_VERSIONS.metricsCookbook
   ) {
@@ -275,8 +295,6 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     },
   };
   const graphImpactIndex = buildGraphImpactIndex(sourceIndexWithInfra, normalizedGraphSnapshot, nextMap);
-  const schemaSnapshot = loadSchemaSnapshot(effectiveSchemaPath);
-  const semanticRules = loadSemanticRules(effectiveRulesPath, qaDir);
   const nextAtlas = buildLivingDataAtlas({
     sourceIndex,
     codeMap: nextMap,
@@ -324,7 +342,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     existingFeatureMap?.contentFingerprint === featureMap.contentFingerprint &&
     existingCookbook?.contentFingerprint === cookbook.contentFingerprint &&
     fs.existsSync(v690Paths.onboardingMdPath) &&
-    sameHeads;
+    sameHeads && sameAtlasInputs;
 
   if (canSkipWrite) {
     return {
@@ -359,7 +377,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const nextSnapshot = buildMapSnapshot({ codeMap: nextMap, dataAtlas: nextAtlas, featureMap, revisions, nowIso });
   const evolution = {
     ...buildMapEvolution(existingEvolution, readJsonOptional(snapshotPath), nextSnapshot),
-    inputs: { schemaPath: effectiveSchemaPath || null, semanticRulesPath: effectiveRulesPath || null },
+    inputs: { schemaPath: effectiveSchemaPath || null, semanticRulesPath: selectedRules ? effectiveRulesPath : null, fingerprint: inputFingerprint },
   };
   fs.writeFileSync(snapshotPath, JSON.stringify(nextSnapshot) + '\n', 'utf8');
   fs.writeFileSync(evolutionPath, JSON.stringify(evolution, null, 2) + '\n', 'utf8');

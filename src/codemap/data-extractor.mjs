@@ -1,5 +1,6 @@
 // @ts-check
 import path from 'node:path';
+import { closingSqlParen, maskSqlDdl, scanSqlCreateTables } from './sql-ddl-structure.mjs';
 import { redactSecrets } from '../core/redact.mjs';
 import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 
@@ -170,12 +171,7 @@ export function extractSqlDdlDetails(relFile, text) {
   /** @type {Array<{ fromTable: string, toTable: string, foreignKey: string, type: string, file: string }>} */
   const relations = [];
 
-  const createRe = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"']?([a-zA-Z0-9_]+)[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?\s*\(([\s\S]*?)\)\s*([^;]*);/gi;
-  for (const m of text.matchAll(createRe)) {
-    const schema = m[1] || '';
-    const table = m[2];
-    const body = m[3] || '';
-    const tail = m[4] || '';
+  for (const { schema, table, tail, definitions } of scanSqlCreateTables(text)) {
     const tblCommentM = tail.match(/\bCOMMENT\s*=?\s*['"]([^'"]*)['"]/i);
     const comment = tblCommentM ? cleanMeta(tblCommentM[1], 200) : '';
 
@@ -185,7 +181,7 @@ export function extractSqlDdlDetails(relFile, text) {
     let tenantKey = null;
     let softDeleteColumn = null;
 
-    for (const line of body.split(/,(?![^()]*\))/)) {
+    for (const line of definitions) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       const fkM = trimmed.match(/FOREIGN\s+KEY\s*\([`"']?([a-zA-Z0-9_]+)[`"']?\)\s*REFERENCES\s+(?:[`"']?[a-zA-Z0-9_]+[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
@@ -195,11 +191,19 @@ export function extractSqlDdlDetails(relFile, text) {
         continue;
       }
       if (/^(?:PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FULLTEXT|SPATIAL|CHECK)\b/i.test(trimmed)) continue;
-      const colM = trimmed.match(/^[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s+([a-zA-Z0-9_]+(?:\s*\([^)]*\))?(?:\s+UNSIGNED)?)(?=\s+(?:NOT\s+NULL|NULL|DEFAULT|AUTO_INCREMENT|PRIMARY|UNIQUE|COMMENT|REFERENCES|ON\s+UPDATE)|$)/i);
+      const colM = trimmed.match(/^[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s+([a-zA-Z0-9_]+)/i);
       if (colM) {
         const cName = colM[1];
+        const typeStart = colM[0].length - colM[2].length;
+        let typeEnd = colM[0].length;
+        const param = /^\s*\(/.exec(trimmed.slice(typeEnd));
+        if (param) {
+          typeEnd = closingSqlParen(maskSqlDdl(trimmed).code, typeEnd + param[0].length - 1) + 1;
+          if (typeEnd === 0) continue;
+        }
+        typeEnd += /^\s+UNSIGNED\b/i.exec(trimmed.slice(typeEnd))?.[0].length || 0;
         const cComM = trimmed.match(/\bCOMMENT\s+['"]([^'"]*)['"]/i);
-        columns.push({ name: cName, type: cleanMeta(colM[2], 40), comment: cComM ? cleanMeta(cComM[1], 120) : '' });
+        columns.push({ name: cName, type: cleanMeta(trimmed.slice(typeStart, typeEnd), 40), comment: cComM ? cleanMeta(cComM[1], 120) : '' });
         const inlineFk = trimmed.match(/\bREFERENCES\s+(?:[`"']?[a-zA-Z0-9_]+[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
         if (inlineFk) {
           relations.push({ fromTable: table, toTable: inlineFk[1], foreignKey: cName, type: 'FOREIGN_KEY', file: relFile });

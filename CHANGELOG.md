@@ -4,6 +4,13 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.1] - 2026-12-08
+
+### 修复
+- MCP 数据图谱输入共用工作区路径校验，配置及已记住的输入同样受限。
+- SQL 建表提取保留参数化列类型之后的字段和外键。
+- 数据图谱根据实际字段、枚举和语义内容刷新；查询缓存不再忽略快照变化。
+
 ## [6.9.0] - 2026-12-07
 
 ### 活体功能地图、指标菜谱、爆炸半径与图谱演进（Feature Map v1 + Metrics Cookbook v1 + Map Evolution v1，[ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)）

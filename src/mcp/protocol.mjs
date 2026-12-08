@@ -12,6 +12,7 @@ import {
   readMcpResource,
 } from './resources.mjs';
 import {
+  canonicalAtlasRoots,
   getEffectiveAllowedRoots,
   parseWorkspaceRoots,
   validateToolPathArgs,
@@ -78,6 +79,9 @@ async function executeMcpTool(name, rawArgs = {}, ctx = {}, meta = {}) {
 
   // 2. Enforce strict workspace root intersection & path parameter boundaries (`M-02`, `M-03`)
   const skipBoundary = Boolean(toolEntry.inMemory || toolEntry.skipWorkspaceBoundary?.(args));
+  /** @type {string[] | undefined} */
+  let atlasRoots;
+  let dispatchArgs = args;
   if (!skipBoundary) {
     const allowedRoots = getEffectiveAllowedRoots(ctx);
     const pathCheck = validateToolPathArgs(args, target, allowedRoots);
@@ -91,6 +95,10 @@ async function executeMcpTool(name, rawArgs = {}, ctx = {}, meta = {}) {
         ['Pass target/repo/output paths inside an authorized workspace root, or authorize via --workspace-root / AITEST_MCP_WORKSPACE_ROOTS.'],
         { protocolVersion, deprecation }
       );
+    }
+    atlasRoots = canonicalAtlasRoots(allowedRoots);
+    if (toolEntry.name === 'aitest_map_sync') {
+      dispatchArgs = { ...args, ...pathCheck.atlasPaths };
     }
   }
 
@@ -141,12 +149,13 @@ async function executeMcpTool(name, rawArgs = {}, ctx = {}, meta = {}) {
     return { unknownTool: true };
   }
 
-  const cliArgs = toolEntry.buildCliArgs(args, target, lang);
+  const cliArgs = toolEntry.buildCliArgs(dispatchArgs, target, lang);
   const readOnly = toolEntry.isReadOnly ? toolEntry.isReadOnly(args) : false;
 
   const execRes = await jobManager.executeOrBackground({
     toolName: name,
     cliArgs,
+    atlasRoots,
     workspaceLockKey: readOnly ? null : target,
     requestId: meta?.requestId ?? null,
     sessionId,

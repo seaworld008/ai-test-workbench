@@ -391,14 +391,14 @@ export function buildLivingDataAtlas(input) {
   }, /** @type {Record<string, number>} */ ({}));
   const systems = [...new Set(finalEntities.map((e) => e.system).filter(Boolean))].sort();
   const fpPayload = JSON.stringify({
-    e: finalEntities.map((e) => [e.id, e.operationalRole, e.columnsCount, e.tenantKey, e.shardingBase]),
-    r: relationships.map((r) => [r.fromTable, r.toTable, r.foreignKey, r.type]),
-    en: enums.map((x) => [x.system, x.name, x.entries.length]),
-    m: semanticRules?.metrics?.map((m) => [m.id, m.sqlHint]) || [],
-    c: caveats.map((c) => [c.id, c.title]),
+    entities: finalEntities,
+    relationships,
+    enums,
+    semanticRules,
+    caveats,
+    scheduledJobCount: (sourceIndex?.scheduledJobs?.length || 0) + (sourceIndex?.xxlJobs?.length || 0),
   });
   const contentFingerprint = crypto.createHash('sha256').update(fpPayload).digest('hex');
-
   const prevHistory = Array.isArray(previousAtlas?.evolutionHistory) ? previousAtlas.evolutionHistory : [];
   const changed = previousAtlas?.contentFingerprint !== contentFingerprint;
   const evolutionHistory = changed

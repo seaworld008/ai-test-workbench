@@ -122,6 +122,30 @@ export function getEffectiveAllowedRoots(ctx = {}) {
   return narrowed;
 }
 
+/** Resolve an actual Atlas input file without falling back to a lexical path.
+ * @param {string} value @param {string} baseDir @param {string[]} roots
+ */
+export function canonicalAtlasInput(value, baseDir, roots) {
+  const actual = fs.realpathSync.native(path.resolve(baseDir, value));
+  if (!roots.some((root) => {
+    const relative = path.relative(root, actual);
+    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+  }) || !fs.statSync(actual).isFile()) {
+    throw new Error('Atlas input must be a regular file inside an allowed workspace root.');
+  }
+  return actual;
+}
+
+/** @param {string[]} roots */
+export function canonicalAtlasRoots(roots) {
+  return roots.flatMap((root) => {
+    try {
+      const real = fs.realpathSync.native(root);
+      return fs.statSync(real).isDirectory() ? [real] : [];
+    } catch { return []; }
+  });
+}
+
 /**
  * Validates ALL path arguments (`target`, `repo`, `qaDir`, `output`, `results`, `waivers`) against
  * workspace root boundaries and forbids `..` traversal or absolute overrides in relative parameters (`M-03`).
@@ -189,6 +213,8 @@ export function validateToolPathArgs(args, target, allowedRoots) {
     }
   }
 
+  /** @type {Record<string, string>} */
+  const atlasPaths = {};
   for (const field of ['schemaPath', 'semanticRulesPath']) {
     const val = args[field];
     if (val === undefined || val === null || val === '') continue;
@@ -201,8 +227,9 @@ export function validateToolPathArgs(args, target, allowedRoots) {
       };
     }
     const baseDir = target ? path.resolve(target) : allowedRoots[0];
-    const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(baseDir, raw);
-    if (!isTargetWithinAllowedRoots(resolved, allowedRoots)) {
+    try {
+      atlasPaths[field] = canonicalAtlasInput(raw.trim(), baseDir, canonicalAtlasRoots(allowedRoots));
+    } catch {
       return {
         ok: false,
         error: `[Workspace Boundary Blocked] Parameter "${field}" ("${raw}") is outside allowed workspace roots. Add it via --workspace-root or AITEST_MCP_WORKSPACE_ROOTS.`,
@@ -211,7 +238,7 @@ export function validateToolPathArgs(args, target, allowedRoots) {
     }
   }
 
-  return { ok: true, error: null };
+  return { ok: true, error: null, atlasPaths };
 }
 
 /** @param {string | null | undefined} host @returns {boolean} */

@@ -44,17 +44,17 @@
 
 ```bash
 # 1. 先预览将要更新的文件与冲突
-npx ai-test-workbench@6.9.0 upgrade --target /path/to/repo --dry-run
+npx ai-test-workbench@6.9.1 upgrade --target /path/to/repo --dry-run
 
 # 2. 执行升级（默认仅升级 support/** 与 scripts/audit-results.mjs；传 --scope all 做全量模板对比，传 --scope engines 检查外部图谱侧车版本）
-npx ai-test-workbench@6.9.0 upgrade --target /path/to/repo
+npx ai-test-workbench@6.9.1 upgrade --target /path/to/repo
 
 # 3. 检查变更并在确认无误后，由人类在本地终端重签治理锁
-npx ai-test-workbench@6.9.0 governance status --target /path/to/repo
-npx ai-test-workbench@6.9.0 governance approve --target /path/to/repo --by "alice@team" --reason "升级至 ai-test-workbench v6.7.0 内核"
+npx ai-test-workbench@6.9.1 governance status --target /path/to/repo
+npx ai-test-workbench@6.9.1 governance approve --target /path/to/repo --by "alice@team" --reason "升级至 ai-test-workbench v6.7.0 内核"
 
 # 4. 确认 doctor 无内核漂移告警
-npx ai-test-workbench@6.9.0 doctor --target /path/to/repo
+npx ai-test-workbench@6.9.1 doctor --target /path/to/repo
 ```
 
 ---
@@ -63,27 +63,27 @@ npx ai-test-workbench@6.9.0 doctor --target /path/to/repo
 
 从 `v6.5.0` / `v6.6.0` 升级至 `v6.7.0` 完全平滑，无需手改现有测试或配置文件：
 
-1. **CodeMap v5.1 与多语言 Monorepo 自动发现**：首次运行 `npx ai-test-workbench@6.9.0 map --target /path/to/repo` 时，自动发现嵌套一级或二级容器目录（`src|apps|packages|services|modules`）下的多语言子工程（Vue 3/TS、Python `FastAPI`/`Flask`/`aiohttp`/`Starlette`/`Django`/`Pytest`、Java、Go、Rust、PHP），兼容共享 `.git` Monorepo 差异重映射与 Python `.py` 反向导入图；既有 `schemaVersion: 4` 地图仍自动无缝升级至 `5`（保留运行时路由与缺陷）并生成 `<20ms` `knowledge/graph-impact-index.json`（`pipe-sharded-v1`）。
+1. **CodeMap v5.1 与多语言 Monorepo 自动发现**：首次运行 `npx ai-test-workbench@6.9.1 map --target /path/to/repo` 时，自动发现嵌套一级或二级容器目录（`src|apps|packages|services|modules`）下的多语言子工程（Vue 3/TS、Python `FastAPI`/`Flask`/`aiohttp`/`Starlette`/`Django`/`Pytest`、Java、Go、Rust、PHP），兼容共享 `.git` Monorepo 差异重映射与 Python `.py` 反向导入图；既有 `schemaVersion: 4` 地图仍自动无缝升级至 `5`（保留运行时路由与缺陷）并生成 `<20ms` `knowledge/graph-impact-index.json`（`pipe-sharded-v1`）。
 2. **可选安装锁版本侧车图谱引擎（支持 `AITEST_DATA_DIR` 数据目录迁移与 `N-1` 回滚）**：
    ```bash
    # 在线安装官方锁版本 v0.12.1（自动校验 6 平台 SHA-256 与 Zip-Slip 防护，写入 .aitest/engine-manifest.json）
-   npx ai-test-workbench@6.9.0 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp
+   npx ai-test-workbench@6.9.1 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp
 
    # 离线 / 内网镜像安装（二选一，均强制校验 SHA-256）
-   npx ai-test-workbench@6.9.0 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --from-file ./codebase-memory-mcp-linux-amd64-portable.tar.gz --expected-sha256 <64hex>
-   npx ai-test-workbench@6.9.0 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --mirror-url https://artifacts.internal/cbm/v0.12.1
+   npx ai-test-workbench@6.9.1 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --from-file ./codebase-memory-mcp-linux-amd64-portable.tar.gz --expected-sha256 <64hex>
+   npx ai-test-workbench@6.9.1 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --mirror-url https://artifacts.internal/cbm/v0.12.1
 
    # 检查侧车状态与版本对齐（v6.7.0 起支持不传 --target 或对未初始化仓库全局只读查询）
-   npx ai-test-workbench@6.9.0 mcp engine-status
-   npx ai-test-workbench@6.9.0 mcp engine-status --target /path/to/repo
-   npx ai-test-workbench@6.9.0 upgrade --target /path/to/repo --scope engines --dry-run
+   npx ai-test-workbench@6.9.1 mcp engine-status
+   npx ai-test-workbench@6.9.1 mcp engine-status --target /path/to/repo
+   npx ai-test-workbench@6.9.1 upgrade --target /path/to/repo --scope engines --dry-run
    ```
    - 每次升版自动在隔离二进制目录保留 **`N-1`** 上一版本目录，便于秒级回滚；可通过 `AITEST_DATA_DIR`（或 `AITEST_CBM_BIN_DIR` / `AITEST_CBM_RUNTIME_DIR` / `AITEST_CBM_CACHE_DIR`）整体迁移数据目录，并通过 `os.tmpdir()` 守卫与 `AITEST_DISABLE_EXTERNAL_GRAPH=1` 防止临时测试目录在 CBM 缓存泄漏残留库；若需强制仅用内置零依赖引擎，传 `--engine builtin` 或在 `aitest.config.json` 设置 `"codeMap": { "engine": "builtin" }`。
 3. **Windows Defender / EDR 与 NTFS 祖先 ACL 指引**：
    - 侧车二进制存放于 `%LOCALAPPDATA%\aitw\bin\cbm\<ver>\codebase-memory-mcp.exe`（或自定义 `AITEST_DATA_DIR\bin\cbm\<ver>\`），绝不置于 `<repo>/qa/.aitest/` 内；若企业 EDR/Windows Defender 拦截未签名开源二进制，按 `doctor` 提示将对应目录加入经审批的排除目录。
    - 若当前用户主目录存在 `CodexSandboxUsers` / `Everyone` / `BUILTIN\Users` 等受限祖先写权限导致 CBM DACL 校验失败，工作台会自动回退至 `%SystemDrive%\aitw-rt` 与 `%SystemDrive%\aitw-cbm` 并执行 `icacls /inheritance:r /grant:r "<user>:(OI)(CI)F"` 完成仅当前用户加固（显式配置 `AITEST_DATA_DIR` / `AITEST_CBM_RUNTIME_DIR` / `AITEST_CBM_CACHE_DIR` 时优先使用指定路径）。
 4. **治理锁新增封签项（`.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`）**：
-   - `v6.6.0` 起，一旦存在 `.aitest/mcp.lock` 或 `.aitest/engine-manifest.json`，二者均自动纳入 `.aitest/governance.lock` 封签保护；完成 `mcp install-engine` 或 `mcp doctor --lock` 更新后，需由人类在本地终端执行一次 `npx ai-test-workbench@6.9.0 governance approve --target /path/to/repo --by "<human>" --reason "封签外部图谱侧车与 mcp.lock"`。
+   - `v6.6.0` 起，一旦存在 `.aitest/mcp.lock` 或 `.aitest/engine-manifest.json`，二者均自动纳入 `.aitest/governance.lock` 封签保护；完成 `mcp install-engine` 或 `mcp doctor --lock` 更新后，需由人类在本地终端执行一次 `npx ai-test-workbench@6.9.1 governance approve --target /path/to/repo --by "<human>" --reason "封签外部图谱侧车与 mcp.lock"`。
 
 ---
 
@@ -96,8 +96,8 @@ npx ai-test-workbench@6.9.0 doctor --target /path/to/repo
    ```
 3. 预览并同步官方 Test Agents 定义：
    ```bash
-   npx ai-test-workbench@6.9.0 update-agents --target /path/to/repo --loop codex,claude --dry-run
-   npx ai-test-workbench@6.9.0 update-agents --target /path/to/repo --loop codex,claude
+   npx ai-test-workbench@6.9.1 update-agents --target /path/to/repo --loop codex,claude --dry-run
+   npx ai-test-workbench@6.9.1 update-agents --target /path/to/repo --loop codex,claude
    ```
 4. 若某 Agent 文件曾被人工修改，新版模板会写出为 `<file>.aitest-new` 并返回退出码 `2`；对比合并后删除 `.aitest-new`（或显式传 `--force` 覆盖）。
 5. 运行 `npm run typecheck && npm run lint`、离线 `smoke` 与目标环境回归验证，再由人类执行 `governance approve`。
