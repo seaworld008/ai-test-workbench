@@ -1,13 +1,13 @@
 ---
 name: ai-test-workbench
-description: Trustworthy Verification Kernel & multi-protocol MCP Server (v6.9.0) for AI coding agents: initialize isolated <repo>/qa, bootstrap loopback targets, explore 0-to-1 default-deny, run dual-target differential parity (aitest_parity), maintain polyglot Living Code Map v5.2 + Living Data & Semantic Atlas v1 (PHP/Java/Python/TS + information_schema drift + semantic-rules.json + optional pinned codebase-memory-mcp sidecar) & Diff-Impact v3.1, manage the 8-pillar MCP Hub, enforce pluggable 4-layer anti-fake-green gates (S0-S5 lattice + AITEST-G101..G118 + governance.lock + Run Ledger), drive stateful healer & memory loop, measure Web Vitals & SSE TTFT, and emit verify_change attestations with Human Seam Gatekeeper Cards. 使用 ai-test-workbench v6.9.0 完成可信验证、CodeMap v5.2 与活体数据语义图谱、Diff-Impact v3.1、8 大支柱 MCP 中枢、双目标差分先知、四层防假绿门禁与一键变更终审。
+description: Trustworthy Verification Kernel & multi-protocol MCP Server (v6.9.2) for AI coding agents: initialize isolated <repo>/qa, bootstrap loopback targets, explore 0-to-1 default-deny, run dual-target differential parity (aitest_parity), maintain polyglot Living Code Map v5.2 + Living Data & Semantic Atlas v1 (PHP/Java/Python/TS + information_schema drift + semantic-rules.json + optional pinned codebase-memory-mcp sidecar) & Diff-Impact v3.1, manage the 8-pillar MCP Hub, enforce pluggable 4-layer anti-fake-green gates (S0-S5 lattice + AITEST-G101..G118 + governance.lock + Run Ledger), drive stateful healer & memory loop, measure Web Vitals & SSE TTFT, and emit verify_change attestations with Human Seam Gatekeeper Cards. 使用 ai-test-workbench v6.9.2 完成可信验证、CodeMap v5.2 与活体数据语义图谱、Diff-Impact v3.1、8 大支柱 MCP 中枢、双目标差分先知、四层防假绿门禁与一键变更终审。
 ---
 
-# AI Test Workbench Skill (v6.9.0)
+# AI Test Workbench Skill (v6.9.2)
 
 > 中文详细指南见 [SKILL.zh-CN.md](SKILL.zh-CN.md) · 协议细节见 [references/mcp-server-protocol.en.md](references/mcp-server-protocol.en.md) · 自愈治理见 [references/healer-governance.en.md](references/healer-governance.en.md)
 
-Use this skill to execute an **AI-Agent-First, zero-fake-green (`FGER = 0.0%`)** verification workflow powered by **Playwright Test (`@playwright/test` 1.65.1+)** and the **`ai-test-workbench` v6.9.0 Trustworthy Verification Kernel / MCP Server**.
+Use this skill to execute an **AI-Agent-First, zero-fake-green (`FGER = 0.0%`)** verification workflow powered by **Playwright Test (`@playwright/test` 1.65.1+)** and the **`ai-test-workbench` v6.9.2 Trustworthy Verification Kernel / MCP Server**.
 
 ## 1. Mandatory Security & Governance Boundaries
 
@@ -16,11 +16,11 @@ Use this skill to execute an **AI-Agent-First, zero-fake-green (`FGER = 0.0%`)**
 2. **Never Target Production & Respect Egress Guards**:
    - `TEST_ENV=production|prod|live|online` or unallowlisted URLs are hard-blocked (exit `2`). Support `TEST_EGRESS_MODE=allowlist`; never call raw `request.newContext()` to bypass fixture guards.
 3. **Tamper-Locked Governance (`governance.lock`)**:
-   - Never modify `eslint.config.mjs`, `playwright.config.ts`, `aitest.config.json`, `waivers.json`, `known-blockers.json`, `corpus/**`, `fixtures/upstream-cassettes/**`, `support/**`, `.aitest/mcp.lock`, or `.aitest/engine-manifest.json` to pass gates. Only a human running `npx ai-test-workbench@6.9.1 governance approve --by <name> --reason "<why>"` in a local terminal can re-seal `.aitest/governance.lock`.
+   - Never modify `eslint.config.mjs`, `playwright.config.ts`, `aitest.config.json`, `waivers.json`, `known-blockers.json`, `corpus/**`, `fixtures/upstream-cassettes/**`, `support/**`, `.aitest/mcp.lock`, or `.aitest/engine-manifest.json` to pass gates. Only a human running `npx ai-test-workbench@6.9.2 governance approve --by <name> --reason "<why>"` in a local terminal can re-seal `.aitest/governance.lock`.
 
 ## 2. Preferred Invocation: Native MCP Server (`mcp-serve` — 17 Canonical Tools)
 
-When connected via `node tools/aitest.mjs mcp-serve` (or pinned `npx --package=ai-test-workbench@6.9.1 ai-test-workbench mcp-serve`), invoke canonical tools directly and inspect `structuredContent`. If a long tool returns `data.backgrounded === true`, poll `aitest_job(action="status", jobId=...)` / `aitest_job(action="result", jobId=...)` or cancel via `aitest_job(action="cancel", jobId=...)`:
+When connected via `node tools/aitest.mjs mcp-serve` (or pinned `npx --package=ai-test-workbench@6.9.2 ai-test-workbench mcp-serve`), invoke canonical tools directly and inspect `structuredContent`. If a long tool returns `data.backgrounded === true`, poll `aitest_job(action="status", jobId=...)` / `aitest_job(action="result", jobId=...)` or cancel via `aitest_job(action="cancel", jobId=...)`:
 
 1. **Readiness & Init**: `aitest_doctor` -> `aitest_init(dryRun=true)` -> `aitest_init` *(governance lock approvals & `mcp install-engine` stay human-CLI-only)*
 2. **Default-Deny 0→1 Exploration, Living Code Map v5.2 & Data Atlas v1**: `aitest_explore` -> `aitest_map_sync` (supports polyglot monorepo auto-discovery incl. PHP ThinkPHP/Laravel, `schemaPath`, `semanticRulesPath`, `engine`, `query`, `ask`/`blast` args, and read-only resources `aitest://project/{target}/graph-summary`, `data-atlas`, `feature-map`, `metrics-cookbook`, `map-changelog`, `onboarding` + prompts `understand-business-and-data`, `assess-change-risk`)
