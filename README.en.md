@@ -73,7 +73,7 @@ jobs:
 Verify a T2 attestation bundle offline (fail-closed by default: missing signature, T1-only MAC, digest tampering, or workflow identity mismatch exits non-zero with `trustLevel <= T1`):
 
 ```bash
-npx ai-test-workbench@6.9.0 attest verify \
+npx ai-test-workbench@6.9.1 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -111,20 +111,20 @@ flowchart TB
 ### Requirements & Supply-Chain Security
 
 - **Node.js**: `>= 22.12.0` (`24 LTS` or `26 LTS` recommended) on Windows PowerShell (`pwsh`), macOS, or Linux.
-- **Zero Runtime Dependencies**: Root `package.json` carries zero runtime `dependencies`. Always invoke pinned `npx ai-test-workbench@6.9.0 <cmd>`, global short alias `aitw <cmd>` (`npm i -g ai-test-workbench@6.9.0`), or local source `node tools/aitest.mjs <cmd>`.
+- **Zero Runtime Dependencies**: Root `package.json` carries zero runtime `dependencies`. Always invoke pinned `npx ai-test-workbench@6.9.1 <cmd>`, global short alias `aitw <cmd>` (`npm i -g ai-test-workbench@6.9.1`), or local source `node tools/aitest.mjs <cmd>`.
 - **Optional Graph Sidecar Engine**: L0 zero-dep indexing works out of the box. For million-LOC symbol-level call-graph narrowing, a human installs the pinned sidecar via local CLI `mcp install-engine --engine codebase-memory-mcp` (supports offline `--from-file` / `--mirror-url` / `--expected-sha256`, `AITEST_DATA_DIR` migration, and `N-1` rollback; never auto-downloaded; `mcp engine-status` works targetlessly too).
 
 ### Register Native MCP Server (`stdio` / `/mcp` / `/sse`)
 
 - **Claude Code**:
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.0 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.1 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI** (`.codex/config.toml`):
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.0", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.1", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI** (`.mcp.json`):
   ```json
@@ -132,14 +132,14 @@ flowchart TB
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.0", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.1", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) & Legacy SSE (`/sse`)**:
   ```bash
-  npx ai-test-workbench@6.9.0 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.1 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 ### Official MCP & External Graph Sidecar Conformance
@@ -154,27 +154,27 @@ flowchart TB
 
 ```bash
 # 1. Readiness check, initialization, and hash-safe template / graph-engine pin checks
-npx ai-test-workbench@6.9.0 doctor
-npx ai-test-workbench@6.9.0 mcp engine-status
-npx ai-test-workbench@6.9.0 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.0 upgrade --target "/path/to/your-repo" --dry-run
-npx ai-test-workbench@6.9.0 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.1 doctor
+npx ai-test-workbench@6.9.1 mcp engine-status
+npx ai-test-workbench@6.9.1 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.1 upgrade --target "/path/to/your-repo" --dry-run
+npx ai-test-workbench@6.9.1 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. Session capture -> read-only exploration -> CodeMap v5.1 sync/query -> 8-pillar MCP & sidecar install
-npx ai-test-workbench@6.9.0 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.0 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
-npx ai-test-workbench@6.9.0 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --engine auto
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --ask "active schools in the last 30 days"
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --blast teach_apply_order
-npx ai-test-workbench@6.9.0 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.0 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.1 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.1 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.1 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --engine auto
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --ask "active schools in the last 30 days"
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.1 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.1 mcp doctor --target "/path/to/your-repo" --lock
 
 # 3. Performance SLOs, dual-target parity, memory distiller/sweeper, and one-call pre-merge verdict
-npx ai-test-workbench@6.9.0 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.0 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.0 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.0 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.1 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.1 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.1 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.1 verify-change --target "/path/to/your-repo" --base origin/main
 ```
 
 Reproduce the full repository gate locally (zero external servers):

@@ -1,6 +1,6 @@
 {
   "name": "ai-test-workbench-qa",
-  "version": "6.9.0",
+  "version": "6.9.1",
   "private": true,
   "type": "module",
   "scripts": {

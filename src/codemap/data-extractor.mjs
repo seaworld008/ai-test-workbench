@@ -159,6 +159,56 @@ export function extractJavaEnumDetails(relFile, text) {
   return [{ name, dictType, system: 'JAVA', file: relFile, comment: doc, entries, caveats }];
 }
 
+/** Mask SQL quotes and comments without changing offsets. Only the code mask is
+ * used for structural punctuation; the source keeps quoted names and values.
+ * @param {string} text
+ */
+function maskSqlDdl(text) {
+  const source = text.split('');
+  const code = source.slice();
+  for (let i = 0; i < text.length;) {
+    const start = i;
+    const ch = text[i++];
+    const next = text[i];
+    let comment = false;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      while (i < text.length) {
+        const c = text[i++];
+        if (c === '\\') { i = Math.min(text.length, i + 1); continue; }
+        if (c !== ch) continue;
+        if (text[i] !== ch) break;
+        i += 1;
+      }
+    } else if (ch === '#' || (ch === '-' && next === '-')) {
+      comment = true;
+      while (i < text.length && text[i] !== '\n' && text[i] !== '\r') i += 1;
+    } else if (ch === '/' && next === '*') {
+      comment = true;
+      const end = text.indexOf('*/', i + 1);
+      i = end < 0 ? text.length : end + 2;
+    } else {
+      continue;
+    }
+    for (let j = start; j < i; j += 1) {
+      if (text[j] === '\n' || text[j] === '\r') continue;
+      code[j] = ' ';
+      if (comment) source[j] = ' ';
+    }
+  }
+  return { code: code.join(''), source: source.join('') };
+}
+
+/** @param {string} code @param {number} open */
+function closingSqlParen(code, open) {
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    if (code[i] === '(') depth += 1;
+    else if (code[i] === ')' && --depth === 0) return i;
+    else if (code[i] === ';') return -1;
+  }
+  return -1;
+}
+
 /**
  * Extracts SQL `CREATE TABLE` DDL entities, columns, comments, and `FOREIGN KEY` constraints.
  * @param {string} relFile
@@ -170,12 +220,35 @@ export function extractSqlDdlDetails(relFile, text) {
   /** @type {Array<{ fromTable: string, toTable: string, foreignKey: string, type: string, file: string }>} */
   const relations = [];
 
-  const createRe = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"']?([a-zA-Z0-9_]+)[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?\s*\(([\s\S]*?)\)\s*([^;]*);/gi;
-  for (const m of text.matchAll(createRe)) {
+  const { code, source } = maskSqlDdl(text);
+  const candidate = /\bCREATE\s+TABLE\b/gi;
+  const header = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"']?([a-zA-Z0-9_]+)[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?\s*\(/iy;
+  let match;
+  while ((match = candidate.exec(code)) !== null) {
+    header.lastIndex = match.index;
+    const m = header.exec(source);
+    if (!m) continue;
+    const open = header.lastIndex - 1;
+    const close = closingSqlParen(code, open);
+    if (close < 0) continue;
+    const semicolon = code.indexOf(';', close + 1);
+    const tail = source.slice(close + 1, semicolon < 0 ? code.length : semicolon);
+    candidate.lastIndex = close + 1;
     const schema = m[1] || '';
     const table = m[2];
-    const body = m[3] || '';
-    const tail = m[4] || '';
+    /** @type {string[]} */
+    const definitions = [];
+    let start = open + 1;
+    let depth = 0;
+    for (let i = start; i < close; i += 1) {
+      if (code[i] === '(') depth += 1;
+      else if (code[i] === ')') depth -= 1;
+      else if (code[i] === ',' && depth === 0) {
+        definitions.push(source.slice(start, i));
+        start = i + 1;
+      }
+    }
+    definitions.push(source.slice(start, close));
     const tblCommentM = tail.match(/\bCOMMENT\s*=?\s*['"]([^'"]*)['"]/i);
     const comment = tblCommentM ? cleanMeta(tblCommentM[1], 200) : '';
 
@@ -185,7 +258,7 @@ export function extractSqlDdlDetails(relFile, text) {
     let tenantKey = null;
     let softDeleteColumn = null;
 
-    for (const line of body.split(/,(?![^()]*\))/)) {
+    for (const line of definitions) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       const fkM = trimmed.match(/FOREIGN\s+KEY\s*\([`"']?([a-zA-Z0-9_]+)[`"']?\)\s*REFERENCES\s+(?:[`"']?[a-zA-Z0-9_]+[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
@@ -195,11 +268,19 @@ export function extractSqlDdlDetails(relFile, text) {
         continue;
       }
       if (/^(?:PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FULLTEXT|SPATIAL|CHECK)\b/i.test(trimmed)) continue;
-      const colM = trimmed.match(/^[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s+([a-zA-Z0-9_]+(?:\s*\([^)]*\))?(?:\s+UNSIGNED)?)(?=\s+(?:NOT\s+NULL|NULL|DEFAULT|AUTO_INCREMENT|PRIMARY|UNIQUE|COMMENT|REFERENCES|ON\s+UPDATE)|$)/i);
+      const colM = trimmed.match(/^[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s+([a-zA-Z0-9_]+)/i);
       if (colM) {
         const cName = colM[1];
+        const typeStart = colM[0].length - colM[2].length;
+        let typeEnd = colM[0].length;
+        const param = /^\s*\(/.exec(trimmed.slice(typeEnd));
+        if (param) {
+          typeEnd = closingSqlParen(maskSqlDdl(trimmed).code, typeEnd + param[0].length - 1) + 1;
+          if (typeEnd === 0) continue;
+        }
+        typeEnd += /^\s+UNSIGNED\b/i.exec(trimmed.slice(typeEnd))?.[0].length || 0;
         const cComM = trimmed.match(/\bCOMMENT\s+['"]([^'"]*)['"]/i);
-        columns.push({ name: cName, type: cleanMeta(colM[2], 40), comment: cComM ? cleanMeta(cComM[1], 120) : '' });
+        columns.push({ name: cName, type: cleanMeta(trimmed.slice(typeStart, typeEnd), 40), comment: cComM ? cleanMeta(cComM[1], 120) : '' });
         const inlineFk = trimmed.match(/\bREFERENCES\s+(?:[`"']?[a-zA-Z0-9_]+[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
         if (inlineFk) {
           relations.push({ fromTable: table, toTable: inlineFk[1], foreignKey: cName, type: 'FOREIGN_KEY', file: relFile });

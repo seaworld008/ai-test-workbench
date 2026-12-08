@@ -106,6 +106,7 @@ export class McpJobManager {
    * @param {{
    *   toolName: string,
    *   cliArgs: string[],
+   *   atlasRoots?: string[],
    *   workspaceLockKey?: string | null,
    *   requestId?: string | number | null,
    *   sessionId?: string | null,
@@ -188,9 +189,12 @@ export class McpJobManager {
           const cmd = spec.customCommand ? spec.customCommand.command : process.execPath;
           const cmdArgs = spec.customCommand ? spec.customCommand.args : [AITEST_BIN, ...spec.cliArgs];
 
+          const env = buildSafeChildEnv(process.env, spec.customCommand ? undefined : resultFilePath);
+          delete env.AITEST_INTERNAL_ATLAS_ROOTS;
+          if (!spec.customCommand && spec.atlasRoots) env.AITEST_INTERNAL_ATLAS_ROOTS = JSON.stringify(spec.atlasRoots);
           const child = spawn(cmd, cmdArgs, {
             cwd: process.cwd(),
-            env: buildSafeChildEnv(process.env, spec.customCommand ? undefined : resultFilePath),
+            env,
             shell: false,
             windowsHide: true,
             detached: process.platform !== 'win32',

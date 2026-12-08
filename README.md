@@ -70,7 +70,7 @@ jobs:
 离线校验 T2 证书（默认 fail-closed，缺签名 / 仅 T1 / 身份不符 / 改动 1 字节均非 0 退出且 `trustLevel <= T1`）：
 
 ```bash
-npx ai-test-workbench@6.9.0 attest verify \
+npx ai-test-workbench@6.9.1 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -108,20 +108,20 @@ flowchart TB
 ### 环境要求与供应链安全
 
 - **Node.js**：`>= 22.12.0`（推荐 `24 LTS` 或 `26 LTS`）；支持 Windows PowerShell (`pwsh`)、macOS、Linux。
-- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.0 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.0`），或源码直连 `node tools/aitest.mjs <cmd>`。
+- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.1 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.1`），或源码直连 `node tools/aitest.mjs <cmd>`。
 - **可选图谱侧车引擎**：默认零依赖 L0 模式开箱即用；如需百万行级符号调用图收敛，由人类在本地终端执行 `mcp install-engine --engine codebase-memory-mcp`（支持 `--from-file` / `--mirror-url` / `--expected-sha256` 离线安装、`AITEST_DATA_DIR` 迁移与 `N-1` 回滚，绝不自动下载；`mcp engine-status` 支持无 `--target` 全局查询）。
 
 ### 注册原生 MCP 服务端（`stdio` / `/mcp` / `/sse`）
 
 - **Claude Code**：
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.0 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.1 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI**（`.codex/config.toml`）：
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.0", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.1", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI**（`.mcp.json`）：
   ```json
@@ -129,14 +129,14 @@ flowchart TB
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.0", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.1", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) + Legacy SSE (`/sse`)**：
   ```bash
-  npx ai-test-workbench@6.9.0 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.1 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 ### 官方 MCP 协议与外部图谱侧车一致性验证
@@ -151,27 +151,27 @@ flowchart TB
 
 ```bash
 # 1. 体检、初始化与模板/图谱引擎版本检查
-npx ai-test-workbench@6.9.0 doctor
-npx ai-test-workbench@6.9.0 mcp engine-status
-npx ai-test-workbench@6.9.0 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.0 upgrade --target "/path/to/your-repo" --dry-run
-npx ai-test-workbench@6.9.0 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.1 doctor
+npx ai-test-workbench@6.9.1 mcp engine-status
+npx ai-test-workbench@6.9.1 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.1 upgrade --target "/path/to/your-repo" --dry-run
+npx ai-test-workbench@6.9.1 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. 登录态捕获 -> 只读探索 -> CodeMap v5.1 建图/组合查询 -> 8 大支柱锁版本 MCP 与侧车安装
-npx ai-test-workbench@6.9.0 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.0 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
-npx ai-test-workbench@6.9.0 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --engine auto
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
-npx ai-test-workbench@6.9.0 map --target "/path/to/your-repo" --blast teach_apply_order
-npx ai-test-workbench@6.9.0 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.0 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.1 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.1 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.1 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --engine auto
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
+npx ai-test-workbench@6.9.1 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.1 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.1 mcp doctor --target "/path/to/your-repo" --lock
 
 # 3. 性能 SLO、双目标差分回归、记忆蒸馏清扫与提交前一键变更判决
-npx ai-test-workbench@6.9.0 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.0 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.0 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.0 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.1 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.1 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.1 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.1 verify-change --target "/path/to/your-repo" --base origin/main
 ```
 
 本机克隆全量自检（零外部服务器）：
