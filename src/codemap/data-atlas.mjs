@@ -399,7 +399,6 @@ export function buildLivingDataAtlas(input) {
     scheduledJobCount: (sourceIndex?.scheduledJobs?.length || 0) + (sourceIndex?.xxlJobs?.length || 0),
   });
   const contentFingerprint = crypto.createHash('sha256').update(fpPayload).digest('hex');
-
   const prevHistory = Array.isArray(previousAtlas?.evolutionHistory) ? previousAtlas.evolutionHistory : [];
   const changed = previousAtlas?.contentFingerprint !== contentFingerprint;
   const evolutionHistory = changed
