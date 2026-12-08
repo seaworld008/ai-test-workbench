@@ -30,33 +30,33 @@ export function stripJavaComments(source) {
   const len = s.length;
   /** @type {string[]} */
   const out = [];
+  let segmentStart = 0;
   for (let i = 0; i < len; ) {
     const ch = s[i];
     const next = i + 1 < len ? s[i + 1] : '';
     if (ch === '"' && next === '"' && s[i + 2] === '"') {
-      const start = i;
       i += 3;
       while (i < len && !(s[i] === '"' && s[i + 1] === '"' && s[i + 2] === '"')) i += s[i] === '\\' ? 2 : 1;
       i = Math.min(len, i + 3);
-      out.push(s.slice(start, i));
     } else if (ch === '"' || ch === "'") {
-      const end = scanJavaQuotedEnd(s, i);
-      out.push(s.slice(i, end));
-      i = end;
+      i = scanJavaQuotedEnd(s, i);
     } else if (ch === '/' && next === '/') {
+      out.push(s.slice(segmentStart, i), ' ');
       i += 2;
       while (i < len && s[i] !== '\n' && s[i] !== '\r') i += 1;
-      out.push(' ');
+      segmentStart = i;
     } else if (ch === '/' && next === '*') {
+      out.push(s.slice(segmentStart, i), ' ');
       i += 2;
       while (i < len && !(s[i] === '*' && s[i + 1] === '/')) i += 1;
       i = Math.min(len, i + 2);
-      out.push(' ');
+      segmentStart = i;
     } else {
-      out.push(ch);
       i += 1;
     }
   }
+  if (out.length === 0) return s;
+  out.push(s.slice(segmentStart));
   return out.join('');
 }
 

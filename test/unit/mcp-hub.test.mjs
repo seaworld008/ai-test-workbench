@@ -46,7 +46,8 @@ test('MCP_PRESETS covers all 8 pillars including built-in ai-test-workbench orch
   }
   assert.ok(MCP_PRESETS.grafana.args.includes('--disable-write'));
   assert.equal(MCP_PRESETS['mysql-readonly'].env.ALLOW_DELETE_OPERATION, 'false');
-  assert.ok(MCP_PRESETS['redis-readonly'].args.includes('--readonly'));
+  assert.equal(MCP_PRESETS['redis-readonly'].env.REDIS_USERNAME, '${REDIS_READONLY_USERNAME}');
+  assert.deepEqual(MCP_PRESETS.skywalking.args, ['stdio', '--read-only']);
 });
 
 test('mergeMcpServersIntoJson and mergeMcpServersIntoCodexToml preserve existing custom entries and inject safe codebase-memory-mcp cohort defaults', () => {

@@ -325,14 +325,15 @@ export function createCbmClient(options) {
       return callTool('index_repository', params, { timeoutMs: opts.timeoutMs ?? defaultIndexTimeoutMs, allowedRoot: options.allowedRoot || resolvedRepo });
     },
 
-    /** @param {string} project @param {{ paths?: string[], scopes?: string[], diagnostics?: 'none' | 'full', pathLimit?: number }} [opts] */
+    /** @param {string} project @param {{ paths?: string[], scopes?: string[], diagnostics?: 'none' | 'full', pathLimit?: number, scopeLimit?: number }} [opts] */
     checkIndexCoverage(project, opts = {}) {
       /** @type {Record<string, unknown>} */
       const params = { project, diagnostics: opts.diagnostics || 'full', format: 'json' };
       if (Array.isArray(opts.paths) && opts.paths.length > 0) params.paths = opts.paths.slice(0, 128);
-      else if (Array.isArray(opts.scopes) && opts.scopes.length > 0) params.scopes = opts.scopes.slice(0, 64);
+      else if (Array.isArray(opts.scopes) && opts.scopes.length > 0) params.scopes = opts.scopes.slice(0, 32);
       else params.scopes = ['.'];
-      if (typeof opts.pathLimit === 'number') params.path_limit = opts.pathLimit;
+      if (typeof opts.pathLimit === 'number') params.path_limit = Math.min(128, opts.pathLimit);
+      if (typeof opts.scopeLimit === 'number') params.scope_limit = Math.min(1_000, opts.scopeLimit);
       return callTool('check_index_coverage', params);
     },
 

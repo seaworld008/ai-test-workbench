@@ -324,14 +324,16 @@ export function readHttpBody(req, maxBytes = 2 * 1024 * 1024) {
     req.on('data', (/** @type {Buffer} */ chunk) => {
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        req.pause();
+        chunks.length = 0;
+        reject(Object.assign(new Error('Request body too large'), { code: 'REQUEST_TOO_LARGE' }));
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
+    req.on('aborted', () => reject(new Error('Request aborted')));
   });
 }
 

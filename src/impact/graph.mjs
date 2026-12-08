@@ -234,16 +234,21 @@ async function queryGitRootChangedPaths(gitRoot, baseRef = 'HEAD~1') {
     }
   };
 
-  const [verifyRes, branchDiff, headCheck, wtDiffHead, untracked] = await Promise.all([
-    baseRef ? runProcess('git', ['-c', 'core.quotePath=off', 'rev-parse', '--verify', baseRef], { cwd: gitRoot, timeoutMs: 5000 }) : Promise.resolve(null),
-    baseRef ? runProcess('git', ['-c', 'core.quotePath=off', 'diff', '--name-only', '-z', `${baseRef}...HEAD`], { cwd: gitRoot, timeoutMs: 8000 }) : Promise.resolve(null),
+  if (baseRef.startsWith('-')) return { ok: false, reason: 'Base ref must be a Git revision.', rawFiles: [], validBaseRef: false };
+  const [verifyRes, headCheck, wtDiffHead, untracked] = await Promise.all([
+    baseRef ? runProcess('git', ['rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`], { cwd: gitRoot, timeoutMs: 5000 }) : Promise.resolve(null),
     runProcess('git', ['-c', 'core.quotePath=off', 'rev-parse', '--verify', 'HEAD'], { cwd: gitRoot, timeoutMs: 5000 }),
-    runProcess('git', ['-c', 'core.quotePath=off', 'diff', '--name-only', '-z', 'HEAD'], { cwd: gitRoot, timeoutMs: 8000 }),
+    runProcess('git', ['-c', 'core.quotePath=off', 'diff', '--name-only', '-z', 'HEAD', '--'], { cwd: gitRoot, timeoutMs: 8000 }),
     runProcess('git', ['-c', 'core.quotePath=off', 'ls-files', '--others', '--exclude-standard', '-z'], { cwd: gitRoot, timeoutMs: 8000 }),
   ]);
 
-  const validBaseRef = Boolean(verifyRes && verifyRes.code === 0);
-  if (validBaseRef && branchDiff && branchDiff.code === 0) collectNul(branchDiff.stdout);
+  const sha = verifyRes?.code === 0 ? verifyRes.stdout.trim() : '';
+  const validBaseRef = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha);
+  if (validBaseRef && headCheck.code === 0) {
+    const branchDiff = await runProcess('git', ['-c', 'core.quotePath=off', 'diff', '--name-only', '-z', `${sha}...HEAD`, '--'], { cwd: gitRoot, timeoutMs: 8000 });
+    if (branchDiff.code !== 0) return { ok: false, reason: 'Cannot compute branch diff against base ref.', rawFiles: [], validBaseRef };
+    collectNul(branchDiff.stdout);
+  }
   if (headCheck.code === 0) {
     if (wtDiffHead.code === 0) collectNul(wtDiffHead.stdout);
   } else {

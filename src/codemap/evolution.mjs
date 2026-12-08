@@ -15,7 +15,7 @@ const MAX_HISTORY = 30;
 const MAX_LIST = 60;
 
 /**
- * Reads HEAD, branch, last commit time and tracked-file dirtiness for each source repo (never throws).
+ * Reads HEAD, branch, last commit time and worktree dirtiness for each source repo (never throws).
  * @param {string[]} repos
  * @param {{ checkDirty?: boolean }} [options]
  */
@@ -33,7 +33,7 @@ export function collectRepoRevisions(repos, options = {}) {
     const br = execGitSync(abs, ['rev-parse', '--abbrev-ref', 'HEAD'], { timeoutMs: 5000 });
     let dirtyFiles = null;
     if (options.checkDirty !== false) {
-      const st = execGitSync(abs, ['status', '--porcelain', '--untracked-files=no'], { timeoutMs: 15000 });
+      const st = execGitSync(abs, ['status', '--porcelain', '--untracked-files=normal', '--', '.'], { timeoutMs: 15000 });
       if (st.status === 0) dirtyFiles = st.stdout.split(/\r?\n/).filter(Boolean).length;
     }
     return { label, path: abs, head: sha || null, branch: br.status === 0 ? br.stdout.trim() || null : null, committedAt: committedAt || null, dirtyFiles };
@@ -136,21 +136,26 @@ export function buildMapEvolution(previousEvolution, prevSnapshot, nextSnapshot)
 export function assessMapFreshness(mappedRevisions, currentRevisions, options = {}) {
   const mapped = new Map((mappedRevisions || []).map((r) => [r.label, r]));
   const staleRepos = [];
+  const observed = new Set();
+  let uncertain = mapped.size === 0;
   for (const cur of currentRevisions || []) {
+    observed.add(cur.label);
     const m = mapped.get(cur.label);
     if (!m) staleRepos.push({ label: cur.label, mappedHead: null, currentHead: cur.head, reason: 'not-in-map' });
     else if (cur.head && m.head && cur.head !== m.head) staleRepos.push({ label: cur.label, mappedHead: m.head, currentHead: cur.head, reason: 'head-moved' });
-    else if (Number(cur.dirtyFiles || 0) > 0 && Number(cur.dirtyFiles || 0) !== Number(m.dirtyFiles || 0)) staleRepos.push({ label: cur.label, mappedHead: m.head, currentHead: cur.head, reason: 'uncommitted-changes' });
+    else if (!cur.head || !m.head || cur.dirtyFiles == null || m.dirtyFiles == null) uncertain = true;
+    else if (cur.dirtyFiles !== m.dirtyFiles) staleRepos.push({ label: cur.label, mappedHead: m.head, currentHead: cur.head, reason: 'uncommitted-changes' });
+    else if (cur.dirtyFiles > 0) uncertain = true; // Equal counts do not identify the working-tree contents.
   }
   const builtMs = options.builtAt ? Date.parse(options.builtAt) : NaN;
   const ageHours = Number.isFinite(builtMs) ? Math.round((((options.nowMs ?? Date.now()) - builtMs) / 3_600_000) * 10) / 10 : null;
-  const known = (mappedRevisions || []).length > 0;
+  const status = staleRepos.length ? 'stale' : uncertain || [...mapped.keys()].some((label) => !observed.has(label)) ? 'unknown' : 'fresh';
   return {
-    status: !known ? 'unknown' : staleRepos.length ? 'stale' : 'fresh',
+    status,
     ageHours,
     staleRepos,
-    advice: !known
-      ? 'Map has no recorded source revisions; run aitw map --force once to start tracking freshness.'
+    advice: status === 'unknown'
+      ? 'Cannot verify all source revisions and working trees. Run aitw map --force before relying on cached answers.'
       : staleRepos.length
         ? `Map is stale for ${staleRepos.map((r) => r.label).join(', ')}; run aitw map (or aitest_map_sync) before trusting impact/blast answers.`
         : 'Map matches the current source revisions.',

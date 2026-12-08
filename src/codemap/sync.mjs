@@ -2,13 +2,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadAndValidateAitestConfigFile } from '../core/config.mjs';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
 import { buildLabeledRepoRoots, collectSpringAutoConfigRegistry } from '../impact/global-infra-guard.mjs';
 import { canonicalAtlasInput } from '../mcp/security.mjs';
 import { buildGraphImpactIndex, loadGraphImpactIndex } from '../impact/graph-index.mjs';
 import { serializeGraphImpactIndex } from '../impact/graph-index-codec.mjs';
-import { DEFAULT_PER_REPO_SCAN_FILES, indexQaSpecs, indexRepositoriesSource } from './adapters.mjs';
+import { indexQaSpecs, indexRepositoriesSource } from './adapters.mjs';
 import { generateDataAtlasHtml } from './atlas-viewer.mjs';
 import { computeBlastRadius } from './blast-radius.mjs';
 import { buildLivingDataAtlas, generateDataAtlasMarkdown } from './data-atlas.mjs';
@@ -21,8 +20,9 @@ import { queryGraphComposite, resolveGraphSnapshot } from './providers/registry.
 import { buildCompositeCodeMapQuery } from './query.mjs';
 import { generateLivingSystemMapMarkdown, syncImpactMapFromCodeMap } from './reporter.mjs';
 import { loadSchemaSnapshot, loadSemanticRules } from './schema-ingest.mjs';
+import { resolveCodeMapInputs } from './sync-inputs.mjs';
 
-export { buildCompositeCodeMapQuery };
+export { buildCompositeCodeMapQuery, resolveCodeMapInputs };
 
 /** @param {string} filePath @returns {any} */
 function readJsonOptional(filePath) {
@@ -34,39 +34,13 @@ function readJsonOptional(filePath) {
   }
 }
 
-/** @param {string | null | undefined} raw @param {string} defaultRoot @param {string} qaDir @returns {string} */
-function resolveOptionalFile(raw, defaultRoot, qaDir) {
-  if (!raw || !String(raw).trim()) return '';
-  if (path.isAbsolute(raw)) return raw;
-  const s = String(raw).trim();
-  if (path.isAbsolute(s)) return s;
-  const fromCwd = path.resolve(process.cwd(), s);
-  if (fs.existsSync(fromCwd)) return fromCwd;
-  const fromParent = path.resolve(defaultRoot, s);
-  return fs.existsSync(fromParent) ? fromParent : path.resolve(qaDir, s);
-}
-
-/** @param {string | string[] | undefined} raw @param {string} baseDir @returns {string[]} */
-function parseRepoEntries(raw, baseDir) {
-  if (!raw) return [];
-  const items = Array.isArray(raw) ? raw : [raw];
-  /** @type {string[]} */
-  const out = [];
-  for (const item of items) {
-    const s = String(item || '').trim();
-    if (!s) continue;
-    const direct = path.isAbsolute(s) ? s : path.resolve(baseDir, s);
-    if (fs.existsSync(direct)) {
-      out.push(direct);
-    } else if (s.includes(',')) {
-      for (const part of s.split(',').map((p) => p.trim()).filter(Boolean)) {
-        out.push(path.isAbsolute(part) ? part : path.resolve(baseDir, part));
-      }
-    } else {
-      out.push(direct);
-    }
+/** @param {string} filePath @param {string} expected */
+function matchesFileContent(filePath, expected) {
+  try {
+    return fs.readFileSync(filePath, 'utf8') === expected;
+  } catch {
+    return false;
   }
-  return [...new Set(out)];
 }
 
 /**
@@ -84,48 +58,6 @@ function buildLabeledRepoSpecs(repos) {
     used.add(label);
     return { path: resolved, label };
   });
-}
-
-/**
- * Resolves `sourceRepos`, `maxScanFiles`, `apiPrefixes`, and `codeMap` engine config without mutating locked config.
- * @param {string} qaDir
- * @param {any} existingMap
- * @param {{ repoDir?: string, repo?: string | string[], repos?: string[], maxScanFiles?: number, apiPrefixes?: string[], engine?: string }} options
- */
-export function resolveCodeMapInputs(qaDir, existingMap, options) {
-  const defaultRoot = path.dirname(qaDir);
-  const cfgRes = loadAndValidateAitestConfigFile(qaDir);
-  const cfg = cfgRes.config;
-
-  const explicitRepos = [
-    ...parseRepoEntries(options.repos, process.cwd()),
-    ...parseRepoEntries(options.repo, process.cwd()),
-    ...parseRepoEntries(options.repoDir, process.cwd()),
-  ];
-  const cfgRepos = (cfg.sourceRepos || []).map((/** @type {string} */ entry) => {
-    if (path.isAbsolute(entry)) return entry;
-    const fromParent = path.resolve(defaultRoot, entry);
-    return fs.existsSync(fromParent) ? fromParent : path.resolve(qaDir, entry);
-  });
-  const metaRepos = Array.isArray(existingMap?.meta?.sourceRepos)
-    ? existingMap.meta.sourceRepos.filter((/** @type {string} */ p) => typeof p === 'string' && fs.existsSync(p))
-    : [];
-
-  const sourceRepos = explicitRepos.length > 0
-    ? [...new Set(explicitRepos)]
-    : cfgRepos.length > 0
-      ? [...new Set(cfgRepos)]
-      : metaRepos.length > 0
-        ? [...new Set(metaRepos)]
-        : [defaultRoot];
-
-  const maxScanFiles = options.maxScanFiles || cfg.maxScanFiles || existingMap?.meta?.maxScanFiles || DEFAULT_PER_REPO_SCAN_FILES;
-  const apiPrefixes = [...new Set([...(options.apiPrefixes || []), ...(cfg.apiPrefixes || [])])];
-  const codeMapConfig = cfg.codeMap || {};
-  const engine = String(options.engine || codeMapConfig.engine || 'auto').trim() || 'auto';
-  const schemaPath = resolveOptionalFile(/** @type {any} */ (options).schemaPath || codeMapConfig.schemaPath, defaultRoot, qaDir);
-  const semanticRulesPath = resolveOptionalFile(/** @type {any} */ (options).semanticRulesPath || codeMapConfig.semanticRulesPath, defaultRoot, qaDir);
-  return { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath };
 }
 
 /**
@@ -205,7 +137,14 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const selectedRules = semanticRulesPath || reusable(prevInputs.semanticRulesPath);
   const defaultRules = path.join(qaDir, 'knowledge', 'semantic-rules.json');
   const boundedRoots = process.env.AITEST_INTERNAL_ATLAS_ROOTS;
-  const roots = options.atlasRoots ?? (boundedRoots === undefined ? undefined : JSON.parse(boundedRoots));
+  let roots = options.atlasRoots;
+  if (roots === undefined && boundedRoots !== undefined) {
+    try {
+      roots = JSON.parse(boundedRoots);
+    } catch {
+      throw new Error('Invalid internal workspace roots for Atlas inputs.');
+    }
+  }
   if (roots !== undefined && (!Array.isArray(roots) || !roots.every((root) => typeof root === 'string'))) {
     throw new Error('Invalid internal workspace roots for Atlas inputs.');
   }
@@ -329,6 +268,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     ...(blastResult ? { blastResult } : {}),
   };
 
+  const serializedGraphIndex = serializeGraphImpactIndex(graphImpactIndex) + '\n';
   const canSkipWrite =
     Boolean(options.skipWriteIfUnchanged) &&
     !options.force &&
@@ -336,13 +276,13 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     existingMap?.contentFingerprint === nextMap.contentFingerprint &&
     existingAtlas?.schemaVersion === nextAtlas.schemaVersion &&
     existingAtlas?.contentFingerprint === nextAtlas.contentFingerprint &&
-    fs.existsSync(graphImpactIndexPath) &&
     fs.existsSync(dataAtlasMdPath) &&
     (Boolean(options.noHtml) || fs.existsSync(atlasViewerPath)) &&
     existingFeatureMap?.contentFingerprint === featureMap.contentFingerprint &&
     existingCookbook?.contentFingerprint === cookbook.contentFingerprint &&
     fs.existsSync(v690Paths.onboardingMdPath) &&
-    sameHeads && sameAtlasInputs;
+    sameHeads && sameAtlasInputs &&
+    matchesFileContent(graphImpactIndexPath, serializedGraphIndex);
 
   if (canSkipWrite) {
     return {
@@ -363,7 +303,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   fs.mkdirSync(knowledgeDir, { recursive: true });
   fs.writeFileSync(codeMapPath, JSON.stringify(nextMap, null, 2) + '\n', 'utf8');
   fs.writeFileSync(systemMapMdPath, generateLivingSystemMapMarkdown(nextMap, lang), 'utf8');
-  fs.writeFileSync(graphImpactIndexPath, serializeGraphImpactIndex(graphImpactIndex) + '\n', 'utf8');
+  fs.writeFileSync(graphImpactIndexPath, serializedGraphIndex, 'utf8');
   fs.writeFileSync(dataAtlasPath, JSON.stringify(nextAtlas, null, 2) + '\n', 'utf8');
   fs.writeFileSync(dataAtlasMdPath, generateDataAtlasMarkdown(nextAtlas, lang), 'utf8');
   if (!options.noHtml) {

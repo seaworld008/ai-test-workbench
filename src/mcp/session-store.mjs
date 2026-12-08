@@ -35,11 +35,25 @@ export function createMcpSessionStore({ sessionTtlMs, maxSessions, hasAuthToken,
   /** @type {Map<string, LegacySseSessionEntry>} */
   const legacySseSessions = new Map();
 
+  // Jobs spawned by a session must not outlive it: cancel them whenever the session closes.
+  /** @param {{ ctx?: Record<string, any> } | undefined} entry */
+  const cancelSessionJobs = (entry) => {
+    const jm = entry?.ctx?.jobManager;
+    if (jm && typeof jm.cancelBySession === 'function') {
+      try {
+        jm.cancelBySession(entry?.ctx?.sessionId || 'default');
+      } catch {
+        // best effort; session teardown must not throw
+      }
+    }
+  };
+
   /** @param {StreamableSessionEntry | undefined} entry */
   const closeStreamableEntry = (entry) => {
     if (!entry) return;
     if (entry.sseKeepalive) clearInterval(entry.sseKeepalive);
     if (entry.sseRes && !entry.sseRes.writableEnded) entry.sseRes.end();
+    cancelSessionJobs(entry);
   };
 
   /** @param {LegacySseSessionEntry | undefined} entry */
@@ -47,6 +61,7 @@ export function createMcpSessionStore({ sessionTtlMs, maxSessions, hasAuthToken,
     if (!entry) return;
     clearInterval(entry.keepalive);
     if (entry.res && !entry.res.writableEnded) entry.res.end();
+    cancelSessionJobs(entry);
   };
 
   const pruneExpiredSessions = () => {
@@ -138,17 +153,20 @@ export function createMcpSessionStore({ sessionTtlMs, maxSessions, hasAuthToken,
       if (!res.writableEnded) res.write(`event: message\ndata: ${JSON.stringify(frame)}\n\n`);
     };
     const now = Date.now();
-    legacySseSessions.set(sessionId, {
+    /** @type {LegacySseSessionEntry} */
+    const entry = {
       res,
       ctx: makeBaseCtx(sessionId, notifyFn),
       keepalive,
       createdAt: now,
       lastActiveAt: now,
-    });
+    };
+    legacySseSessions.set(sessionId, entry);
     res.write(`event: endpoint\ndata: /messages?sessionId=${sessionId}\n\n`);
     req.on('close', () => {
       clearInterval(keepalive);
       legacySseSessions.delete(sessionId);
+      cancelSessionJobs(entry);
     });
     return { ok: true, sessionId };
   };

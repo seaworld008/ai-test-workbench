@@ -1,12 +1,12 @@
 # Example GitLab CI Pipeline (Reference Template)
-# Image version must match exact @playwright/test version in qa/package-lock.json (1.65.1).
+# Image version must match exact @playwright/test version in qa/package-lock.json (1.65.2).
 
 stages:
   - qa
 
 playwright_qa_gate:
   stage: qa
-  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  image: mcr.microsoft.com/playwright:v1.65.2-noble
   variables:
     CI: "true"
     TEST_ENV: "staging"

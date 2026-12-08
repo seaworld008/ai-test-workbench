@@ -13,15 +13,16 @@ import {
 import { probeEngineHealth } from './engine-installer.mjs';
 import { DEFAULT_GRAPH_ENGINE_ID } from './engine-manifest.mjs';
 
-// Compact v0.12.1 Cypher queries (omitting 136-char qualified_name prefix & avoiding unsupported WHERE type(r))
+// CBM v0.12.1 rejects Cypher results that reach its internal 100k evaluation ceiling.
+const CBM_QUERY_ROW_LIMIT = 99_998;
 const SYMBOLS_CYPHER =
   "MATCH (n) WHERE n.label IN ['Function','Method','Class','Interface'] " +
   'RETURN n.file_path AS file, n.name AS name, n.label AS kind, ' +
-  'n.start_line AS startLine, n.end_line AS endLine LIMIT 100000';
+  `n.start_line AS startLine, n.end_line AS endLine LIMIT ${CBM_QUERY_ROW_LIMIT}`;
 const CALL_EDGES_CYPHER =
   'MATCH (a)-[r:CALLS|IMPLEMENTS|INHERITS|HTTP_CALLS|OVERRIDE|HANDLES]->(b) ' +
   'RETURN a.file_path AS fromFile, a.name AS fromName, ' +
-  'b.file_path AS toFile, b.name AS toName, type(r) AS kind, r.confidence AS confidence, r.strategy AS strategy LIMIT 100000';
+  `b.file_path AS toFile, b.name AS toName, type(r) AS kind, r.confidence AS confidence, r.strategy AS strategy LIMIT ${CBM_QUERY_ROW_LIMIT}`;
 const ROUTE_NODES_CYPHER =
   'MATCH (m)-[:HANDLES]->(r:Route) RETURN m.file_path AS file, m.name AS name, ' +
   'r.method AS httpMethod, r.name AS routePath LIMIT 10000';
@@ -34,23 +35,28 @@ const ROUTE_NODES_CYPHER =
  * @param {{ maxRows?: number, maxOutputTokens?: number, maxPages?: number, timeoutMs?: number }} [opts]
  */
 async function queryAllGraphPages(client, project, cypher, opts = {}) {
-  const maxRows = opts.maxRows ?? 100_000;
-  const maxOutputTokens = opts.maxOutputTokens ?? 1_500_000;
+  const maxRows = opts.maxRows ?? CBM_QUERY_ROW_LIMIT;
+  const maxOutputTokens = opts.maxOutputTokens ?? 1_000_000;
   const maxPages = opts.maxPages ?? 12;
   /** @type {Array<Record<string, any>>} */
   const allRows = [];
   /** @type {string | undefined} */
   let cursor;
+  const seenCursors = new Set();
   for (let page = 0; page < maxPages; page += 1) {
     const res = await client.queryGraph(project, cypher, { maxRows, maxOutputTokens, cursor, timeoutMs: opts.timeoutMs });
-    if (!res.ok) return { ok: page > 0, rows: allRows, error: res.error || 'query_graph failed' };
+    if (!res.ok) return { complete: false, rows: allRows, error: res.error || 'query_graph failed' };
     const rows = extractCypherRows(res.data);
     for (const r of rows) allRows.push(r);
+    if (!res.data?.has_more && !res.data?.truncated && allRows.length < maxRows) {
+      return { complete: true, rows: allRows, error: null };
+    }
     const nextCursor = typeof res.data?.next_cursor === 'string' && res.data.next_cursor ? res.data.next_cursor : undefined;
-    if (!res.data?.has_more || !nextCursor || nextCursor === cursor || rows.length === 0) break;
+    if (!res.data?.has_more || !nextCursor || seenCursors.has(nextCursor) || rows.length === 0) break;
+    seenCursors.add(nextCursor);
     cursor = nextCursor;
   }
-  return { ok: true, rows: allRows, error: null };
+  return { complete: false, rows: allRows, error: null };
 }
 
 /** @param {string} p @returns {string} */
@@ -148,6 +154,7 @@ function mergeRepoSnapshots(snapshots, meta) {
   /** @type {Set<string>} */
   const skippedFiles = new Set();
   let allClean = true;
+  let allComplete = true;
   let maxUnresolved = 0;
   for (const snap of snapshots) {
     for (const s of snap.symbols) allSymbols.push(s);
@@ -156,6 +163,7 @@ function mergeRepoSnapshots(snapshots, meta) {
       if (ch.routePath) allRoutes.push({ file: ch.controllerFile, name: ch.controllerMethod, httpMethod: ch.httpMethod, routePath: ch.routePath });
     }
     if (!snap.meta.coverage.clean) allClean = false;
+    if (snap.meta.coverage.complete === false) allComplete = false;
     for (const f of snap.meta.coverage.parsePartialFiles) partialFiles.add(f);
     for (const f of snap.meta.coverage.skippedFiles) skippedFiles.add(f);
     if (snap.meta.coverage.unresolvedRatio > maxUnresolved) maxUnresolved = snap.meta.coverage.unresolvedRatio;
@@ -167,7 +175,7 @@ function mergeRepoSnapshots(snapshots, meta) {
     rawSymbols: allSymbols,
     rawEdges: allEdges,
     rawRoutes: allRoutes,
-    coverage: { clean: allClean, parsePartialFiles: [...partialFiles].sort(compareCodeUnit), skippedFiles: [...skippedFiles].sort(compareCodeUnit), unresolvedRatio: maxUnresolved },
+    coverage: { clean: allClean, complete: allComplete, parsePartialFiles: [...partialFiles].sort(compareCodeUnit), skippedFiles: [...skippedFiles].sort(compareCodeUnit), unresolvedRatio: maxUnresolved },
   });
 }
 
@@ -225,17 +233,20 @@ export function createCbmGraphProvider() {
           });
         }
         const project = extractProjectName(indexRes.data, repo.label);
-        const coverageRes = await client.checkIndexCoverage(project, { scopes: ['.'], diagnostics: 'full', pathLimit: 200 });
+        const coverageRes = await client.checkIndexCoverage(project, { scopes: ['.'], diagnostics: 'full', scopeLimit: 1000 });
         const repoPrefix = multiRepo ? repo.label : '';
         const coverage = normalizeCoverageReport(coverageRes.ok ? coverageRes.data : null, indexRes.data, repoPrefix);
-        const symbolsRes = await queryAllGraphPages(client, project, SYMBOLS_CYPHER, { maxRows: 100_000, maxOutputTokens: 1_500_000, timeoutMs: ctx.timeoutMs ?? 45_000 });
-        if (!symbolsRes.ok) {
+        const queryOpts = { timeoutMs: ctx.timeoutMs ?? 45_000 };
+        const symbolsRes = await queryAllGraphPages(client, project, SYMBOLS_CYPHER, queryOpts);
+        if (symbolsRes.error && symbolsRes.rows.length === 0) {
           return createFallbackGraphSnapshot(`query_graph(symbols) failed for "${project}": ${symbolsRes.error || 'unknown error'}`, {
             version: health.installedVersion, binarySha256: health.binarySha256,
           });
         }
-        const edgesRes = await queryAllGraphPages(client, project, CALL_EDGES_CYPHER, { maxRows: 100_000, maxOutputTokens: 1_500_000, timeoutMs: ctx.timeoutMs ?? 45_000 });
-        const routesRes = await queryAllGraphPages(client, project, ROUTE_NODES_CYPHER, { maxRows: 10_000, maxOutputTokens: 500_000, maxPages: 3 }).catch(() => ({ ok: false, rows: [] }));
+        const edgesRes = await queryAllGraphPages(client, project, CALL_EDGES_CYPHER, queryOpts);
+        const routesRes = await queryAllGraphPages(client, project, ROUTE_NODES_CYPHER, { maxRows: 10_000, maxOutputTokens: 500_000, maxPages: 3 }).catch(() => ({ complete: false, rows: [] }));
+        coverage.complete &&= symbolsRes.complete && edgesRes.complete && routesRes.complete;
+        coverage.clean &&= coverage.complete;
 
         snapshots.push(
           normalizeCbmGraphSnapshot({
@@ -243,8 +254,8 @@ export function createCbmGraphProvider() {
             version: health.installedVersion,
             binarySha256: health.binarySha256,
             rawSymbols: symbolsRes.rows,
-            rawEdges: edgesRes.ok ? edgesRes.rows : [],
-            rawRoutes: routesRes.ok ? routesRes.rows : [],
+            rawEdges: edgesRes.rows,
+            rawRoutes: routesRes.rows,
             coverage,
             repoRoot: repo.path,
             repoPrefix,

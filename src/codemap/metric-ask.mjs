@@ -21,28 +21,57 @@ const MEASURE_LEXICON = /** @type {const} */ ({
   count: ['多少', '数量', '总数', '总共', '一共', '累计', '有几', 'how many', 'count', 'total', 'number of'],
 });
 
+const CN_NUM = /** @type {Record<string, number>} */ ({ 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 });
+const NUM_TOKEN = String.raw`(\d{1,4}|[一二两三四五六七八九十])`;
+
+/** @param {string} tok @returns {number | null} */
+const toCount = (tok) => (/^\d+$/.test(tok) ? Number(tok) : CN_NUM[tok] ?? null);
+
+/** @param {string} unit @returns {number} days per unit */
+const unitDays = (unit) => (/周|星期|week/i.test(unit) ? 7 : /季度|quarter/i.test(unit) ? 90 : /月|month/i.test(unit) ? 30 : /年|year/i.test(unit) ? 365 : 1);
+
 /**
- * Parses a time window from a Chinese/English operations question.
+ * Parses a time window from a Chinese/English operations question. A number only starts a window
+ * when a real time unit follows it (and a window context such as 近/最近/过去/last/past precedes it,
+ * or the unit is unambiguous), so 一年级 ("grade one") never becomes a 365-day window; English
+ * units are matched on word boundaries so "yearly"/"weekend" cannot pose as year/week.
  * @param {string} q
  * @returns {{ days: number | null, label: string | null, yearToDate: boolean }}
  */
 export function parseQuestionWindow(q) {
   const s = String(q || '').toLowerCase();
-  const num = s.match(/(?:近|最近|过去|last|past)\s*(\d{1,4})\s*(?:个)?\s*(天|日|周|星期|个月|月|days?|weeks?|months?)/);
-  if (num) {
-    const n = Number(num[1]);
-    const unit = num[2];
-    const days = /周|星期|week/.test(unit) ? n * 7 : /月|month/.test(unit) ? n * 30 : n;
+  const win = (/** @type {number} */ requestedDays) => {
+    const days = Math.min(3650, Math.max(1, requestedDays));
     return { days, label: `${days}d`, yearToDate: false };
+  };
+  const units = String.raw`天|日|周|星期|月|季度|(?:days?|weeks?|months?|quarters?|years?)\b`;
+  const ctxNum = s.match(new RegExp(String.raw`(?:近|最近|过去|上一?个?|\blast|\bpast)\s*${NUM_TOKEN}\s*(?:个)?\s*(${units}|年(?!级|纪|代))`, 'i'));
+  if (ctxNum) {
+    const n = toCount(ctxNum[1]);
+    if (n !== null) return win(n * unitDays(ctxNum[2]));
   }
-  if (/今年|本年|this year|year to date|ytd/.test(s)) return { days: null, label: 'ytd', yearToDate: true };
-  if (/(?:一|1)\s*(?:周|星期)|本周|这周|一礼拜|week/.test(s)) return { days: 7, label: '7d', yearToDate: false };
-  if (/(?:一|1)\s*个?\s*月|本月|这个月|month/.test(s)) return { days: 30, label: '30d', yearToDate: false };
-  if (/季度|三个月|quarter/.test(s)) return { days: 90, label: '90d', yearToDate: false };
-  if (/半年|half a year/.test(s)) return { days: 180, label: '180d', yearToDate: false };
-  if (/(?:一|1)\s*年|year/.test(s)) return { days: 365, label: '365d', yearToDate: false };
-  const bare = s.match(/(\d{1,4})\s*(?:天|日|days?)/);
-  if (bare) return { days: Number(bare[1]), label: `${bare[1]}d`, yearToDate: false };
+  if (/今年|本年|\bthis year\b|\byear to date\b|\bytd\b/i.test(s)) return { days: null, label: 'ytd', yearToDate: true };
+  if (/半年|\bhalf a year\b/i.test(s)) return win(180);
+  if (/半个月|\bhalf a month\b/i.test(s)) return win(15);
+  if (/本周|这周|这星期|上一?周|一礼拜|\bthis week\b/i.test(s)) return win(7);
+  if (/本月|这个月|\bthis month\b/i.test(s)) return win(30);
+  if (/本季度|这个季度|\bthis quarter\b/i.test(s)) return win(90);
+  // A bare number counts only when a time unit follows it; 年 is excluded here because it is the
+  // most ambiguous unit (一年级/年纪/年代) and gets its own guarded check below.
+  const bare = s.match(new RegExp(String.raw`(?<!\d)${NUM_TOKEN}\s*(?:个)?\s*(${units})`, 'i'));
+  if (bare) {
+    const n = toCount(bare[1]);
+    if (n !== null) return win(n * unitDays(bare[2]));
+  }
+  const bareYear = s.match(new RegExp(String.raw`(?<!\d)${NUM_TOKEN}\s*年(?!级|纪|代)`));
+  if (bareYear) {
+    const n = toCount(bareYear[1]);
+    if (n !== null) return win(n * 365);
+  }
+  if (/\bweek\b/i.test(s)) return win(7);
+  if (/\bmonth\b/i.test(s)) return win(30);
+  if (/\bquarter\b/i.test(s)) return win(90);
+  if (/\byear\b/i.test(s)) return win(365);
   return { days: null, label: null, yearToDate: false };
 }
 

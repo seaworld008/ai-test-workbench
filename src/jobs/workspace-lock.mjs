@@ -183,9 +183,11 @@ function normalizeLockKey(workspaceKey) {
  * @param {() => Promise<T>} fn
  * @param {number} [diskTimeoutMs]
  * @param {{ toolName?: string, jobId?: string | null }} [holderMeta]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<T>}
  */
-export async function withWorkspaceWriteLock(workspaceKey, fn, diskTimeoutMs = 15_000, holderMeta = undefined) {
+export async function withWorkspaceWriteLock(workspaceKey, fn, diskTimeoutMs = 15_000, holderMeta = undefined, signal = undefined) {
+  signal?.throwIfAborted();
   if (!workspaceKey) return fn();
   const normKey = normalizeLockKey(workspaceKey);
   const timeoutMs = Math.max(1, Number(diskTimeoutMs || 15_000));
@@ -206,30 +208,16 @@ export async function withWorkspaceWriteLock(workspaceKey, fn, diskTimeoutMs = 1
   );
   entry.tail = myTail;
 
-  let settled = false;
-  /** @type {ReturnType<typeof setTimeout> | null} */
-  let waitTimer = null;
   const acquiredTurn = await new Promise((resolve) => {
-    waitTimer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      resolve(false);
-    }, timeoutMs);
-
-    prevTail.then(
-      () => {
-        if (settled) return;
-        settled = true;
-        if (waitTimer) clearTimeout(waitTimer);
-        resolve(true);
-      },
-      () => {
-        if (settled) return;
-        settled = true;
-        if (waitTimer) clearTimeout(waitTimer);
-        resolve(true);
-      }
-    );
+    const finish = (/** @type {boolean} */ acquired) => {
+      clearTimeout(waitTimer);
+      signal?.removeEventListener('abort', abort);
+      resolve(acquired);
+    };
+    const abort = () => finish(false);
+    const waitTimer = setTimeout(abort, timeoutMs);
+    signal?.addEventListener('abort', abort, { once: true });
+    prevTail.then(() => finish(true));
   });
 
   if (!acquiredTurn) {
@@ -237,16 +225,9 @@ export async function withWorkspaceWriteLock(workspaceKey, fn, diskTimeoutMs = 1
     const holderDesc = holder
       ? `tool=${holder.toolName}${holder.jobId ? `, jobId=${holder.jobId}` : ''}, acquiredAt=${holder.acquiredAt}`
       : 'active holder in queue';
-    prevTail.then(
-      () => {
-        if (entry && entry.tail === myTail && !entry.holder) workspaceLocks.delete(normKey);
-        releaseTurn();
-      },
-      () => {
-        if (entry && entry.tail === myTail && !entry.holder) workspaceLocks.delete(normKey);
-        releaseTurn();
-      }
-    );
+    if (entry.tail === myTail) entry.tail = prevTail;
+    prevTail.then(releaseTurn);
+    signal?.throwIfAborted();
     const err = /** @type {Error & { code?: string, holder?: any }} */ (
       new Error(`[Workspace Lock Busy] Timed out after ${timeoutMs}ms waiting for workspace lock (${holderDesc}).`)
     );
@@ -262,8 +243,9 @@ export async function withWorkspaceWriteLock(workspaceKey, fn, diskTimeoutMs = 1
   };
 
   try {
+    signal?.throwIfAborted();
     const remainingDiskMs = Math.max(100, deadline - Date.now());
-    const lockRes = await acquireDiskLock(normKey, remainingDiskMs);
+    const lockRes = await acquireDiskLock(normKey, remainingDiskMs, signal);
     if (!lockRes.ok) {
       const err = /** @type {Error & { code?: string }} */ (new Error(lockRes.error));
       err.code = lockRes.reason;
@@ -284,15 +266,57 @@ export async function withWorkspaceWriteLock(workspaceKey, fn, diskTimeoutMs = 1
 }
 
 /**
- * Appends text into a bounded tail buffer (`maxBytes`) to prevent unbounded memory DoS (`M-09`).
+ * Chunk-array bounded tail buffer (`maxBytes`) to prevent unbounded memory DoS (`M-09`)
+ * without the O(chunks x maxBytes) cost of repeated string concatenation: chunks are
+ * appended in O(1) and only compacted once the buffered length exceeds 2x the cap,
+ * so amortized cost stays O(1) per byte. `toString()` always yields the last `maxBytes`.
+ * @param {number} [maxBytes]
+ */
+export function createBoundedBuffer(maxBytes = MAX_JOB_OUTPUT_BYTES) {
+  const cap = Math.max(1, Math.floor(maxBytes) || MAX_JOB_OUTPUT_BYTES);
+  /** @type {Buffer[]} */
+  let chunks = [];
+  let length = 0;
+  const compact = () => {
+    if (length <= cap) return;
+    const joined = Buffer.concat(chunks, length);
+    let start = length - cap;
+    while (start < length && (joined[start] & 0xc0) === 0x80) start++;
+    const tail = Buffer.from(joined.subarray(start));
+    chunks = [tail];
+    length = tail.length;
+  };
+  return {
+    /** @param {string} text */
+    append(text) {
+      const s = String(text ?? '');
+      if (!s) return;
+      const bytes = Buffer.from(s);
+      chunks.push(bytes);
+      length += bytes.length;
+      if (length > cap * 2) compact();
+    },
+    toString() {
+      compact();
+      return Buffer.concat(chunks, length).toString('utf8');
+    },
+    get length() {
+      return Math.min(length, cap);
+    },
+  };
+}
+
+/**
+ * Appends text into a bounded tail buffer (`maxBytes`), keeping the last `maxBytes` (`M-09`).
  * @param {string} current
  * @param {string} addition
  * @param {number} [maxBytes]
  */
 export function appendBoundedBuffer(current, addition, maxBytes = MAX_JOB_OUTPUT_BYTES) {
-  const combined = current + addition;
-  if (combined.length <= maxBytes) return combined;
-  return combined.slice(combined.length - maxBytes);
+  const buf = createBoundedBuffer(maxBytes);
+  buf.append(current);
+  buf.append(addition);
+  return buf.toString();
 }
 
 /**
@@ -337,21 +361,22 @@ export function readFramedSubprocessResult(resultFilePath, stdoutText) {
  * @param {unknown} err
  */
 export function buildJobFailureEnvelope(toolName, err) {
-  const isLockBusy = Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'WORKSPACE_LOCK_BUSY');
+  const errCode = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+  const busyCode = errCode === 'WORKSPACE_LOCK_BUSY' || errCode === 'JOB_QUEUE_FULL' ? errCode : null;
   const msg = err instanceof Error ? err.message : String(err);
-  const exitCode = isLockBusy ? 2 : 1;
+  const exitCode = busyCode ? 2 : 1;
   return {
     exitCode,
     lastMessage: redactSecrets(msg).slice(0, 180),
     parsedData: buildCommandResult({
       tool: toolName,
-      outcome: isLockBusy ? 'blocked' : 'fail',
+      outcome: busyCode ? 'blocked' : 'fail',
       ok: false,
       exitCode,
       summary: msg,
-      blockerKind: isLockBusy ? 'WORKSPACE_LOCK_BUSY' : 'EXECUTION_ERROR',
-      recoverySteps: isLockBusy ? ['Wait for concurrent workspace operation to finish and retry.'] : [],
-      data: { error: msg, reason: isLockBusy ? 'WORKSPACE_LOCK_BUSY' : 'EXECUTION_ERROR' },
+      blockerKind: busyCode || 'EXECUTION_ERROR',
+      recoverySteps: busyCode ? ['Wait for concurrent workspace operation to finish and retry.'] : [],
+      data: { error: msg, reason: busyCode || 'EXECUTION_ERROR' },
     }),
   };
 }

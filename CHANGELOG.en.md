@@ -4,6 +4,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.3] - 2026-12-08
+
+- Preserve partial graph results across pagination and use broader Diff-Impact selection when the index has coverage gaps.
+- Classify Next.js and SvelteKit endpoints by their exported HTTP methods. Map freshness checks the Git revision and working tree and reports `unknown` when it cannot verify cached results.
+- Bound job concurrency, queue length and response bytes. Distinguish cancellation from timeout, tighten read-only SQL draft checks and fix Chinese date-window parsing.
+- Refresh Playwright, its browser image and MCP presets. Add an upstream inventory, weekly checks and an offline drift gate. See the [upgrade guide](./docs/upgrade.en.md) for existing workspaces.
+
 ## [6.9.2] - 2026-12-08
 
 ### Documentation

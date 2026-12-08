@@ -11,6 +11,7 @@ import {
 import { extractPhpEndpointsAndEntities } from './php-extractor.mjs';
 import { extractPythonEndpointsAndEntities, extractSqlCreateTableNames } from './python-extractor.mjs';
 import { convertBracketSegment, normalizeRoutePath } from './route-matcher.mjs';
+import { stripJsComments } from './vue-extractor.mjs';
 import { extractMybatisXmlEntities, extractSpringEndpointsAndEntities } from './spring-extractor.mjs';
 
 /**
@@ -29,18 +30,32 @@ import { extractMybatisXmlEntities, extractSpringEndpointsAndEntities } from './
  * @typedef {{ id: string, description?: string, extract: (ctx: BackendAdapterContext) => BackendAdapterResult | null | undefined }} BackendCodeMapAdapter
  */
 
+/** @param {string} source */
+function exportedHttpMethods(source) {
+  const code = stripJsComments(source, true);
+  const methods = new Set();
+  for (const m of code.matchAll(/\bexport\s+(?:(?:async\s+)?function|const|let|var)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g)) methods.add(m[1]);
+  for (const m of code.matchAll(/\bexport\s*\{([^{}]*)\}/g)) {
+    for (const binding of m[1].split(',')) {
+      const named = binding.trim().match(/^(?:[\w$]+\s+as\s+)?(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/);
+      if (named) methods.add(named[1]);
+    }
+  }
+  return methods.size ? [...methods] : ['ANY'];
+}
+
 /** @type {BackendCodeMapAdapter[]} */
 export const BUILTIN_BACKEND_ADAPTERS = [
   {
     id: 'meta-framework-api',
     description: 'Next.js App API routes & SvelteKit +server endpoints',
-    extract({ relFile }) {
+    extract({ relFile, text }) {
       /** @type {BackendEndpoint[]} */
       const endpoints = [];
       const nextApi = relFile.match(/^(?:src\/)?app\/(api\/.+)\/route\.[jt]sx?$/i);
       if (nextApi) {
         const converted = nextApi[1].split('/').map(convertBracketSegment).join('/');
-        endpoints.push({ method: 'ANY', path: normalizeRoutePath(`/${converted}`), file: relFile, framework: 'nextjs-api' });
+        for (const method of exportedHttpMethods(text)) endpoints.push({ method, path: normalizeRoutePath(`/${converted}`), file: relFile, framework: 'nextjs-api' });
       }
       const skApi = relFile.match(/^(?:src\/)?routes\/(api(?:\/.*)?)\/\+server\.[jt]s$/i);
       if (skApi) {
@@ -49,7 +64,7 @@ export const BUILTIN_BACKEND_ADAPTERS = [
           .filter((s) => s && !s.startsWith('('))
           .map(convertBracketSegment)
           .join('/');
-        endpoints.push({ method: 'ANY', path: normalizeRoutePath(`/${converted}`), file: relFile, framework: 'sveltekit-api' });
+        for (const method of exportedHttpMethods(text)) endpoints.push({ method, path: normalizeRoutePath(`/${converted}`), file: relFile, framework: 'sveltekit-api' });
       }
       return { endpoints };
     },

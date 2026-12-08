@@ -199,6 +199,13 @@ test('MCP Streamable HTTP (/mcp) enforces initialize-only sessions, 404 on unkno
 
   try {
     const health = await fetch(`${baseUrl}/health`);
+    const oversized = await fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-v5-test', 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ padding: 'a'.repeat(2 * 1024 * 1024) }),
+    });
+    assert.equal(oversized.status, 413);
+    assert.match((await oversized.json()).error.message, /body too large/i);
     assert.equal(health.status, 200);
     const healthJson = await health.json();
     assert.equal(healthJson.ok, true);

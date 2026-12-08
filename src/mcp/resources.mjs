@@ -7,7 +7,7 @@ import { assessMapFreshness, collectRepoRevisions } from '../codemap/evolution.m
 import { redactSecrets } from '../core/redact.mjs';
 import { REPO_ROOT } from '../core/version.mjs';
 import { buildPromptMessages, getMcpPromptDefinitions } from './prompts.mjs';
-import { getEffectiveAllowedRoots, isTargetWithinAllowedRoots } from './security.mjs';
+import { getEffectiveAllowedRoots, isPathWithinRoot, isTargetWithinAllowedRoots } from './security.mjs';
 
 export { buildPromptMessages, getMcpPromptDefinitions };
 
@@ -267,12 +267,15 @@ export function readMcpResource(uri, ctx = {}) {
     };
   }
 
+  if (!isPathWithinRoot(qaDir, targetRoot)) return { blockedByBoundary: true };
+
   if (artifactKey === 'graph-summary') {
     const cmPath = path.join(qaDir, 'knowledge', 'code-map.json');
     const idxPath = path.join(qaDir, 'knowledge', 'graph-impact-index.json');
     const daPath = path.join(qaDir, 'knowledge', 'data-atlas.json');
     /** @param {string} p */
     const loadJson = (p) => {
+      if (!isPathWithinRoot(p, qaDir)) return { _parseError: true };
       if (!fs.existsSync(p)) return null;
       try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return { _parseError: true }; }
     };
@@ -283,8 +286,10 @@ export function readMcpResource(uri, ctx = {}) {
     const fm = loadJson(path.join(qaDir, 'knowledge', 'feature-map.json'));
     const cb = loadJson(path.join(qaDir, 'knowledge', 'metrics-cookbook.json'));
     const evo = loadJson(path.join(qaDir, 'knowledge', 'map-evolution.json'));
-    const mappedRevisions = Array.isArray(evo?.latestRevisions) ? evo.latestRevisions : [];
-    const mappedPaths = mappedRevisions.map((/** @type {any} */ r) => r.path).filter((/** @type {any} */ p) => typeof p === 'string' && p);
+    const mappedRevisions = Array.isArray(evo?.latestRevisions) ? evo.latestRevisions.filter(
+      (/** @type {any} */ r) => typeof r?.path === 'string' && path.isAbsolute(r.path) && isTargetWithinAllowedRoots(r.path, allowedRoots)
+    ) : [];
+    const mappedPaths = mappedRevisions.map((/** @type {any} */ r) => r.path);
     const payload = !cm && !gi && !da
       ? { exists: false, expectedPaths: [cmPath, idxPath, daPath] }
       : {
@@ -300,7 +305,8 @@ export function readMcpResource(uri, ctx = {}) {
             ? {
                 present: true, schemaVersion: gi.schemaVersion ?? null, generatedAt: gi.generatedAt ?? null,
                 graphEngine: gi.graphEngine ?? gi.meta?.graphEngine ?? null,
-                fileCount: objLen(gi.fileSymbols || gi.files), symbolCallerCount: objLen(gi.symbolCallers),
+                fileCount: gi.summary?.filesCount ?? objLen(gi.fileSymbols || gi.files),
+                symbolCallerCount: gi.summary?.callerKeysCount ?? objLen(gi.symbolCallers),
                 coverage: gi.coverage ?? gi.meta?.coverage ?? null,
               }
             : { present: Boolean(gi), parseError: Boolean(gi?._parseError) },
@@ -320,13 +326,14 @@ export function readMcpResource(uri, ctx = {}) {
             ? { present: true, schemaVersion: cb.schemaVersion ?? null, generatedAt: cb.generatedAt ?? null, summary: cb.summary ?? null, recipeIds: (cb.recipes || []).slice(0, 40).map((/** @type {any} */ r) => r.id) }
             : { present: Boolean(cb), parseError: Boolean(cb?._parseError) },
           freshness: evo && !evo._parseError
-            ? assessMapFreshness(mappedRevisions, mappedPaths.length ? collectRepoRevisions(mappedPaths, { checkDirty: false }) : [], { builtAt: cm?.updatedAt ?? evo.updatedAt ?? null })
+            ? assessMapFreshness(mappedRevisions, mappedPaths.length === evo.latestRevisions?.length ? collectRepoRevisions(mappedPaths) : [], { builtAt: cm?.updatedAt ?? evo.updatedAt ?? null })
             : { status: 'unknown', advice: 'No map-evolution.json yet; run aitest_map_sync to start tracking source revisions.' },
         };
     return { contents: [{ uri, mimeType: 'application/json', text: redactSecrets(JSON.stringify(payload, null, 2)) }] };
   }
 
   const filePath = path.join(qaDir, spec.rel);
+  if (!isPathWithinRoot(filePath, qaDir)) return { blockedByBoundary: true };
   if (!fs.existsSync(filePath)) {
     return {
       contents: [

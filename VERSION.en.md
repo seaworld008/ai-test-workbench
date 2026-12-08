@@ -1,6 +1,6 @@
-# Version & Compatibility Matrix (v6.9.2)
+# Version & Compatibility Matrix (v6.9.3)
 
-> [简体中文 (默认)](./VERSION.md) · [English README](./README.en.md) · **Workbench & Gate Kernel Version**: `6.9.2` (single source: `src/core/version.mjs`) · **Verified Date**: `2026-12-08`
+> [简体中文 (默认)](./VERSION.md) · [English README](./README.en.md) · **Workbench & Gate Kernel Version**: `6.9.3` (single source: `src/core/version.mjs`) · **Verified Date**: `2026-12-08`
 
 ## 1. Runtime & Engine Requirements
 
@@ -18,7 +18,7 @@
 
 | Artifact | Schema Version | Module |
 |---|---|---|
-| **Gate Kernel** | `6.9.2` | Authoritative `src/kernel/gate-kernel.mjs` (18 pluggable rules `AITEST-G101..G118` + governance-locked declarative `qa/support/project-rules.json`, sealing `.aitest/mcp.lock` and `.aitest/engine-manifest.json`, one-way vendor mirror `templates/playwright-qa/support/gate-kernel.mjs`, drift-checked by `doctor` & `check:vendor`) |
+| **Gate Kernel** | `6.9.3` | Authoritative `src/kernel/gate-kernel.mjs` (18 pluggable rules `AITEST-G101..G118` + governance-locked declarative `qa/support/project-rules.json`, sealing `.aitest/mcp.lock` and `.aitest/engine-manifest.json`, one-way vendor mirror `templates/playwright-qa/support/gate-kernel.mjs`, drift-checked by `doctor` & `check:vendor`) |
 | **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`, `src/codemap/providers/` (PHP ThinkPHP/FastAdmin/Laravel full-stack extraction + Vue 3/TS generic HTTP + Python polyglot + Spring/MyBatis L0 extractors + per-repo `32000` scan budget + `MAX_SERVICE_CHAINS=2000` + L1 pinned sidecar + L2 anti-corruption fusion) |
 | **Living Data & Semantic Atlas** | `v1` (`schemaVersion: 1`) | `src/codemap/{data-extractor,schema-ingest,data-atlas,atlas-viewer,query}.mjs` (Java/PHP/SQL/Prisma/Python entities, column Javadoc, FK & enum dictionaries, `@Scheduled`/`@XxlJob` writers, `INVERTED_STATUS_TRAP` checks, 5-role table classification, `information_schema`/DDL drift detection, `semantic-rules.json` metrics, and zero-CDN `atlas-viewer.html`) |
 | **Feature Map / Metrics Cookbook / Map Evolution** | `v1` (`schemaVersion: 1`) | `src/codemap/{feature-map,metric-sql,metric-cookbook,metric-ask,blast-radius,evolution,onboarding}.mjs` (Java `@Tag`/`@Operation` + PHP DocBlock feature extraction with P0–P3 regression tiers, 42 read-only SELECT metric recipes with `--ask` natural-language questions + `isReadOnlySelectSql` guard + leading-index PERF warnings + paid-amount/completed-status derivation, `--blast` blast radius with read-only `sanitySql`, snapshot diff & `fresh`/`stale` freshness, `ONBOARDING.md`) |
@@ -34,20 +34,20 @@
 
 ## 3. Root Dev Dependencies & Locked Template QA Dependencies
 
-Root `package.json` keeps **0 runtime third-party dependencies** (`dependencies` absent) and exact-pins only `typescript@6.0.3` and `@types/node@26.6.6` in `devDependencies` for strict `npm run typecheck`. All `<repo>/qa` template dependencies are exact-pinned (no `^` ranges):
+Root `package.json` keeps **0 runtime third-party dependencies** (`dependencies` absent) and exact-pins only `typescript@6.0.3` and `@types/node@26.6.11` in `devDependencies` for strict `npm run typecheck`. All `<repo>/qa` template dependencies are exact-pinned (no `^` ranges):
 
 | Package | Exact Version | Purpose |
 |---|---|---|
-| `@playwright/test` | `1.65.1` | Test runner, browsers, `init-agents`, and built-in `run-test-mcp-server` |
-| `@axe-core/playwright` | `4.14.0` | Automated machine-detectable WCAG 2.0/2.1/2.2 A & AA scans |
-| `eslint` | `10.15.0` | Static anti-fake-green linting & raw `request.newContext()` / `test.fail()` bans |
+| `@playwright/test` | `1.65.2` | Test runner, browsers, `init-agents`, and built-in `run-test-mcp-server` |
+| `@axe-core/playwright` | `4.14.1` | Automated machine-detectable WCAG 2.0/2.1/2.2 A & AA scans |
+| `eslint` | `10.16.0` | Static anti-fake-green linting & raw `request.newContext()` / `test.fail()` bans |
 | `eslint-plugin-playwright` | `2.12.2` | Enforces `expect-expect`, `no-skipped-test`, `no-wait-for-timeout`, `no-force-option` |
-| `typescript-eslint` | `8.73.0` | TypeScript parser for ESLint flat config |
+| `typescript-eslint` | `8.75.0` | TypeScript parser for ESLint flat config |
 | `typescript` | `6.0.3` | Root strict `checkJs` (`strict: true`) & QA `tsc --noEmit` verification |
-| `@types/node` | `26.6.6` | Node.js type definitions |
+| `@types/node` | `26.6.11` | Node.js type definitions |
 
 ## 4. Official Docker Image Alignment
 
 | `@playwright/test` Version | Official Docker Image | Chromium Build |
 |---|---|---|
-| `1.65.1` | `mcr.microsoft.com/playwright:v1.65.1-noble` | `chromium-1255` (`Chrome for Testing 159.0.8154.6`) |
+| `1.65.2` | `mcr.microsoft.com/playwright:v1.65.2-noble` | `chromium-1255` (`Chrome for Testing 159.0.8154.6`) |

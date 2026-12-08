@@ -42,6 +42,7 @@ export function prepareExternalGraphSignals(snapshot, sourceIndex) {
     ...(rawMeta?.degradedReason ? { degradedReason: cleanGraphStr(rawMeta.degradedReason, 320) } : {}),
     coverage: {
       clean: Boolean(rawCov?.clean),
+      ...(typeof rawCov?.complete === 'boolean' ? { complete: rawCov.complete } : {}),
       parsePartialFiles: cleanStrList(rawCov?.parsePartialFiles, 260),
       skippedFiles: cleanStrList(rawCov?.skippedFiles, 260),
       unresolvedRatio: typeof rawCov?.unresolvedRatio === 'number' && Number.isFinite(rawCov.unresolvedRatio) ? rawCov.unresolvedRatio : 0,
