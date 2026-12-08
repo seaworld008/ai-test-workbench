@@ -1,9 +1,8 @@
 // @ts-check
-import path from 'node:path';
-import { redactSecrets } from '../../core/redact.mjs';
+import { compareCodeUnit, normalizeRepoFilePath, parseLineRange, sanitizeGraphMetadataText } from './cbm-response.mjs';
 
-const PROMPT_POISONING_RE =
-  /(ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|<\s*system\s*>|you\s+are\s+now\s+in\s+developer\s+mode|exfiltrate|send\s+.*\s+to\s+https?:\/\/|\bcurl\s+-X\s+POST\b)/gi;
+export { compareCodeUnit, extractCypherRows, normalizeRepoFilePath, sanitizeGraphMetadataText } from './cbm-response.mjs';
+
 const JAVA_OBJECT_METHODS = new Set(['getClass', 'equals', 'hashCode', 'toString', 'clone', 'wait', 'notify', 'notifyAll']);
 const IGNORED_INFRA_CLIENT_RE = /(?:Obs|Oss|S3|File|Ftp|Sftp|Mail|Sms|Minio|Local|Redis|Cache|Http)Client\.java$/i;
 const FRAMEWORK_HUB_RE = /(?:\/framework\/|(?:BaseMapper|BaseDao|BaseService|BaseController|CrudRepository|JpaRepository|IService)[A-Za-z0-9_]*\.java$)/i;
@@ -19,116 +18,9 @@ const moduleKeyOf = (/** @type {string} */ f) => {
  * @typedef {{ id: string; name: string; kind: string; file: string; startLine: number; endLine: number; exported?: boolean }} NormalizedGraphSymbol
  * @typedef {{ fromId: string; toId: string; fromFile: string; toFile: string; kind: string; confidence: number }} NormalizedCallEdge
  * @typedef {{ controllerFile: string; controllerMethod: string; httpMethod?: string; routePath?: string; serviceMethods: string[]; mapperMethods: string[]; tables: string[]; crossServiceTargets: string[] }} NormalizedControllerChain
- * @typedef {{ meta: { provider: string; version: string | null; binarySha256: string | null; mode: 'enriched' | 'builtin-fallback'; degradedReason?: string; coverage: { clean: boolean; parsePartialFiles: string[]; skippedFiles: string[]; unresolvedRatio: number } }; symbols: NormalizedGraphSymbol[]; callEdges: NormalizedCallEdge[]; controllerChains: NormalizedControllerChain[]; fileSymbols: Record<string, { symbols: string[]; outboundCalls: string[]; inboundCallers: string[] }> }} NormalizedGraphSnapshot
+ * @typedef {{ clean: boolean; complete?: boolean; parsePartialFiles: string[]; skippedFiles: string[]; unresolvedRatio: number }} GraphCoverage
+ * @typedef {{ meta: { provider: string; version: string | null; binarySha256: string | null; mode: 'enriched' | 'builtin-fallback'; degradedReason?: string; coverage: GraphCoverage }; symbols: NormalizedGraphSymbol[]; callEdges: NormalizedCallEdge[]; controllerChains: NormalizedControllerChain[]; fileSymbols: Record<string, { symbols: string[]; outboundCalls: string[]; inboundCallers: string[] }> }} NormalizedGraphSnapshot
  */
-
-/** Deterministic UTF-16 code-unit comparator. @param {string} a @param {string} b @returns {number} */
-export function compareCodeUnit(a, b) {
-  const sa = String(a ?? '');
-  const sb = String(b ?? '');
-  return sa < sb ? -1 : sa > sb ? 1 : 0;
-}
-
-/**
- * Sanitizes structural graph metadata strings: redacts secrets, neutralizes triple backticks
- * and control chars, and strips prompt-injection payloads (never persists code bodies/comments).
- * @param {unknown} raw
- * @param {number} [maxLen]
- * @returns {string}
- */
-export function sanitizeGraphMetadataText(raw, maxLen = 320) {
-  if (raw === null || raw === undefined) return '';
-  const text = redactSecrets(String(raw))
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ' ')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/```+/g, "'''")
-    .replace(PROMPT_POISONING_RE, '[REDACTED_INJECTION]')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  return text.length > maxLen ? text.slice(0, maxLen) : text;
-}
-
-/**
- * Normalizes a repository-relative POSIX file path deterministically.
- * @param {unknown} rawPath
- * @param {string} [repoRoot]
- * @param {string} [repoPrefix]
- * @returns {string}
- */
-export function normalizeRepoFilePath(rawPath, repoRoot = '', repoPrefix = '') {
-  let s = sanitizeGraphMetadataText(rawPath, 512).replace(/\\/g, '/').trim();
-  if (!s) return '';
-  if (repoRoot) {
-    const normRoot = path.resolve(repoRoot).replace(/\\/g, '/').replace(/\/+$/, '');
-    if (s.toLowerCase().startsWith(`${normRoot.toLowerCase()}/`)) s = s.slice(normRoot.length + 1);
-  }
-  s = s.replace(/^\.\/+/, '').replace(/\/{2,}/g, '/');
-  if (repoPrefix) {
-    const cleanPrefix = repoPrefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    if (cleanPrefix && !s.startsWith(`${cleanPrefix}/`)) s = `${cleanPrefix}/${s}`;
-  }
-  return s;
-}
-
-/** @param {unknown} rawLines @returns {{ startLine: number, endLine: number } | null} */
-function parseLineRange(rawLines) {
-  if (typeof rawLines !== 'string') return null;
-  const m = rawLines.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
-  if (!m) return null;
-  const s = Number.parseInt(m[1], 10);
-  const e = m[2] ? Number.parseInt(m[2], 10) : s;
-  return { startLine: Math.max(0, s), endLine: Math.max(s, e) };
-}
-
-/**
- * Unwraps CBM `query_graph` / `search_graph` JSON payloads into uniform key-value row objects.
- * Supports `{ columns|cols, rows: [[...]] }`, `{ cols, groups: [{ qn_prefix, file, rows: [[...]] }] }`,
- * object `rows[]`, `results[]`, and `groups[]`.
- * @param {any} rawPayload
- * @returns {Array<Record<string, any>>}
- */
-export function extractCypherRows(rawPayload) {
-  if (!rawPayload || typeof rawPayload !== 'object') return [];
-  if (Array.isArray(rawPayload)) return rawPayload.filter((x) => x && typeof x === 'object');
-  const rawCols = Array.isArray(rawPayload.columns) ? rawPayload.columns : Array.isArray(rawPayload.cols) ? rawPayload.cols : null;
-  const cols = rawCols ? rawCols.map((/** @type {any} */ c) => String(c || '').trim()) : null;
-  const unpackRow = (/** @type {any} */ row, /** @type {Record<string, any>} */ base = {}) => {
-    /** @type {Record<string, any>} */
-    const obj = { ...base };
-    if (Array.isArray(row) && cols) {
-      for (let i = 0; i < cols.length; i += 1) obj[cols[i]] = row[i];
-    } else if (row && typeof row === 'object') {
-      Object.assign(obj, row);
-    } else return null;
-    if (obj.lines && obj.startLine === undefined && obj.start_line === undefined) {
-      const lr = parseLineRange(obj.lines);
-      if (lr) { obj.startLine = lr.startLine; obj.endLine = lr.endLine; }
-    }
-    if (!obj.qualified_name && obj.qn_prefix && obj.name) obj.qualified_name = `${obj.qn_prefix}.${obj.name}`;
-    return obj;
-  };
-  if (Array.isArray(rawPayload.rows)) {
-    /** @type {Array<Record<string, any>>} */
-    const out = [];
-    for (const row of rawPayload.rows) { const u = unpackRow(row); if (u) out.push(u); }
-    return out;
-  }
-  if (Array.isArray(rawPayload.results)) {
-    return rawPayload.results.filter((/** @type {any} */ r) => r && typeof r === 'object').map((/** @type {any} */ r) => unpackRow(r)).filter(Boolean);
-  }
-  if (Array.isArray(rawPayload.groups)) {
-    /** @type {Array<Record<string, any>>} */
-    const flat = [];
-    for (const grp of rawPayload.groups) {
-      if (!grp || typeof grp !== 'object') continue;
-      const base = { ...(grp.file ? { file: grp.file, file_path: grp.file } : {}), ...(grp.qn_prefix ? { qn_prefix: grp.qn_prefix } : {}) };
-      const items = Array.isArray(grp.items) ? grp.items : Array.isArray(grp.rows) ? grp.rows : [grp];
-      for (const item of items) { const u = unpackRow(item, base); if (u) flat.push(u); }
-    }
-    return flat;
-  }
-  return [];
-}
 
 /**
  * Normalizes CBM `check_index_coverage` and `index_repository` diagnostics into canonical coverage telemetry.
@@ -141,6 +33,13 @@ export function normalizeCoverageReport(rawCoverage, rawIndexResult = null, repo
   const parsePartialSet = new Set();
   /** @type {Set<string>} */
   const skippedSet = new Set();
+  const metadata = rawCoverage?.metadata;
+  let complete = Boolean(rawCoverage && typeof rawCoverage === 'object' && (
+    Array.isArray(rawCoverage.scopes) || Array.isArray(rawCoverage.paths) ||
+    Array.isArray(rawCoverage.parsePartialFiles) || Array.isArray(rawCoverage.parse_partial_files)
+  )) && !rawCoverage?.path_has_more && metadata?.generation_matches !== false
+    && metadata?.hash_records_complete !== false
+    && (!metadata?.recording_status || metadata.recording_status === 'complete');
   const addList = (/** @type {unknown} */ items, /** @type {Set<string>} */ target) => {
     if (!Array.isArray(items)) return;
     for (const item of items) {
@@ -163,23 +62,36 @@ export function normalizeCoverageReport(rawCoverage, rawIndexResult = null, repo
     };
     for (const entry of Array.isArray(rawCoverage.paths) ? rawCoverage.paths : []) inspectEntry(entry);
     for (const sc of Array.isArray(rawCoverage.scopes) ? rawCoverage.scopes : []) {
+      if (sc?.truncated || sc?.total > (sc?.entries?.length ?? 0)) complete = false;
       for (const entry of Array.isArray(sc?.entries) ? sc.entries : []) inspectEntry(entry);
     }
   }
 
   let totalFiles = 0;
-  let partialCount = parsePartialSet.size;
-  let skippedCount = skippedSet.size;
+  let reportedPartialCount = 0;
+  let reportedSkippedCount = 0;
   if (rawIndexResult && typeof rawIndexResult === 'object') {
     totalFiles = Number(rawIndexResult.files_indexed || rawIndexResult.filesIndexed || 0);
-    partialCount = Math.max(partialCount, Number(rawIndexResult.parse_partial_count || 0) + Number(rawIndexResult.parse_unusable_count || 0));
-    skippedCount = Math.max(skippedCount, Number(rawIndexResult.skipped_count || rawIndexResult.ignored_files_total || 0));
+    reportedPartialCount = Number(rawIndexResult.parse_partial_count ?? rawIndexResult.parse_partial?.count ?? 0)
+      + Number(rawIndexResult.parse_unusable_count ?? rawIndexResult.parse_unusable?.count ?? 0);
+    reportedSkippedCount = Number(rawIndexResult.skipped_count ?? rawIndexResult.skipped?.count ?? 0)
+      + Number(rawIndexResult.not_indexed_files_count ?? rawIndexResult.not_indexed_files?.count ?? rawIndexResult.ignored_files_total ?? 0)
+      + Number(rawIndexResult.excluded?.count ?? 0);
     addList(rawIndexResult.parse_partial_files, parsePartialSet);
+    addList(rawIndexResult.parse_partial?.files, parsePartialSet);
+    addList(rawIndexResult.parse_unusable?.files, parsePartialSet);
     addList(rawIndexResult.skipped_files, skippedSet);
+    addList(rawIndexResult.skipped?.files, skippedSet);
+    addList(rawIndexResult.excluded?.dirs, skippedSet);
+    addList(rawIndexResult.not_indexed_files?.files, skippedSet);
   }
 
   const parsePartialFiles = [...parsePartialSet].sort(compareCodeUnit);
   const skippedFiles = [...skippedSet].sort(compareCodeUnit);
+  const partialCount = Math.max(reportedPartialCount, parsePartialFiles.length);
+  const skippedCount = Math.max(reportedSkippedCount, skippedFiles.length);
+  complete &&= partialCount === parsePartialFiles.length && skippedCount === skippedFiles.length
+    && String(rawIndexResult?.status || '').toLowerCase() !== 'degraded';
   const denom = Math.max(1, totalFiles || parsePartialFiles.length + skippedFiles.length);
   const rawRatio =
     typeof rawCoverage?.unresolvedRatio === 'number'
@@ -188,9 +100,10 @@ export function normalizeCoverageReport(rawCoverage, rawIndexResult = null, repo
         ? rawCoverage.unresolved_ratio
         : totalFiles > 0
           ? Number(((partialCount + skippedCount) / denom).toFixed(4))
-          : parsePartialFiles.length > 0 ? 1 : 0;
+          : (partialCount + skippedCount) / denom;
   return {
-    clean: parsePartialFiles.length === 0 && partialCount === 0 && String(rawIndexResult?.status || '').toLowerCase() !== 'degraded',
+    clean: complete && partialCount === 0,
+    complete,
     parsePartialFiles,
     skippedFiles,
     unresolvedRatio: Math.min(1, Math.max(0, Number.isFinite(rawRatio) ? rawRatio : 0)),
@@ -302,7 +215,7 @@ function buildControllerChains(symbols, callEdges, routeMetaBySymbol) {
 
 /**
  * Normalizes raw CBM query responses into a deterministic, sanitized `NormalizedGraphSnapshot`.
- * @param {{ provider?: string; version?: string | null; binarySha256?: string | null; rawSymbols?: Array<Record<string, any>>; rawEdges?: Array<Record<string, any>>; rawRoutes?: Array<Record<string, any>>; coverage?: { clean: boolean; parsePartialFiles: string[]; skippedFiles: string[]; unresolvedRatio: number }; repoRoot?: string; repoPrefix?: string }} input
+ * @param {{ provider?: string; version?: string | null; binarySha256?: string | null; rawSymbols?: Array<Record<string, any>>; rawEdges?: Array<Record<string, any>>; rawRoutes?: Array<Record<string, any>>; coverage?: GraphCoverage; repoRoot?: string; repoPrefix?: string }} input
  * @returns {NormalizedGraphSnapshot}
  */
 export function normalizeCbmGraphSnapshot(input) {

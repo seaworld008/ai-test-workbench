@@ -127,6 +127,11 @@ public class ApplyOrderDO extends TenantBaseDO {
 test('v6.9 pure helpers: read-only SQL guard, question windows, controller docs, feature modules, snapshot diff & freshness', () => {
   assert.equal(isReadOnlySelectSql('SELECT COUNT(*) FROM t WHERE t.update_time >= \'2026-01-01\''), true);
   assert.equal(isReadOnlySelectSql('WITH a AS (SELECT 1) SELECT * FROM a'), true);
+  assert.equal(isReadOnlySelectSql("/* draft */ SELECT 'update; ignored', `delete` FROM t;"), true);
+  assert.equal(parseQuestionWindow('最近三个月新增多少用户').days, 90);
+  assert.equal(parseQuestionWindow('一年级有多少用户').days, null);
+  assert.equal(parseQuestionWindow('last 2 weekends').days, null);
+  assert.equal(parseQuestionWindow('last 20 years').days, 3650);
   assert.equal(isReadOnlySelectSql('DELETE FROM t'), false);
   assert.equal(isReadOnlySelectSql('SELECT 1; DROP TABLE t'), false);
   assert.equal(isReadOnlySelectSql("SELECT * FROM t INTO OUTFILE '/tmp/x'"), false);
@@ -185,7 +190,13 @@ class Order extends Backend {
   assert.equal(diffMapSnapshots(null, next).baseline, true);
 
   assert.equal(assessMapFreshness([], []).status, 'unknown');
-  assert.equal(assessMapFreshness([{ label: 'r', head: 'aaa' }], [{ label: 'r', head: 'aaa', dirtyFiles: 0 }]).status, 'fresh');
+  const clean = { label: 'r', head: 'aaa', dirtyFiles: 0 };
+  const dirty = { ...clean, dirtyFiles: 1 };
+  assert.equal(assessMapFreshness([clean], [clean]).status, 'fresh');
+  assert.equal(assessMapFreshness([dirty], [dirty]).status, 'unknown');
+  assert.equal(assessMapFreshness([dirty], [clean]).status, 'stale');
+  assert.equal(assessMapFreshness([clean], []).status, 'unknown');
+  assert.equal(assessMapFreshness([clean], [{ ...clean, head: null }]).status, 'unknown');
   const stale = assessMapFreshness([{ label: 'r', head: 'aaa' }], [{ label: 'r', head: 'bbb' }]);
   assert.equal(stale.status, 'stale');
   assert.equal(stale.staleRepos[0].reason, 'head-moved');

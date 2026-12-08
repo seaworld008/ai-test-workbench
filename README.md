@@ -18,7 +18,7 @@
 [![Living Map](https://img.shields.io/badge/Living%20Map-Code%20%C2%B7%20Feature%20%C2%B7%20Data%20%C2%B7%20Impact-7c3aed?style=flat-square)](#2-能做什么从源码--页面--接口--数据到系统活地图)
 [![Fake-Green Escape](https://img.shields.io/badge/FGER%20(T2)-0.0%25-10b981?style=flat-square)](./bench/agentic/results/SUMMARY.md)
 [![Gate FPR Holdout](https://img.shields.io/badge/Gate%20FPR%20(holdout%2C%20n%3D50)-6.1%25-0ea5e9?style=flat-square)](./bench/real-world/results/SUMMARY-v6-holdout.md)
-[![Playwright](https://img.shields.io/badge/Playwright-1.65.1-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
+[![Playwright](https://img.shields.io/badge/Playwright-1.65.2-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
 
 [English README](./README.en.md) · [AI Agent 快速上手](./docs/ai-agent-quickstart.md) · [AGENTS.md](./AGENTS.md) · [系统架构](./ARCHITECTURE.md) · [治理与四层门禁](./docs/governance.md) · [升级指南](./docs/upgrade.md) · [更新日志](./CHANGELOG.md)
 
@@ -61,9 +61,9 @@ flowchart LR
 | 地图 | 产物（`<repo>/qa/knowledge/`） | 内容 | MCP 只读资源 |
 |---|---|---|---|
 | **代码地图**（CodeMap v5.2） | `SYSTEM_MAP.md` · `code-map.json` | 多语言 Monorepo 自发现；路由 → 前端 API → 控制器 → Service → Mapper/XML → 表的全栈链路；可选锁版本 `codebase-memory-mcp@0.12.1` 侧车做符号级调用图 | `system-map` · `code-map` · `graph-summary` |
-| **功能地图**（Feature Map v1） | `FEATURE_MAP.md` · `feature-map.json` | 从 Java `@Tag`/`@Operation`、PHP DocBlock 提取中文功能名与操作清单，结合扇入与定时写表计算 P0–P3 回归优先级 | `feature-map` · `feature-map-json` |
+| **功能地图**（Feature Map v1） | `FEATURE_MAP.md` · `feature-map.json` | 从 Java `@Tag`/`@Operation`、PHP DocBlock 提取功能名与操作清单，按支付、鉴权、敏感数据、写操作、核心表、跨服务调用和定时写表等信号估算 P0–P3 回归优先级 | `feature-map` · `feature-map-json` |
 | **数据流地图**（Data Atlas v1 + Metrics Cookbook v1） | `DATA_ATLAS.md` · `data-atlas.json` · `atlas-viewer.html` · `METRICS_COOKBOOK.md` | 实体/字段注释/外键/枚举字典、五类表角色（主/次活跃、定时快照排除、归档、平台共享）、反转枚举陷阱、库表漂移、`semantic-rules.json` 指标口径、只读指标 SQL 菜谱 | `data-atlas` · `metrics-cookbook` |
-| **影响范围地图**（Diff-Impact v3.1 + Blast Radius） | `graph-impact-index.json`（`pipe-sharded-v1`，`<20ms` 加载） | 符号级选测、Global Infra Guard、`>65` 高扇入 Fail-Closed 回退全量；`--blast` 输出受影响 API/页面/功能/表与只读体检 SQL | `graph-summary` · Prompt `assess-change-risk` |
+| **影响范围地图**（Diff-Impact v3.1 + Blast Radius） | `graph-impact-index.json`（`pipe-sharded-v1` 分片格式） | 符号级选测、Global Infra Guard；图谱结果不完整或单个符号的调用方超过 65 个时，禁用图谱缩圈；`--blast` 输出受影响 API/页面/功能/表与只读体检 SQL | `graph-summary` · Prompt `assess-change-risk` |
 | **演进与上手** | `MAP_CHANGELOG.md` · `map-evolution.json` · `ONBOARDING.md` | 跨次建图的路由/实体/功能增删，Git 修订新鲜度判定，新人一页上手简报 | `map-changelog` · `onboarding` |
 
 ---
@@ -117,7 +117,7 @@ flowchart LR
 ```yaml
 jobs:
   aitest-t2-verdict:
-    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.2
+    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.3
     permissions:
       id-token: write
       attestations: write
@@ -133,7 +133,7 @@ jobs:
 离线校验 T2 证书（默认 fail-closed，缺签名 / 仅 T1 / 身份不符 / 改动 1 字节均非 0 退出且 `trustLevel <= T1`）：
 
 ```bash
-npx ai-test-workbench@6.9.2 attest verify \
+npx ai-test-workbench@6.9.3 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -150,20 +150,20 @@ npx ai-test-workbench@6.9.2 attest verify \
 ### 环境要求与供应链安全
 
 - **Node.js**：`>= 22.12.0`（推荐 `24 LTS` 或 `26 LTS`）；支持 Windows PowerShell (`pwsh`)、macOS、Linux。
-- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.2 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.2`），或源码直连 `node tools/aitest.mjs <cmd>`。
+- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.3 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.3`），或源码直连 `node tools/aitest.mjs <cmd>`。
 - **可选图谱侧车引擎**：默认零依赖 L0 模式开箱即用；如需百万行级符号调用图收敛，由人类在本地终端执行 `mcp install-engine --engine codebase-memory-mcp`（支持 `--from-file` / `--mirror-url` / `--expected-sha256` 离线安装、`AITEST_DATA_DIR` 迁移与 `N-1` 回滚，绝不自动下载；`mcp engine-status` 支持无 `--target` 全局查询）。
 
 ### 注册原生 MCP 服务端（`stdio` / `/mcp` / `/sse`）
 
 - **Claude Code**：
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.2 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.3 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI**（`.codex/config.toml`）：
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.2", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.3", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI**（`.mcp.json`）：
   ```json
@@ -171,14 +171,14 @@ npx ai-test-workbench@6.9.2 attest verify \
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.2", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.3", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) + Legacy SSE (`/sse`)**：
   ```bash
-  npx ai-test-workbench@6.9.2 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.3 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 首次接入可直接对 Agent 说：“请调用 `aitest_bootstrap` 初始化本仓库，再调用 `aitest_map_sync` 建图，读取 `aitest://project/{target}/onboarding` 告诉我这个系统是做什么的。”更多首次提示词见 [AI Agent 快速上手](./docs/ai-agent-quickstart.md)。
@@ -187,31 +187,31 @@ npx ai-test-workbench@6.9.2 attest verify \
 
 ```bash
 # 1. 体检与初始化（含模板/图谱引擎版本检查）
-npx ai-test-workbench@6.9.2 doctor
-npx ai-test-workbench@6.9.2 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.2 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.3 doctor
+npx ai-test-workbench@6.9.3 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.3 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. 认识系统：登录态捕获 -> 只读探索 -> 建立代码/功能/数据/影响四张活地图
-npx ai-test-workbench@6.9.2 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.2 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
-npx ai-test-workbench@6.9.2 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
+npx ai-test-workbench@6.9.3 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.3 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.3 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
 
 # 3. 问系统：符号检索、业务问数、改造前爆炸半径
-npx ai-test-workbench@6.9.2 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.2 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
-npx ai-test-workbench@6.9.2 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.3 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.3 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
+npx ai-test-workbench@6.9.3 map --target "/path/to/your-repo" --blast teach_apply_order
 
 # 4. 可信验证：精准选测、性能 SLO、双目标差分、经验蒸馏与提交前一键判决
-npx ai-test-workbench@6.9.2 impact --target "/path/to/your-repo" --base origin/main
-npx ai-test-workbench@6.9.2 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.2 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.2 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.2 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.3 impact --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.3 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.3 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.3 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.3 verify-change --target "/path/to/your-repo" --base origin/main
 
 # 5. 8 大支柱锁版本 MCP 中枢与可选图谱侧车
-npx ai-test-workbench@6.9.2 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.2 mcp doctor --target "/path/to/your-repo" --lock
-npx ai-test-workbench@6.9.2 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.2 mcp engine-status
+npx ai-test-workbench@6.9.3 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.3 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.3 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.3 mcp engine-status
 ```
 
 ### 官方 MCP 协议与外部图谱侧车一致性验证

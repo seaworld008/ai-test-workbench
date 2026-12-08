@@ -307,6 +307,9 @@ export function verifyLedgerBindingInQaDir(qaDir, resultsPath, rawResultsObj, op
   }
 
   const runId = String(options.expectedRunId || latest.runId || '');
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(runId) || runId.endsWith('.')) {
+    return blockedResult('[Run Ledger] Invalid run ID.');
+  }
   const manifestPath = path.join(qaDir, '.aitest', 'runs', runId, 'manifest.json');
   if (!runId || !fs.existsSync(manifestPath)) {
     return blockedResult(

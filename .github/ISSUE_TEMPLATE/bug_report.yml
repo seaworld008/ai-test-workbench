@@ -12,7 +12,7 @@ body:
     attributes:
       label: Environment (OS / Node / Playwright)
       description: Output of `npx ai-test-workbench@6.1.0 doctor`
-      placeholder: "Windows 11 pwsh / Node v26.11.0 / @playwright/test 1.65.1"
+      placeholder: "Windows 11 pwsh / Node v26.11.0 / @playwright/test 1.65.2"
     validations:
       required: true
   - type: textarea

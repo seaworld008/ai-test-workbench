@@ -1,9 +1,9 @@
 // Example Declarative Jenkins Pipeline (Stage 2/3 Reference Template)
-// Container tag MUST match the exact @playwright/test version locked in qa/package-lock.json (1.65.1).
+// Container tag MUST match the exact @playwright/test version locked in qa/package-lock.json (1.65.2).
 pipeline {
     agent {
         docker {
-            image 'mcr.microsoft.com/playwright:v1.65.1-noble'
+            image 'mcr.microsoft.com/playwright:v1.65.2-noble'
             args '--ipc=host'
         }
     }

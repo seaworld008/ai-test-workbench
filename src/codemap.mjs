@@ -118,7 +118,7 @@ export {
 export async function runMapCommand(options = {}) {
   const lang = options.lang === 'zh' ? 'zh' : 'en';
   const asJson = Boolean(options.json);
-  /** @param {string} msg @param {{ blockerKind?: string | null, recoverySteps?: string[], nextRecommendedActions?: string[] }} [meta] */
+  /** @param {string} msg @param {{ exitCode?: 1 | 64, blockerKind?: string | null, recoverySteps?: string[], nextRecommendedActions?: string[] }} [meta] */
   const failMap = (msg, meta = {}) => {
     if (!asJson) console.error(msg);
     return emitCommandResult(
@@ -126,7 +126,7 @@ export async function runMapCommand(options = {}) {
         tool: 'map',
         outcome: 'fail',
         ok: false,
-        exitCode: 1,
+        exitCode: meta.exitCode ?? 1,
         recoverable: true,
         blockerKind: meta.blockerKind ?? null,
         recoverySteps: meta.recoverySteps || [],
@@ -137,6 +137,12 @@ export async function runMapCommand(options = {}) {
       { asJson, compatSpreadData: false }
     );
   };
+  if (options.maxScanFiles !== undefined && (!Number.isSafeInteger(options.maxScanFiles) || options.maxScanFiles < 1)) {
+    return failMap(lang === 'zh' ? '--max-scan-files 必须是正整数' : '--max-scan-files must be a positive integer', {
+      exitCode: 64,
+      blockerKind: 'USAGE_ERROR',
+    });
+  }
   if (!options.target) {
     return failMap(lang === 'zh' ? '缺少 --target 参数' : 'Missing --target option', {
       blockerKind: 'USAGE_ERROR',

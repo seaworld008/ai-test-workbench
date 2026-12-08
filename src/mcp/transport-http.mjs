@@ -22,6 +22,13 @@ import {
 } from './security.mjs';
 import { createMcpSessionStore } from './session-store.mjs';
 
+/** @param {import('node:http').ServerResponse} res @param {unknown} err */
+function sendRequestParseError(res, err) {
+  const oversize = err instanceof Error && 'code' in err && err.code === 'REQUEST_TOO_LARGE';
+  const message = sanitizeHttpErrorMessage(err instanceof Error ? err.message : String(err));
+  sendJson(res, oversize ? 413 : 400, rpcError(null, oversize ? -32600 : -32700, message),
+    oversize ? { Connection: 'close' } : {});
+}
 const MAX_JSONRPC_BATCH_SIZE = 16;
 
 /**
@@ -140,11 +147,7 @@ export function createMcpHttpServer(options = {}) {
         try {
           payload = JSON.parse(await readHttpBody(req));
         } catch (err) {
-          sendJson(
-            res,
-            400,
-            rpcError(null, -32700, sanitizeHttpErrorMessage(err instanceof Error ? err.message : String(err)))
-          );
+          sendRequestParseError(res, err);
           return;
         }
 
@@ -236,11 +239,7 @@ export function createMcpHttpServer(options = {}) {
           try {
             payload = JSON.parse(await readHttpBody(req));
           } catch (err) {
-            sendJson(
-              res,
-              400,
-              rpcError(null, -32700, sanitizeHttpErrorMessage(err instanceof Error ? err.message : String(err)))
-            );
+            sendRequestParseError(res, err);
             return;
           }
 

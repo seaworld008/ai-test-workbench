@@ -4,6 +4,13 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.3] - 2026-12-08
+
+- 修复代码图谱侧车分页与不完整索引的处理。索引存在缺口时保留查询结果，Diff-Impact 回退到更宽的测试范围。
+- 按 Next.js 与 SvelteKit 导出的 HTTP 方法识别读写接口。图谱新鲜度同时检查 Git 提交与工作树，对无法确认的缓存返回 `unknown`。
+- 限制作业并发、队列与响应字节数，区分取消和超时。加强只读 SQL 草案检查，修复中文时间窗口识别。
+- 更新 Playwright、配套镜像及 MCP 预设。增加上游版本清单、每周检查和离线一致性门禁，现有工作区的迁移步骤见[升级指南](./docs/upgrade.md)。
+
 ## [6.9.2] - 2026-12-08
 
 ### 文档

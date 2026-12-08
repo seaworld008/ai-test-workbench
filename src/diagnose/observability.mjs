@@ -122,7 +122,7 @@ export function selectPrimaryQueryableTraceId(traceIds = [], injectedTraceId = n
  * @param {{ startedAt?: string, finishedAt?: string } | null} [timeWindow]
  */
 export function buildObservabilityQueries(queryTraceId, timeWindow = null) {
-  const safeId = queryTraceId || '<trace-id>';
+  const safeId = /^[A-Za-z0-9_.:-]{1,128}$/.test(queryTraceId) ? queryTraceId : '<trace-id>';
   return {
     traceId: safeId === '<trace-id>' ? null : safeId,
     lokiLogQl: `{env=~"staging|test"} |= "${safeId}"`,

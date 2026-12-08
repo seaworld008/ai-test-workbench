@@ -1,10 +1,9 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
-import { runProcess } from '../core/proc.mjs';
-import { canonicalFsPath, resolveGitRoot } from '../kernel/gate-kernel.mjs';
-import { buildLabeledRepoRoots } from './global-infra-guard.mjs';
 import { CONTAINER_SYMBOL_KINDS, HIGH_FAN_IN_CALLER_LIMIT, HIGH_FAN_IN_SENTINEL, ORPHAN_PRUNE_FILE_RE, PIPE_SHARDED_FORMAT, hydrateGraphImpactIndex, isNoiseGraphFile, isNoiseGraphSymbol, selectInnermostHunkSymbols } from './graph-index-codec.mjs';
+
+export { collectGitDiffHunks, parseUnifiedDiffHunks } from './git-diff-hunks.mjs';
 
 export const GRAPH_IMPACT_INDEX_SCHEMA_VERSION = 1;
 const NON_CODE_PARTIAL_RE = /(?:^|\/)(?:\.env(?:\.[^/]+)?|[^/]+\.(?:md|markdown|txt|rst|log|lock|svg|png|jpe?g|gif|ico|map))$/i;
@@ -229,7 +228,7 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
   return {
     schemaVersion: GRAPH_IMPACT_INDEX_SCHEMA_VERSION,
     graphEngine: { provider: String(meta.provider || 'builtin'), version: meta.version ? String(meta.version) : null, binarySha256: meta.binarySha256 ? String(meta.binarySha256) : null, mode: String(meta.mode || (meta.provider && meta.provider !== 'builtin' ? 'enriched' : 'builtin')), degradedReason: meta.degradedReason ? String(meta.degradedReason) : null },
-    coverage: { clean: cov.clean !== undefined ? Boolean(cov.clean) : Object.keys(sortedSyms).length > 0, parsePartialFiles: sortedNormSet(cov.parsePartialFiles), skippedFiles: sortedNormSet(cov.skippedFiles), unresolvedRatio: typeof cov.unresolvedRatio === 'number' ? cov.unresolvedRatio : 0 },
+    coverage: { clean: cov.clean !== undefined ? Boolean(cov.clean) : Object.keys(sortedSyms).length > 0, ...(typeof cov.complete === 'boolean' ? { complete: cov.complete } : {}), parsePartialFiles: sortedNormSet(cov.parsePartialFiles), skippedFiles: sortedNormSet(cov.skippedFiles), unresolvedRatio: typeof cov.unresolvedRatio === 'number' ? cov.unresolvedRatio : 0 },
     fileSymbols: sortedSyms, symbolCallers: cappedCallers,
     crossModuleBridges: { feignToImpl: sortMapArr(feignToImpl), implToFeign: sortMapArr(implToFeign), mybatisToMapper: sortMapArr(mybatisToMapper) },
     controllerEndpoints: sortKeys(controllerEndpoints), routeToVueApis: sortKeys(routeToVueApis),
@@ -240,7 +239,7 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
 }
 
 /**
- * Loads `<qaDir>/knowledge/graph-impact-index.json` synchronously in `<20ms` (zero external spawns).
+ * Loads the precomputed graph impact index without spawning a graph engine.
  * @param {string} qaDir
  */
 export function loadGraphImpactIndex(qaDir) {
@@ -259,55 +258,6 @@ export function loadGraphImpactIndex(qaDir) {
 }
 
 /**
- * Parses `git diff -U0` unified output into per-file changed line ranges (UTF-8/Chinese path safe).
- * @param {string} diffText @param {string} [repoPrefix]
- * @returns {Record<string, Array<{ startLine: number, endLine: number }>>}
- */
-export function parseUnifiedDiffHunks(diffText, repoPrefix = '') {
-  /** @type {Record<string, Array<{ startLine: number, endLine: number }>>} */ const out = {};
-  let cur = '';
-  for (const line of String(diffText || '').split(/\r?\n/)) {
-    if (line.startsWith('+++ ')) {
-      const raw = line.slice(4).trim().replace(/^"(.*)"$/, '$1');
-      cur = raw === '/dev/null' ? '' : (repoPrefix ? `${repoPrefix}/${normPath(raw.replace(/^b\//, ''))}` : normPath(raw.replace(/^b\//, '')));
-    } else if (cur && line.startsWith('@@ ')) {
-      const m = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
-      if (m) { const s = Math.max(1, Number(m[1])); const c = m[2] === undefined ? 1 : Number(m[2]); (out[cur] || (out[cur] = [])).push({ startLine: s, endLine: c === 0 ? s : s + c - 1 }); }
-    }
-  }
-  return out;
-}
-
-/**
- * Collects changed line hunks across one or more Git repos using `-c core.quotepath=false diff -U0`.
- * @param {string[]} repoRoots @param {string} [baseRef]
- */
-export async function collectGitDiffHunks(repoRoots, baseRef = 'HEAD~1') {
-  /** @type {Record<string, Array<{ startLine: number, endLine: number }>>} */ const hunksByFile = {};
-  const merge = (/** @type {Record<string, Array<{ startLine: number, endLine: number }>>} */ part, /** @type {string} */ relSub, /** @type {string} */ label) => {
-    for (const [k, v] of Object.entries(part)) {
-      const s = relSub && k.startsWith(`${relSub}/`) ? k.slice(relSub.length + 1) : k;
-      if (s && !s.startsWith('..')) (hunksByFile[label ? `${label}/${s}` : s] || (hunksByFile[label ? `${label}/${s}` : s] = [])).push(...v);
-    }
-  };
-  try {
-    await Promise.all(buildLabeledRepoRoots(repoRoots || []).map(async ({ root, label }) => {
-      const gitRoot = resolveGitRoot(root);
-      if (!gitRoot) return;
-      const relSub = normPath(path.relative(gitRoot, canonicalFsPath(root)));
-      const [vRes, brDiff, wtDiff] = await Promise.all([
-        baseRef ? runProcess('git', ['-c', 'core.quotepath=false', 'rev-parse', '--verify', baseRef], { cwd: gitRoot, timeoutMs: 4000 }) : Promise.resolve(null),
-        baseRef ? runProcess('git', ['-c', 'core.quotepath=false', 'diff', '-U0', `${baseRef}...HEAD`], { cwd: gitRoot, timeoutMs: 6000 }) : Promise.resolve(null),
-        runProcess('git', ['-c', 'core.quotepath=false', 'diff', '-U0', 'HEAD'], { cwd: gitRoot, timeoutMs: 6000 }),
-      ]);
-      if (vRes?.code === 0 && brDiff?.code === 0 && brDiff.stdout) merge(parseUnifiedDiffHunks(brDiff.stdout), relSub, label);
-      if (wtDiff?.code === 0 && wtDiff.stdout) merge(parseUnifiedDiffHunks(wtDiff.stdout), relSub, label);
-    }));
-    return { ok: true, hunksByFile };
-  } catch (err) { return { ok: false, hunksByFile: {}, reason: err instanceof Error ? err.message : String(err) }; }
-}
-
-/**
  * Evaluates Additive-Only + Fail-Closed symbol-level graph impact using pre-synced `graph-impact-index.json`.
  * @param {{ changedFiles: string[], diffHunks: Record<string, Array<{ startLine: number, endLine: number }>> | null | undefined, graphIndex: Record<string, any> | null | undefined, codeMap?: Record<string, any> | null, globalGuard?: { isGlobal: boolean, reasons?: string[] } | null, allSpecs?: string[] }} params
  */
@@ -318,11 +268,16 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
   if (!graphIndex || graphIndex.schemaVersion !== GRAPH_IMPACT_INDEX_SCHEMA_VERSION) return fail('missing-graph-index');
   if (globalGuard?.isGlobal) return fail('global-infra-detected');
   const cov = graphIndex.coverage || {};
+  if (cov.complete === false) return fail('graph-coverage-incomplete');
   const gapSet = new Set([...(cov.parsePartialFiles || []), ...(cov.skippedFiles || [])].map(normPath));
   if (cov.clean === false && gapSet.size === 0) return fail('graph-coverage-unclean');
   const files = (changedFiles || []).map(normPath).filter(Boolean);
   if (files.length === 0) return fail('no-changed-files');
-  for (const f of files) if (gapSet.has(f)) return fail(`coverage-gap-on-touched-file:${f}`);
+  for (const f of files) {
+    for (let p = f; p; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') {
+      if (gapSet.has(p)) return fail(`coverage-gap-on-touched-file:${f}`);
+    }
+  }
 
   /** @type {Map<string, { file: string, name: string }> | null} */ let lazySymById = null;
   const resolveSymInfo = (/** @type {string} */ id) => {

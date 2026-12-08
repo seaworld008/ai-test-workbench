@@ -325,6 +325,7 @@ export function resolveDefaultDiffBase(dir, requestedBase = null) {
  * @param {string} relPosixFromGitRoot
  */
 export function getFileAtGitRef(gitRoot, ref, relPosixFromGitRoot) {
+  if (!ref || ref.startsWith('-')) return null;
   const normRel = String(relPosixFromGitRoot || '').replace(/\\/g, '/').replace(/^\.\//, '');
   const res = execGitSync(gitRoot, ['show', `${ref}:${normRel}`], { timeoutMs: 10_000 });
   if (res.status !== 0) return null;
@@ -338,11 +339,16 @@ export function getFileAtGitRef(gitRoot, ref, relPosixFromGitRoot) {
  * @param {string} targetDir
  */
 export function listChangedFilesUnderDir(gitRoot, diffBase, targetDir) {
+  const base = diffBase.startsWith('-') ? null : execGitSync(gitRoot, ['rev-parse', '--verify', '--end-of-options', `${diffBase}^{commit}`]);
+  const sha = base?.status === 0 ? base.stdout.trim() : '';
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) {
+    return { ok: false, error: 'Diff base must resolve to a Git commit.', changed: [], untracked: [] };
+  }
   const realRoot = canonicalPath(gitRoot);
   const realTarget = canonicalPath(targetDir);
   const relSub = path.relative(realRoot, realTarget).replace(/\\/g, '/') || '.';
 
-  const diffRes = execGitSync(gitRoot, ['diff', '--name-status', '-z', diffBase, '--', relSub]);
+  const diffRes = execGitSync(gitRoot, ['diff', '--name-status', '-z', sha, '--', relSub]);
   if (diffRes.status !== 0) {
     return {
       ok: false,

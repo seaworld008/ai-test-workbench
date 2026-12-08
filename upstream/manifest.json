@@ -1,0 +1,454 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "@playwright/test",
+      "kind": "npm",
+      "version": "1.65.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "@playwright/test"
+          ]
+        },
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'playwright@{version}', 'run-test-mcp-server'"
+        }
+      ]
+    },
+    {
+      "id": "@axe-core/playwright",
+      "kind": "npm",
+      "version": "4.14.1",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "@axe-core/playwright"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eslint",
+      "kind": "npm",
+      "version": "10.16.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "eslint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eslint-plugin-playwright",
+      "kind": "npm",
+      "version": "2.12.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "eslint-plugin-playwright"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "typescript",
+      "kind": "npm",
+      "version": "6.0.3",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "package.json",
+          "keys": [
+            "devDependencies",
+            "typescript"
+          ]
+        },
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "typescript"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "typescript-eslint",
+      "kind": "npm",
+      "version": "8.75.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "typescript-eslint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "@types/node",
+      "kind": "npm",
+      "version": "26.6.11",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "package.json",
+          "keys": [
+            "devDependencies",
+            "@types/node"
+          ]
+        },
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "@types/node"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "@modelcontextprotocol/conformance",
+      "kind": "npm",
+      "version": "0.1.16",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "conformance/package.json",
+          "keys": [
+            "devDependencies",
+            "@modelcontextprotocol/conformance"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "@modelcontextprotocol/sdk",
+      "kind": "npm",
+      "version": "1.32.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "conformance/package.json",
+          "keys": [
+            "devDependencies",
+            "@modelcontextprotocol/sdk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "codebase-memory-mcp",
+      "kind": "github",
+      "version": "0.12.1",
+      "source": "DeusData/codebase-memory-mcp",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/codemap/providers/engine-manifest.mjs",
+          "match": "PINNED_CBM_VERSION = '{version}';"
+        }
+      ],
+      "notes": "Review platform assets, checksums and live graph conformance."
+    },
+    {
+      "id": "playwright-noble",
+      "kind": "mcr",
+      "version": "1.65.2",
+      "source": "playwright",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "examples/jenkins/Jenkinsfile.example",
+          "match": "mcr.microsoft.com/playwright:v{version}-noble"
+        },
+        {
+          "path": "examples/gitlab/.gitlab-ci.example.yml",
+          "match": "mcr.microsoft.com/playwright:v{version}-noble"
+        },
+        {
+          "path": "VERSION.md",
+          "match": "mcr.microsoft.com/playwright:v{version}-noble"
+        },
+        {
+          "path": "VERSION.en.md",
+          "match": "mcr.microsoft.com/playwright:v{version}-noble"
+        }
+      ]
+    },
+    {
+      "id": "MCP protocol",
+      "kind": "spec",
+      "version": "2025-11-25",
+      "source": "https://modelcontextprotocol.io/specification/versioning",
+      "policy": "protocol-conformance",
+      "pins": [
+        {
+          "path": "src/mcp/protocol.mjs",
+          "match": "SUPPORTED_MCP_VERSIONS = ['{version}'"
+        }
+      ],
+      "notes": "Review protocol changes against the official conformance suite before adding support."
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "kind": "npm",
+      "version": "1.15.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'chrome-devtools-mcp@{version}'"
+        }
+      ]
+    },
+    {
+      "id": "@sentry/mcp-server",
+      "kind": "npm",
+      "version": "0.29.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'@sentry/mcp-server@{version}'"
+        }
+      ]
+    },
+    {
+      "id": "@bytebase/dbhub",
+      "kind": "npm",
+      "version": "0.15.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'@bytebase/dbhub@{version}'"
+        }
+      ]
+    },
+    {
+      "id": "@benborla29/mcp-server-mysql",
+      "kind": "npm",
+      "version": "2.0.9",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'@benborla29/mcp-server-mysql@{version}'"
+        }
+      ]
+    },
+    {
+      "id": "openapi-mcp-server",
+      "kind": "npm",
+      "version": "2.1.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'openapi-mcp-server@{version}'"
+        }
+      ]
+    },
+    {
+      "id": "@zereight/mcp-gitlab",
+      "kind": "npm",
+      "version": "2.0.14",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'@zereight/mcp-gitlab@{version}'"
+        }
+      ]
+    },
+    {
+      "id": "mcp-grafana",
+      "kind": "pypi",
+      "version": "2.2.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'mcp-grafana=={version}'"
+        }
+      ]
+    },
+    {
+      "id": "prometheus-mcp-server",
+      "kind": "pypi",
+      "version": "1.6.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'prometheus-mcp-server=={version}'"
+        }
+      ]
+    },
+    {
+      "id": "redis-mcp-server",
+      "kind": "pypi",
+      "version": "0.5.1",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'redis-mcp-server=={version}'"
+        }
+      ]
+    },
+    {
+      "id": "grafana/mcp-k6",
+      "kind": "dockerhub",
+      "version": "0.7.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'grafana/mcp-k6:{version}'"
+        }
+      ]
+    },
+    {
+      "id": "VictoriaLogs MCP",
+      "kind": "github",
+      "version": "1.11.0",
+      "source": "VictoriaMetrics/mcp-victorialogs",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "'ghcr.io/victoriametrics/mcp-victorialogs:v{version}'"
+        }
+      ]
+    },
+    {
+      "id": "SkyWalking MCP",
+      "kind": "github",
+      "version": "0.2.0",
+      "source": "apache/skywalking-mcp",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "src/mcp-hub/catalog.mjs",
+          "match": "command: 'swmcp',\n    args: ['stdio', '--read-only'],\n    pinnedVersion: '{version}'"
+        }
+      ],
+      "notes": "The swmcp launcher requires a verified upstream binary on PATH. Check platform support and match the pinned version before installation."
+    },
+    {
+      "id": "actions/checkout",
+      "kind": "github",
+      "version": "7.0.1",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "match": "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v{version}"
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "match": "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v{version}"
+        },
+        {
+          "path": ".github/workflows/aitest-verify.yml",
+          "match": "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v{version}"
+        },
+        {
+          "path": ".github/workflows/upstream-watch.yml",
+          "match": "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v{version}"
+        }
+      ]
+    },
+    {
+      "id": "actions/setup-node",
+      "kind": "github",
+      "version": "7.2.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "match": "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v{version}"
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "match": "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v{version}"
+        },
+        {
+          "path": ".github/workflows/aitest-verify.yml",
+          "match": "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v{version}"
+        },
+        {
+          "path": ".github/workflows/upstream-watch.yml",
+          "match": "uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v{version}"
+        }
+      ]
+    },
+    {
+      "id": "actions/upload-artifact",
+      "kind": "github",
+      "version": "7.0.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "match": "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v{version}"
+        },
+        {
+          "path": ".github/workflows/release.yml",
+          "match": "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v{version}"
+        },
+        {
+          "path": ".github/workflows/aitest-verify.yml",
+          "match": "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v{version}"
+        }
+      ]
+    },
+    {
+      "id": "actions/download-artifact",
+      "kind": "github",
+      "version": "8.0.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": ".github/workflows/release.yml",
+          "match": "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v{version}"
+        },
+        {
+          "path": ".github/workflows/aitest-verify.yml",
+          "match": "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v{version}"
+        }
+      ]
+    },
+    {
+      "id": "actions/attest",
+      "kind": "github",
+      "version": "4.2.2",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": ".github/workflows/aitest-verify.yml",
+          "match": "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v{version}"
+        }
+      ]
+    }
+  ]
+}

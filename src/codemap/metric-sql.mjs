@@ -47,22 +47,103 @@ export function sqlString(v) {
   return `'${String(v).replace(/\\/g, '').replace(/'/g, "''")}'`;
 }
 
+const SQL_DENY_KEYWORDS = new Set([
+  // DML/DDL and transaction or session control
+  'insert', 'update', 'delete', 'replace', 'merge', 'upsert', 'drop', 'alter', 'create',
+  'truncate', 'rename', 'grant', 'revoke', 'call', 'exec', 'execute', 'handler',
+  'lock', 'unlock', 'set', 'commit', 'rollback',
+  // writes landing anywhere outside the result set
+  'into', 'outfile', 'dumpfile', 'load', 'copy', 'procedure', 'for',
+  // timing attacks and admin/file functions (MySQL + PostgreSQL)
+  'sleep', 'benchmark', 'pg_sleep', 'load_file', 'get_lock', 'release_lock',
+  'pg_read_file', 'pg_read_binary_file', 'pg_ls_dir', 'pg_ls_logdir', 'pg_ls_waldir',
+  'pg_stat_file', 'pg_reload_conf', 'pg_terminate_backend', 'pg_cancel_backend',
+]);
+
+/** @param {string} tok lowercased bare word @returns {boolean} */
+const isDeniedKeyword = (tok) => SQL_DENY_KEYWORDS.has(tok) || tok === 'dblink' || tok.startsWith('dblink_');
+
 /**
- * Returns true only for a single read-only `SELECT`/`WITH` statement (string literals and comments
- * are masked before keyword checks so `update_time` or `'%Y-01-01'` never trip the guard).
+ * Tokenizes conservative MySQL-style drafts. Ambiguous quoting and executable comments are rejected.
+ * @param {string} sql
+ * @returns {Array<{ t: 'word' | 'quoted' | 'punct', v: string }> | null}
+ */
+function tokenizeSql(sql) {
+  /** @type {Array<{ t: 'word' | 'quoted' | 'punct', v: string }>} */
+  const tokens = [];
+  const n = sql.length;
+  const wordRe = /[A-Za-z0-9_$]+/y;
+  let i = 0;
+  while (i < n) {
+    const c = sql[i];
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\f' || c === '\v') { i++; continue; }
+    if (c === '-' && sql[i + 1] === '-' && (i + 2 === n || /\s/.test(sql[i + 2]))) {
+      i += 2;
+      while (i < n && sql[i] !== '\r' && sql[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && sql[i + 1] === '*') {
+      if (/^[!+]|^[mM]!/.test(sql.slice(i + 2, i + 4))) return null;
+      const end = sql.indexOf('*/', i + 2);
+      const nested = sql.indexOf('/*', i + 2);
+      if (end === -1 || (nested !== -1 && nested < end)) return null;
+      i = end + 2;
+      continue;
+    }
+    if (c === '#' || c === '$' || c === '\\' || c === '@' || c === '\0') return null;
+    if (c === "'" || c === '"' || c === '`') {
+      const q = c;
+      let j = i + 1;
+      let closed = false;
+      while (j < n) {
+        const d = sql[j];
+        if (d === '\\' || d === '\0') return null;
+        if (d === q) {
+          if (sql[j + 1] === q) { j += 2; continue; }
+          closed = true;
+          j++;
+          break;
+        }
+        j++;
+      }
+      if (!closed) return null;
+      tokens.push({ t: 'quoted', v: '' });
+      i = j;
+      continue;
+    }
+    wordRe.lastIndex = i;
+    const word = wordRe.exec(sql)?.[0];
+    if (word) {
+      tokens.push({ t: 'word', v: word.toLowerCase() });
+      i += word.length;
+      continue;
+    }
+    tokens.push({ t: 'punct', v: c });
+    i++;
+  }
+  return tokens;
+}
+
+/**
+ * Screens a single SELECT/WITH draft for obvious write and unsafe constructs.
+ * Database permissions and query limits must be enforced by the execution environment.
  * @param {string} sql
  * @returns {boolean}
  */
 export function isReadOnlySelectSql(sql) {
-  const masked = String(sql || '')
-    .replace(/'(?:[^'\\]|\\.|'')*'/g, "''")
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
-    .trim()
-    .replace(/;\s*$/, '');
-  if (!masked || masked.includes(';')) return false;
-  if (!/^(?:select|with)\b/i.test(masked) && !/^\(\s*select\b/i.test(masked)) return false;
-  return !/\b(?:insert|update|delete|replace|merge|upsert|drop|alter|create|truncate|rename|grant|revoke|call|exec|execute|load|handler|lock|unlock|set|commit|rollback|sleep|benchmark|outfile|dumpfile|into|pg_sleep|copy)\b/i.test(masked);
+  const tokens = tokenizeSql(String(sql || ''));
+  if (!tokens || tokens.length === 0) return false;
+  const semi = tokens.findIndex((tk) => tk.t === 'punct' && tk.v === ';');
+  if (semi !== -1 && semi !== tokens.length - 1) return false;
+  const body = semi === -1 ? tokens : tokens.slice(0, semi);
+  let k = 0;
+  while (body[k]?.t === 'punct' && body[k]?.v === '(') k++;
+  const first = body[k];
+  if (!first || first.t !== 'word' || (first.v !== 'select' && first.v !== 'with')) return false;
+  for (const tk of body) {
+    if (tk.t === 'word' && isDeniedKeyword(tk.v)) return false;
+  }
+  return true;
 }
 
 /** @param {any} e @returns {Map<string, { name: string, type: string, comment: string }>} */

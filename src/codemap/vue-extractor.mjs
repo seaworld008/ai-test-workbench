@@ -19,9 +19,10 @@ const LAZY_COMPONENT_VAR_RE =
 /**
  * Linear O(N) JS/TS comment stripper preserving string, template, and regex literals.
  * @param {string} source
+ * @param {boolean} [maskLiterals] Replace literal tokens with spaces when only code identifiers matter.
  * @returns {string}
  */
-export function stripJsComments(source) {
+export function stripJsComments(source, maskLiterals = false) {
   const s = String(source || '');
   const len = s.length;
   /** @type {string[]} */
@@ -46,7 +47,7 @@ export function stripJsComments(source) {
         if (q !== '`' && (c === '\n' || c === '\r')) break;
         i += 1;
       }
-      out.push(s.slice(start, i));
+      out.push(maskLiterals ? ' ' : s.slice(start, i));
       lastNonWs = q;
       lastWord = '';
       continue;
@@ -86,7 +87,7 @@ export function stripJsComments(source) {
         j += 1;
       }
       if (closed) {
-        out.push(s.slice(start, j));
+        out.push(maskLiterals ? ' ' : s.slice(start, j));
         i = j;
         lastNonWs = '/';
         lastWord = '';

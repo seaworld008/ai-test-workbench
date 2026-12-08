@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { McpJobManager } from '../../src/jobs.mjs';
+import { createBoundedBuffer } from '../../src/jobs/workspace-lock.mjs';
 import { handleMcpJsonRpcMessage } from '../../src/mcp-server.mjs';
 
 test('MCP Job Runner auto-backgrounds tasks exceeding syncBudgetMs, allows concurrent read-only calls, emits progress, and kills process tree on cancel', async () => {
@@ -122,4 +123,49 @@ test('MCP Job Runner auto-backgrounds tasks exceeding syncBudgetMs, allows concu
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
+});
+
+test('MCP job admission bounds pending work and cancels a workspace waiter before its holder exits', async () => {
+  const jm = new McpJobManager({ maxConcurrentJobs: 2, maxQueuedJobs: 1 });
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'aitest-job-queue-'));
+  const submit = (options = {}) => jm.executeOrBackground({
+    toolName: 'queue_test', cliArgs: [], forceAsync: true, workspaceLockKey: ws,
+    customCommand: { command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000);'] },
+    ...options,
+  });
+  try {
+    const holder = (await submit()).job.jobId;
+    const waiter = (await submit({ sessionId: 'queued' })).job.jobId;
+    const independent = (await submit({
+      workspaceLockKey: null,
+      customCommand: { command: process.execPath, args: ['-e', 'console.log(JSON.stringify({ ok: true }))'] },
+    })).job.jobId;
+    const rejected = await submit();
+    assert.equal(rejected.backgrounded, false);
+    assert.equal(rejected.job.parsedData.blockerKind, 'JOB_QUEUE_FULL');
+    assert.equal((await jm.waitForResult(independent, 4000)).status, 'succeeded');
+    assert.equal(jm.cancelBySession('queued').cancelled, 1);
+    const cancelled = await jm.waitForResult(waiter, 1000);
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.exitCode, 130);
+    assert.equal(cancelled.pid, null);
+    const overBudget = (await submit({ timeoutMs: 30 })).job.jobId;
+    const timedOut = await jm.waitForResult(overBudget, 1000);
+    assert.equal(timedOut.status, 'timed_out');
+    assert.equal(timedOut.exitCode, 124);
+    assert.equal(timedOut.pid, null);
+    assert.equal(jm.getPublicStatus(holder).status, 'running');
+    await jm.cancelByJobIdAndWait(holder);
+  } finally {
+    jm.killAll();
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('job output keeps a UTF-8 tail within the configured byte budget', () => {
+  const output = createBoundedBuffer(8);
+  output.append('中文');
+  output.append('🙂终');
+  assert.equal(output.toString(), '🙂终');
+  assert.equal(output.length, 7);
 });

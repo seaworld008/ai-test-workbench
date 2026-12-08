@@ -239,7 +239,7 @@ export function generateDataAtlasHtml(atlas, codeMap = null) {
 <script id="atlas-data" type="application/json">${safeJsonEmbed(viewData)}</script>
 <script>
 const DATA = JSON.parse(document.getElementById('atlas-data').textContent || '{}');
-const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const esc = (v) => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 let activeTab = 'entities';
 const sysSelect = document.getElementById('sysFilter');
 for (const sys of DATA.summary?.systems || []) {

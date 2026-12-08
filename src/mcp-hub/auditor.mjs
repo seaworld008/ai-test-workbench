@@ -216,7 +216,10 @@ export function auditMcpSafety(mcpJsonObj, codexTomlText = '', options = {}) {
     if (/@latest\b/i.test(argsStr) || /:latest(?:\s|$)/i.test(argsStr)) issues.push(`[MCP Supply Chain] Server "${name}" uses floating "@latest"/":latest" tag; pin an exact semver version.`);
     if (/@modelcontextprotocol\/server-postgres\b/i.test(argsStr)) warnings.push(`[MCP Supply Chain] Server "${name}" references archived @modelcontextprotocol/server-postgres; migrate to @bytebase/dbhub --readonly and enforce a read-only PostgreSQL role.`);
     if (/grafana/i.test(name) && !argsStr.includes('--disable-write')) issues.push(`[MCP Safety] Server "${name}" in .mcp.json must include "--disable-write" flag for staging safety.`);
-    if (/redis/i.test(name) && !argsStr.includes('--readonly')) warnings.push(`[MCP Safety] Server "${name}" should pass "--readonly" to prevent accidental cache flush/mutation.`);
+    if (/redis/i.test(name)) warnings.push(`[MCP Safety] Server "${name}" requires a dedicated read-only Redis ACL user. The workbench cannot verify the remote ACL.`);
+    if (/skywalking/i.test(name) && (!Array.isArray(cfg.args) || !cfg.args.includes('--read-only'))) {
+      issues.push(`[MCP Safety] Server "${name}" must pass "--read-only".`);
+    }
     if (/gitlab/i.test(name) && String(env.GITLAB_READ_ONLY_MODE || '').toLowerCase() === 'false') {
       issues.push(`[MCP Safety] Server "${name}" sets GITLAB_READ_ONLY_MODE=false; mutating GitLab MCP tools are blocked.`);
     } else if (/gitlab/i.test(name) && String(env.GITLAB_READ_ONLY_MODE || '').toLowerCase() !== 'true') {

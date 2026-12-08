@@ -26,7 +26,7 @@ export function rpcResult(id, result) {
  */
 export function buildBoundedTextPayload(structuredContent) {
   const fullJson = JSON.stringify(structuredContent);
-  if (fullJson.length <= MAX_TEXT_ENVELOPE_BYTES) {
+  if (Buffer.byteLength(fullJson) <= MAX_TEXT_ENVELOPE_BYTES) {
     return fullJson;
   }
 
@@ -70,7 +70,13 @@ export function buildBoundedTextPayload(structuredContent) {
     data: compactData,
     nextRecommendedActions: structuredContent.nextRecommendedActions,
   });
-  return trimmed.slice(0, MAX_TEXT_ENVELOPE_BYTES);
+  if (Buffer.byteLength(trimmed) <= MAX_TEXT_ENVELOPE_BYTES) return trimmed;
+  return JSON.stringify({
+    ok: structuredContent.ok,
+    exitCode: structuredContent.exitCode,
+    tool: structuredContent.tool,
+    data: { _truncated: true },
+  });
 }
 
 /**

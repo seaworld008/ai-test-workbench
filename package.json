@@ -1,6 +1,6 @@
 {
   "name": "ai-test-workbench",
-  "version": "6.9.2",
+  "version": "6.9.3",
   "description": "AI-driven system exploration, understanding & trustworthy verification workbench for AI coding agents: explores code, UI, APIs and data into a living system map (CodeMap v5.2, Feature Map, Data Atlas, Metrics Cookbook, Blast Radius, Diff-Impact v3.1) and enforces 4-layer anti-fake-green Playwright gates, governance lock, Run Ledger and one-call verify_change verdicts via a zero-dependency multi-protocol MCP server.",
   "license": "MIT",
   "author": "seaworld008",
@@ -32,7 +32,7 @@
     "node": ">=22.12.0"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "typescript": "6.0.3"
   },
   "scripts": {
@@ -43,6 +43,8 @@
     "docs:sync": "node scripts/generate-docs.mjs",
     "lint:docs": "node scripts/check-docs-and-hygiene.mjs",
     "bench": "node scripts/run-bench.mjs",
+    "upstream:check": "node scripts/upstream-check.mjs",
+    "upstream:drift": "node scripts/upstream-check.mjs --offline",
     "bench:agentic": "node scripts/bench-agentic.mjs",
     "doctor": "node tools/aitest.mjs doctor",
     "mcp:serve": "node tools/aitest.mjs mcp-serve",

@@ -2,13 +2,35 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+/** @param {string} lockFile @returns {boolean} */
+function reapDeadLock(lockFile) {
+  const reaper = `${lockFile}.reaping`;
+  try {
+    fs.mkdirSync(reaper);
+  } catch {
+    return false;
+  }
+  try {
+    // A contender may have acquired the lock since this waiter first inspected it.
+    const owner = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    if (checkPidState(Number(owner?.pid)) !== 'dead') return false;
+    fs.unlinkSync(lockFile);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try { fs.rmdirSync(reaper); } catch { /* Fail closed on subsequent reap attempts. */ }
+  }
+}
 
 /**
  * @param {number} pid
  * @returns {'alive' | 'dead' | 'unknown'}
  */
 function checkPidState(pid) {
-  if (!pid || !Number.isInteger(pid) || pid <= 0) return 'dead';
+  if (!Number.isInteger(pid) || pid <= 0) return 'unknown';
   try {
     process.kill(pid, 0);
     return 'alive';
@@ -27,9 +49,11 @@ function checkPidState(pid) {
  *
  * @param {string} lockDir
  * @param {number} [timeoutMs]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<{ ok: true, release: () => void } | { ok: false, reason: 'WORKSPACE_LOCK_BUSY', error: string }>}
  */
-export async function acquireDiskLock(lockDir, timeoutMs = 15_000) {
+export async function acquireDiskLock(lockDir, timeoutMs = 15_000, signal = undefined) {
+  signal?.throwIfAborted();
   if (!lockDir || !fs.existsSync(lockDir)) {
     return { ok: true, release: () => {} };
   }
@@ -49,7 +73,7 @@ export async function acquireDiskLock(lockDir, timeoutMs = 15_000) {
 
   const lockFile = path.join(aitestDir, '.write.lock');
   const tmpFile = path.join(aitestDir, `.write.lock.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
-  const payload = JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }) + '\n';
+  const payload = JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString(), token: crypto.randomUUID() }) + '\n';
   const deadline = Date.now() + Math.max(50, timeoutMs);
 
   while (Date.now() < deadline) {
@@ -69,12 +93,7 @@ export async function acquireDiskLock(lockDir, timeoutMs = 15_000) {
         ok: true,
         release: () => {
           try {
-            if (fs.existsSync(lockFile)) {
-              const cur = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-              if (Number(cur?.pid) === process.pid) {
-                fs.unlinkSync(lockFile);
-              }
-            }
+            if (fs.readFileSync(lockFile, 'utf8') === payload) fs.unlinkSync(lockFile);
             if (createdAitestDir && fs.existsSync(aitestDir)) {
               const remaining = fs.readdirSync(aitestDir);
               if (remaining.length === 0) {
@@ -96,32 +115,14 @@ export async function acquireDiskLock(lockDir, timeoutMs = 15_000) {
         };
       }
 
-      // Inspect existing lock conservatively: NEVER unlink on transient parse error!
       try {
-        const rawText = fs.readFileSync(lockFile, 'utf8');
-        const parsed = JSON.parse(rawText);
-        const ownerPid = Number(parsed?.pid);
-        const ageMs = Date.now() - Date.parse(String(parsed?.acquiredAt || ''));
-        const pidState = checkPidState(ownerPid);
-        if (pidState === 'dead' || (Number.isFinite(ageMs) && ageMs > 15 * 60_000)) {
-          fs.unlinkSync(lockFile);
-          continue;
-        }
+        const parsed = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+        if (checkPidState(Number(parsed?.pid)) === 'dead' && reapDeadLock(lockFile)) continue;
       } catch {
-        // Wait if lock file is empty/partially written by a sibling; only reap if OS mtime > 15 min stale
-        try {
-          const stat = fs.statSync(lockFile);
-          if (Date.now() - stat.mtimeMs > 15 * 60_000) {
-            fs.unlinkSync(lockFile);
-            continue;
-          }
-        } catch {
-          // Lock vanished while inspecting; retry immediately
-          continue;
-        }
+        // A corrupt lock does not establish that the writer is gone.
       }
 
-      await new Promise((r) => setTimeout(r, 40));
+      await delay(40, undefined, { signal });
     }
   }
 
