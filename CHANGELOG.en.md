@@ -4,6 +4,14 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.2] - 2026-12-08
+
+### Documentation
+- Rewrote the Chinese and English READMEs around the capability poster: the landing page now flows from common questions to the living system map, the six core capabilities, and target roles, and lists each map's artifacts, read-only MCP resources, and one-command entry, with CLI workflows grouped by scenario.
+- Refreshed README badges: added npm version, zero runtime dependencies, MCP tool count, living map, and T2 fake-green escape rate badges; fixed stale versions in the title, the T2 workflow reference, and the architecture section, and added the missing English ADR-0008/0009 links.
+- Synced versions and capability descriptions in `llms.txt`, `CLAUDE.md`, the quickstart, governance, and upgrade guides, and skill references; the upgrade guide now covers the additive v6.7 → v6.8 changes.
+- Updated the npm package description and keywords to highlight system exploration and the living map.
+
 ## [6.9.1] - 2026-12-08
 
 ### Fixed
