@@ -185,6 +185,7 @@ export const DISCOVERY_TOOLS = [
         maxPortals: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PORTALS, description: `Maximum portal/tenant contexts to explore (1..${MAX_EXPLORE_PORTALS}, default: 3)` },
         portalMode: { type: 'string', enum: ['sampled', 'full'], description: 'Multi-tenant traversal strategy: sampled (fast cap) or full (per-portal exhaustive budget)' },
         maxPagesPerPortal: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PAGES, description: `Maximum routes crawled per portal when portalMode=full (1..${MAX_EXPLORE_PAGES})` },
+        checkProperties: { type: 'boolean', description: 'Require live browser properties to hold (exit 1 on violation, 2 on insufficient observations)' },
         probeScroll: { type: 'boolean', description: 'Run read-only scroll position restoration probe across routes (default: false)' },
         importTopology: { type: 'string', description: 'Optional external read-only exploration topology JSON path to ingest and reconcile' },
         emitSmokeDraft: { type: 'boolean', description: 'Emit read-only Playwright ARIA smoke draft file under specs/ (default: false)' },
@@ -201,6 +202,14 @@ export const DISCOVERY_TOOLS = [
       pagesCount: { type: 'integer' },
       endpointsCount: { type: 'integer' },
       blockedWritesCount: { type: 'integer' },
+      browserProperties: {
+        type: 'object',
+        properties: {
+          source: { type: 'string', enum: ['live', 'import'] },
+          status: { type: 'string', enum: ['satisfied', 'violated', 'inconclusive'] },
+          checks: { type: 'array', items: { type: 'object' } },
+        },
+      },
     },
     resourceSuffix: 'system-overview',
     isReadOnly: (args) => Boolean(args.dryRun),
@@ -217,6 +226,7 @@ export const DISCOVERY_TOOLS = [
       if (args.explorePortals === false) a.push('--no-explore-portals');
       if (args.exploreTabs === false) a.push('--no-explore-tabs');
       if (args.exploreDialogs === false) a.push('--no-explore-dialogs');
+      pushBool(a, '--check-properties', args.checkProperties);
       pushBool(a, '--probe-scroll', args.probeScroll);
       pushOpt(a, '--import-topology', args.importTopology);
       pushBool(a, '--emit-smoke-draft', args.emitSmokeDraft);

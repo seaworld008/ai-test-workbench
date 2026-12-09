@@ -14,6 +14,7 @@ import { loadImportedTopology } from './explore/import-topology.mjs';
 import { reconcileExploreWithCodeMap } from './explore/reconcile.mjs';
 import {
   buildExploreCliSummary,
+  emitExploreResult,
   generatePageAriaSpecMarkdown,
   generateSystemOverviewMarkdown,
   resolveExploreEntryPath,
@@ -158,16 +159,11 @@ export async function runExploreCommand(options = {}) {
   }
   topology.crossTenantDiff = buildCrossTenantDiff(topology);
 
+  const resultOptions = { asJson, lang, checkProperties: Boolean(options.checkProperties) };
   if (options.dryRun) {
-    const drySummary = buildExploreCliSummary(topology, { entryPath, dryRun: true });
-    return emitCommandResult(
-      buildCommandResult({
-        tool: 'explore', outcome: 'pass', ok: true, exitCode: 0,
-        summary: `Dry-run explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s))`,
-        data: drySummary,
-      }),
-      { asJson }
-    );
+    const summary = buildExploreCliSummary(topology, { entryPath, dryRun: true });
+    return emitExploreResult(summary,
+      `Dry-run explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s))`, resultOptions);
   }
 
   const reportsDir = path.join(qaDir, 'reports');
@@ -242,13 +238,7 @@ export async function runExploreCommand(options = {}) {
     console.log(`  Topology JSON : ${topologyPath}\n  System Atlas  : ${overviewPath}\n  Page ARIA Dir : ${pagesSpecDir}\n  Code Map MD   : ${codeMapSync.systemMapMdPath}`);
   }
 
-  return emitCommandResult(
-    buildCommandResult({
-      tool: 'explore', outcome: 'pass', ok: true, exitCode: 0,
-      summary: `Explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s), map rev #${codeMapSync.revision})`,
-      data: summary,
-      nextRecommendedActions: nextActions,
-    }),
-    { asJson }
-  );
+  return emitExploreResult(summary,
+    `Explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s), map rev #${codeMapSync.revision})`,
+    resultOptions, nextActions);
 }

@@ -130,7 +130,7 @@ export async function closeVisibleOverlays(page) {
  * recording broken route errors without aborting the exploration crawl.
  * @param {any} page
  * @param {{ targetUrl: string, normalizedKey: string, portalLabel: string, useSpa: boolean, shouldGoto: boolean, topology: any, redactSecrets: (s: string) => string }} params
- * @returns {Promise<{ ok: boolean, usedSpaNavigation: boolean }>}
+ * @returns {Promise<{ ok: boolean, usedSpaNavigation: boolean, routerError?: boolean }>}
  */
 export async function navigateExploreRoute(page, { targetUrl, normalizedKey, portalLabel, useSpa, shouldGoto, topology, redactSecrets }) {
   let usedSpaNavigation = false;
@@ -174,6 +174,7 @@ export async function navigateExploreRoute(page, { targetUrl, normalizedKey, por
           actualPath: new URL(page.url()).pathname,
           reason: redactSecrets(spaNav.error).slice(0, 160),
         });
+        return { ok: true, usedSpaNavigation, routerError: true };
       }
     } else if (shouldGoto) {
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });

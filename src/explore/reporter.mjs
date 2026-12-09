@@ -1,4 +1,5 @@
 // @ts-check
+import { buildCommandResult, emitCommandResult } from '../core/outcome.mjs';
 import { renderCrossTenantDiffMarkdown } from './cross-tenant-diff.mjs';
 import { renderReconciliationMarkdown } from './reconcile.mjs';
 import { sanitizeUntrustedDomText } from './safety.mjs';
@@ -295,6 +296,7 @@ export function buildExploreCliSummary(topology, meta) {
     blockedAuthExchangeEndpoints: topology.blockedAuthExchangeEndpoints || [],
     suspectedReadQueryPosts,
     defectsCount: defectSummary.counts,
+    browserProperties: topology.browserProperties,
     firewallAbortedConsoleCount: Number(topology.firewallAbortedConsoleCount || 0),
   };
   if (meta.dryRun) return { ...base, dryRun: true };
@@ -329,4 +331,25 @@ export function buildExploreCliSummary(topology, meta) {
     consoleErrorsCount: topology.consoleErrors.length,
     blockedApiHosts: topology.blockedApiHosts,
   };
+}
+
+/**
+ * Apply the optional live property verdict consistently to dry runs and persisted reports.
+ * @param {Record<string, any>} data
+ * @param {string} summary
+ * @param {{asJson: boolean, lang: string, checkProperties: boolean}} options
+ * @param {string[]} [nextRecommendedActions]
+ */
+export function emitExploreResult(data, summary, { asJson, lang, checkProperties }, nextRecommendedActions = []) {
+  let exitCode = 0;
+  if (checkProperties) {
+    const status = data.browserProperties.status;
+    if (status !== 'satisfied') exitCode = status === 'violated' ? 1 : 2;
+    const note = lang === 'zh' ? `浏览器属性检查结果 ${status}` : `Browser properties: ${status}`;
+    summary += ` [${note}]`;
+    if (!asJson) console.log(note);
+  }
+  return emitCommandResult(buildCommandResult({
+    tool: 'explore', exitCode, summary, data: { ...data, ok: exitCode === 0, exitCode }, nextRecommendedActions,
+  }), { asJson });
 }
