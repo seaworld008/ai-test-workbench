@@ -398,6 +398,8 @@ export function createEmptySourceIndex(repoDir, repos) {
     layoutFile: /** @type {string | null} */ (null),
     apiModules: /** @type {Record<string, any>} */ ({}),
     controllerChains: /** @type {Record<string, any>} */ ({}),
+    phpFileInfos: /** @type {Record<string, any>} */ ({}),
+    phpTablePrefix: '',
   };
 }
 

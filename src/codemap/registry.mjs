@@ -5,6 +5,7 @@ import { BUILTIN_BACKEND_ADAPTERS } from './backend-adapters.mjs';
 import { convertBracketSegment, normalizeRoutePath, normalizeSlash } from './route-matcher.mjs';
 import { extractFrontendImportsAndApis } from './vue-api-extractor.mjs';
 import { extractVueRouterRoutes } from './vue-extractor.mjs';
+import { extractFastAdminFrontendData } from './php-frontend.mjs';
 
 const VIEW_EXTS = [
   '',
@@ -156,6 +157,11 @@ const BUILTIN_FRONTEND_ADAPTERS = [
         resolveImportCandidate,
       });
     },
+  },
+  {
+    id: 'php-fastadmin',
+    description: 'ThinkPHP/FastAdmin HTML view routes & Table.api.init backend JS APIs',
+    extract: extractFastAdminFrontendData,
   },
 ];
 

@@ -27,6 +27,7 @@ const CODE_EXTS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro',
   '.java', '.kt', '.py', '.php', '.go', '.prisma', '.sql', '.xml',
 ]);
+const PHP_VIEW_HTML_RE = /(?:^|\/)(?:application|app)\/[^/]+\/view\/.+\.html$/i;
 
 export const DEFAULT_MAX_SCAN_FILES = 10000;
 export const DEFAULT_PER_REPO_SCAN_FILES = 32000;
@@ -73,7 +74,7 @@ export function walkSourceFiles(rootDir, limit = DEFAULT_PER_REPO_SCAN_FILES) {
       } else if (entry.isFile()) {
         if (/\.min\.[mc]?js$/i.test(entry.name)) continue;
         const ext = path.extname(entry.name).toLowerCase();
-        if (CODE_EXTS.has(ext) || SPRING_CFG_FILE_RE.test(entry.name)) {
+        if (CODE_EXTS.has(ext) || SPRING_CFG_FILE_RE.test(entry.name) || PHP_VIEW_HTML_RE.test(childRel)) {
           out.push(path.join(dir, entry.name));
         }
       }

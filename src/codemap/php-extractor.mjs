@@ -5,6 +5,8 @@ import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 
 const SKIP_CTRL_METHODS = new Set(['__construct', '__destruct', '__call', '__callstatic', '_initialize', 'initialize', '_empty']);
+const FASTADMIN_BASE_CRUD_ACTIONS = ['index', 'add', 'edit', 'del', 'multi'];
+const FASTADMIN_CRUD_BASE_RE = /\bextends\s+(?:\\?app\\common\\controller\\)?Backend\b|\buse\s+\\?app\\admin\\library\\traits\\Backend\w*\b/;
 
 /** @param {unknown} raw @param {number} [maxLen] @returns {string} */
 function cleanMeta(raw, maxLen = 220) {
@@ -108,7 +110,7 @@ export function extractPhpEndpointsAndEntities(ctx) {
   const tablePrefix = String(ctx?.tablePrefix || '');
   const stripped = stripPhpComments(rawText);
 
-  /** @type {Array<{ method: string, path: string, file: string, framework: string, handler?: string }>} */
+  /** @type {Array<{ method: string, path: string, file: string, framework: string, handler?: string, aliasedPaths?: string[] }>} */
   const endpoints = [];
   /** @type {Array<{ table: string, file: string, source: string, className?: string }>} */
   const entities = [];
@@ -118,13 +120,20 @@ export function extractPhpEndpointsAndEntities(ctx) {
   const enums = [];
 
   const seenEp = new Set();
-  /** @param {string} method @param {string} routePath @param {string} framework @param {string} [handler] */
-  const pushEp = (method, routePath, framework, handler) => {
+  /** @param {string} method @param {string} routePath @param {string} framework @param {string} [handler] @param {string[]} [aliasedPaths] */
+  const pushEp = (method, routePath, framework, handler, aliasedPaths) => {
     const norm = normalizeRoutePath(routePath);
     const key = `${method} ${norm}`;
     if (!seenEp.has(key)) {
       seenEp.add(key);
-      endpoints.push({ method, path: norm, file: relFile, framework, ...(handler ? { handler } : {}) });
+      endpoints.push({
+        method,
+        path: norm,
+        file: relFile,
+        framework,
+        ...(handler ? { handler } : {}),
+        ...(aliasedPaths && aliasedPaths.length > 0 ? { aliasedPaths } : {}),
+      });
     }
   };
 
@@ -139,11 +148,26 @@ export function extractPhpEndpointsAndEntities(ctx) {
   const ctrlMatch = relFile.match(/(?:^|\/)(?:application|app)\/([a-z0-9_-]+)\/controller\/(.+)\.php$/i);
   if (ctrlMatch) {
     const mod = ctrlMatch[1].toLowerCase();
-    const ctrlSub = ctrlMatch[2].split('/').map((s) => s.toLowerCase()).join('/');
+    const rawSegs = ctrlMatch[2].split('/');
+    const ctrlSub = rawSegs.map((s) => s.toLowerCase()).join('/');
+    const ctrlSubSnake = rawSegs.map((s) => toSnakeCase(s)).join('/');
+    const hasSnakeAlias = ctrlSubSnake !== ctrlSub;
+    const seenActions = new Set();
+    /** @param {string} fnName */
+    const pushCtrlAction = (fnName) => {
+      const fnLower = fnName.toLowerCase();
+      if (seenActions.has(fnLower)) return;
+      seenActions.add(fnLower);
+      const aliases = hasSnakeAlias ? [normalizeRoutePath(`/${mod}/${ctrlSubSnake}/${fnLower}`)] : undefined;
+      pushEp('ANY', `/${mod}/${ctrlSub}/${fnLower}`, 'thinkphp', fnName, aliases);
+    };
     for (const fm of stripped.matchAll(/\bpublic\s+function\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)) {
       const fn = fm[1];
       if (SKIP_CTRL_METHODS.has(fn.toLowerCase()) || fn.startsWith('__')) continue;
-      pushEp('ANY', `/${mod}/${ctrlSub}/${fn.toLowerCase()}`, 'thinkphp', fn);
+      pushCtrlAction(fn);
+    }
+    if (FASTADMIN_CRUD_BASE_RE.test(stripped)) {
+      for (const baseAct of FASTADMIN_BASE_CRUD_ACTIONS) pushCtrlAction(baseAct);
     }
   }
 

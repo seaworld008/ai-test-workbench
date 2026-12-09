@@ -162,7 +162,7 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
     );
     for (const ch of chains.slice(0, 25)) {
       const parts = [
-        ch.viewFile ? `Vue(\`${ch.viewFile}\`)` : `Route(\`${ch.route}\`)`,
+        ch.viewFile ? (ch.viewFile.endsWith('.vue') ? `Vue(\`${ch.viewFile}\`)` : `View(\`${ch.viewFile}\`)`) : `Route(\`${ch.route}\`)`,
         `API(\`${ch.apiMethod || 'ANY'} ${ch.apiPath}${ch.apiFnName ? `#${ch.apiFnName}` : ''}\`)`,
         ch.controllerFile ? `Ctrl(\`${ch.controllerFile}${ch.controllerMethod ? `#${ch.controllerMethod}` : ''}\`)` : '',
         ch.serviceFiles?.length ? `Svc(\`${ch.serviceFiles.slice(0, 2).join(', ')}\`)` : '',

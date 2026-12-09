@@ -148,6 +148,14 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     const normP = normalizeRoutePath(be.path);
     const cm = cleanGraphStr(be.handler || be.methodName || (cf ? cbmMethodByCtrlRoute.get(`${cf}|${normP}`) || cbmMethodByCtrlRoute.get(cf) : '') || '', 120) || null;
     const rec = ensureApi(be.method || 'ANY', normP, cf, cm);
+    for (const ap of be.aliasedPaths || []) {
+      const normAp = normalizeRoutePath(cleanGraphStr(ap, 240));
+      if (!normAp) continue;
+      const list = keysByPath.get(normAp) || [];
+      const recKey = `${rec.method} ${rec.path}`;
+      if (!list.includes(recKey)) list.push(recKey);
+      keysByPath.set(normAp, list);
+    }
     if (cf) {
       const chain = javaDbChain.resolveChainForBackendFile(cf);
       for (const t of chain.tables) rec.linkedDbTables.add(t);
@@ -192,6 +200,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
   /** @type {Array<Record<string, any>>} */
   const serviceChains = [];
   const seenChain = new Set();
+  const chainedControllers = new Set();
 
   for (const entry of Object.values(routesObj)) {
     if (entry.stale) continue;
@@ -202,6 +211,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
         rec.linkedRoutes.add(entry.route);
         for (const sp of entry.coveringSpecs || []) rec.coveringSpecs.add(sp);
         if (rec.controllerFile && serviceChains.length < MAX_SERVICE_CHAINS) {
+          chainedControllers.add(rec.controllerFile);
           const chainKey = `${entry.route}|${k}|${rec.controllerFile}`;
           if (!seenChain.has(chainKey)) {
             seenChain.add(chainKey);
@@ -229,6 +239,40 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
         }
       }
     }
+  }
+
+  // Emit 1 representative chain for backend-only PHP controllers (e.g. REST /api controllers) with DB/model links
+  /** @type {Map<string, any>} */
+  const unlinkedPhpByCtrl = new Map();
+  for (const rec of apiMap.values()) {
+    const cf = rec.controllerFile;
+    if (!cf || !/\.php$/i.test(cf) || chainedControllers.has(cf)) continue;
+    const prev = unlinkedPhpByCtrl.get(cf);
+    if (!prev || (/\/index$/i.test(rec.path) && !/\/index$/i.test(prev.path)) || (!/\/index$/i.test(prev.path) && cmp(rec.path, prev.path) < 0)) {
+      unlinkedPhpByCtrl.set(cf, rec);
+    }
+  }
+  for (const cf of [...unlinkedPhpByCtrl.keys()].sort(cmp)) {
+    if (serviceChains.length >= MAX_SERVICE_CHAINS) break;
+    const rec = unlinkedPhpByCtrl.get(cf);
+    const ch = javaDbChain.resolveChainForBackendFile(cf);
+    if (ch.services.length === 0 && ch.mappers.length === 0 && ch.tables.length === 0) continue;
+    serviceChains.push({
+      route: rec.path,
+      viewFile: null,
+      apiMethod: rec.method,
+      apiPath: rec.path,
+      frontendApiFile: [...rec.frontendApiFiles].sort(cmp)[0] || null,
+      apiFnName: [...rec.frontendFnNames].sort(cmp)[0] || null,
+      controllerFile: cf,
+      controllerMethod: rec.controllerMethod,
+      serviceFiles: [...ch.services].sort(cmp),
+      feignFiles: [],
+      mapperFiles: [...ch.mappers].sort(cmp),
+      xmlFiles: [],
+      dbTables: [...new Set(ch.tables)].sort(cmp),
+      coveringSpecs: [...rec.coveringSpecs].sort(cmp),
+    });
   }
 
   for (const rec of apiMap.values()) {

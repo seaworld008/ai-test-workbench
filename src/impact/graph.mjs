@@ -4,6 +4,7 @@ import path from 'node:path';
 import { runProcess } from '../core/proc.mjs';
 import { canonicalFsPath, resolveGitRoot } from '../kernel/gate-kernel.mjs';
 import { addJavaAndXmlReverseEdges, isIgnoredWorkbenchArtifactPath } from './java-support.mjs';
+import { assignRepoLabels, remapMultiRepoFilePaths } from './path-remap.mjs';
 import {
   DEFAULT_PER_REPO_GRAPH_FILES,
   MAX_GRAPH_FILES,
@@ -14,7 +15,7 @@ import {
   stripPythonComments,
 } from './scanner.mjs';
 
-export { MAX_GRAPH_FILES, stripJsCommentsPreserveStrings, stripPythonComments };
+export { MAX_GRAPH_FILES, remapMultiRepoFilePaths, stripJsCommentsPreserveStrings, stripPythonComments };
 
 export const GLOBAL_INFRA_PATTERNS = [
   /(^|\/)package\.json$/i,
@@ -175,21 +176,6 @@ export function buildReverseImportGraph(repoDir, options = {}) {
   return reverse;
 }
 
-/** @param {string[]} repos */
-function assignRepoLabels(repos) {
-  const multi = repos.length > 1;
-  const used = new Set();
-  return repos.map((root) => {
-    const resolved = path.resolve(root);
-    if (!multi) return { root: resolved, realRoot: canonicalFsPath(resolved), label: '' };
-    const base = path.basename(resolved) || 'repo';
-    let label = base;
-    for (let n = 2; used.has(label); n += 1) label = `${base}-${n}`;
-    used.add(label);
-    return { root: resolved, realRoot: canonicalFsPath(resolved), label };
-  });
-}
-
 /**
  * Computes reverse transitive dependents for `startFile`, returning `Array<{ file, chain }>`.
  * @param {string} startFile
@@ -220,26 +206,34 @@ export function findTransitiveDependents(startFile, reverseGraph, maxDepth = 6) 
 
 /**
  * Queries changed & untracked paths relative to `gitRoot` once via `git -c core.quotePath=off ... -z`.
+ * When `qaGitRelPrefix` exists solely as an untracked QA workspace (zero tracked files under `qaGitRelPrefix`),
+ * untracked files inside it are excluded so initialized `<repo>/qa/` workspaces do not trigger false `infra-guard`.
  * @param {string} gitRoot
  * @param {string} [baseRef]
+ * @param {string} [qaGitRelPrefix]
  * @returns {Promise<{ ok: boolean, reason: string | null, rawFiles: string[], validBaseRef: boolean }>}
  */
-async function queryGitRootChangedPaths(gitRoot, baseRef = 'HEAD~1') {
+async function queryGitRootChangedPaths(gitRoot, baseRef = 'HEAD~1', qaGitRelPrefix = '') {
   /** @type {Set<string>} */
   const rawFiles = new Set();
-  const collectNul = (/** @type {string} */ stdout) => {
+  const collectNul = (/** @type {string} */ stdout, /** @type {((rel: string) => boolean) | undefined} */ skipFn = undefined) => {
     for (const raw of String(stdout || '').split('\0')) {
       const trimmed = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-      if (trimmed) rawFiles.add(trimmed);
+      if (trimmed && (!skipFn || !skipFn(trimmed))) rawFiles.add(trimmed);
     }
   };
+  const qaClean = String(qaGitRelPrefix || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  const checkUntrackedQa = Boolean(qaClean && !qaClean.startsWith('..') && !path.isAbsolute(qaClean));
 
   if (baseRef.startsWith('-')) return { ok: false, reason: 'Base ref must be a Git revision.', rawFiles: [], validBaseRef: false };
-  const [verifyRes, headCheck, wtDiffHead, untracked] = await Promise.all([
+  const [verifyRes, headCheck, wtDiffHead, untracked, trackedQaRes] = await Promise.all([
     baseRef ? runProcess('git', ['rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`], { cwd: gitRoot, timeoutMs: 5000 }) : Promise.resolve(null),
     runProcess('git', ['-c', 'core.quotePath=off', 'rev-parse', '--verify', 'HEAD'], { cwd: gitRoot, timeoutMs: 5000 }),
     runProcess('git', ['-c', 'core.quotePath=off', 'diff', '--name-only', '-z', 'HEAD', '--'], { cwd: gitRoot, timeoutMs: 8000 }),
     runProcess('git', ['-c', 'core.quotePath=off', 'ls-files', '--others', '--exclude-standard', '-z'], { cwd: gitRoot, timeoutMs: 8000 }),
+    checkUntrackedQa
+      ? runProcess('git', ['-c', 'core.quotePath=off', 'ls-files', '-z', '--', qaClean], { cwd: gitRoot, timeoutMs: 5000 })
+      : Promise.resolve(null),
   ]);
 
   const sha = verifyRes?.code === 0 ? verifyRes.stdout.trim() : '';
@@ -255,7 +249,10 @@ async function queryGitRootChangedPaths(gitRoot, baseRef = 'HEAD~1') {
     const wtDiff = await runProcess('git', ['-c', 'core.quotePath=off', 'diff', '--name-only', '-z'], { cwd: gitRoot, timeoutMs: 8000 });
     if (wtDiff.code === 0) collectNul(wtDiff.stdout);
   }
-  if (untracked.code === 0) collectNul(untracked.stdout);
+  const skipUntrackedQa = Boolean(checkUntrackedQa && trackedQaRes?.code === 0 && trackedQaRes.stdout.length === 0);
+  if (untracked.code === 0) {
+    collectNul(untracked.stdout, skipUntrackedQa ? (rel) => rel === qaClean || rel.startsWith(`${qaClean}/`) : undefined);
+  }
 
   if (!validBaseRef && rawFiles.size === 0) {
     return {
@@ -272,18 +269,20 @@ async function queryGitRootChangedPaths(gitRoot, baseRef = 'HEAD~1') {
  * Collects changed & untracked files via `git -c core.quotePath=off ... -z`, filtering workbench state & report artifacts.
  * @param {string} repoDir
  * @param {string} [baseRef]
- * @param {{ qaRelPrefix?: string }} [options]
+ * @param {{ qaRelPrefix?: string, qaDir?: string }} [options]
  */
 export async function collectGitChangedFiles(repoDir, baseRef = 'HEAD~1', options = {}) {
   const gitRoot = resolveGitRoot(repoDir);
   if (!gitRoot) {
     return { ok: false, reason: 'Target is not a git repository.', files: /** @type {string[]} */ ([]), validBaseRef: false };
   }
-  const queried = await queryGitRootChangedPaths(gitRoot, baseRef);
+  const realRepoDir = canonicalFsPath(repoDir);
+  const absQa = options.qaDir ? canonicalFsPath(options.qaDir) : (options.qaRelPrefix ? path.resolve(realRepoDir, options.qaRelPrefix) : '');
+  const qaGitRelPrefix = absQa ? path.relative(gitRoot, absQa).replace(/\\/g, '/').replace(/\/+$/, '') : '';
+  const queried = await queryGitRootChangedPaths(gitRoot, baseRef, qaGitRelPrefix);
   if (!queried.ok) {
     return { ok: false, reason: queried.reason, files: [], validBaseRef: false };
   }
-  const realRepoDir = canonicalFsPath(repoDir);
   /** @type {Set<string>} */
   const files = new Set();
   for (const trimmed of queried.rawFiles) {
@@ -303,7 +302,7 @@ export async function collectGitChangedFiles(repoDir, baseRef = 'HEAD~1', option
  * any sub-repo (such as `qa/**` or root manifests) relative to `gitRoot`.
  * @param {string[]} repos
  * @param {string} [baseRef]
- * @param {{ qaRelPrefix?: string }} [options]
+ * @param {{ qaRelPrefix?: string, qaDir?: string }} [options]
  */
 export async function collectMultiRepoGitChangedFiles(repos, baseRef = 'HEAD~1', options = {}) {
   if (repos.length <= 1) return collectGitChangedFiles(repos[0], baseRef, options);
@@ -324,14 +323,19 @@ export async function collectMultiRepoGitChangedFiles(repos, baseRef = 'HEAD~1',
     byGitRoot.set(gitRoot, arr);
   }
 
+  const qaRelPrefix = options.qaRelPrefix || '';
+  const absQa = options.qaDir ? canonicalFsPath(options.qaDir) : '';
   const rootEntries = [...byGitRoot.entries()];
-  const rootResults = await Promise.all(rootEntries.map(([gitRoot]) => queryGitRootChangedPaths(gitRoot, baseRef)));
+  const rootResults = await Promise.all(
+    rootEntries.map(([gitRoot]) => {
+      const qaGitRel = absQa ? path.relative(gitRoot, absQa).replace(/\\/g, '/').replace(/\/+$/, '') : qaRelPrefix;
+      return queryGitRootChangedPaths(gitRoot, baseRef, qaGitRel);
+    })
+  );
   if (rootResults.some((r) => !r.ok)) {
     const firstErr = rootResults.find((r) => !r.ok);
     return { ok: false, reason: firstErr?.reason || 'One or more source repos are not git repositories.', files: [], validBaseRef: false };
   }
-
-  const qaRelPrefix = options.qaRelPrefix || '';
   /** @type {string[]} */
   const merged = [];
 
@@ -365,78 +369,4 @@ export async function collectMultiRepoGitChangedFiles(repos, baseRef = 'HEAD~1',
     files: [...new Set(merged)].sort(),
     validBaseRef: rootResults.every((r) => r.validBaseRef),
   };
-}
-
-/**
- * Remaps explicit `--files` / `options.files` paths for multi-repo / shared-`.git` monorepo workspaces
- * into `<repoLabel>/<innerPath>` (matching `collectMultiRepoGitChangedFiles` / `buildReverseImportGraph`).
- * @param {string[] | undefined | null} rawFiles
- * @param {string[] | undefined | null} repos
- * @param {string} [effectiveRepoDir]
- * @returns {string[]}
- */
-export function remapMultiRepoFilePaths(rawFiles, repos, effectiveRepoDir = '') {
-  const input = Array.isArray(rawFiles) ? rawFiles : [];
-  if (!Array.isArray(repos) || repos.length <= 1) return [...input];
-  const uniqueRepos = [...new Set(repos.filter(Boolean).map((r) => path.resolve(r)))];
-  if (uniqueRepos.length <= 1) return [...input];
-
-  const realEffective = effectiveRepoDir ? canonicalFsPath(effectiveRepoDir) : '';
-  const baseDirsSet = new Set(realEffective ? [realEffective] : []);
-  const entries = assignRepoLabels(uniqueRepos).map(({ root, realRoot, label }) => {
-    const gitRoot = resolveGitRoot(root);
-    const realGitRoot = gitRoot ? canonicalFsPath(gitRoot) : '';
-    if (realGitRoot) baseDirsSet.add(realGitRoot);
-    /** @type {string[]} */
-    const relPrefixes = [];
-    for (const baseDir of [realEffective, realGitRoot]) {
-      if (!baseDir) continue;
-      const rel = path.relative(baseDir, realRoot).replace(/\\/g, '/').replace(/\/+$/, '');
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !relPrefixes.includes(rel)) relPrefixes.push(rel);
-    }
-    return { realRoot: realRoot.replace(/\\/g, '/').replace(/\/+$/, ''), label, relPrefixes };
-  });
-
-  const knownLabels = new Set(entries.map((e) => e.label));
-  const entriesByRealRoot = [...entries].sort((a, b) => b.realRoot.length - a.realRoot.length);
-  const prefixRules = entries
-    .flatMap((e) => e.relPrefixes.map((prefix) => ({ prefix, label: e.label })))
-    .sort((a, b) => b.prefix.length - a.prefix.length);
-  const baseDirs = [...baseDirsSet];
-  const isWin = process.platform === 'win32';
-  const eqOrStarts = (/** @type {string} */ a, /** @type {string} */ b) =>
-    isWin ? a.toLowerCase() === b.toLowerCase() || a.toLowerCase().startsWith(`${b.toLowerCase()}/`) : a === b || a.startsWith(`${b}/`);
-  const remapRel = (/** @type {string} */ relNorm) => {
-    const hit = prefixRules.find((r) => eqOrStarts(relNorm, r.prefix));
-    if (!hit) return relNorm;
-    const inner = relNorm.length === hit.prefix.length ? '' : relNorm.slice(hit.prefix.length + 1);
-    return inner ? `${hit.label}/${inner}` : hit.label;
-  };
-
-  /** @type {string[]} */
-  const out = [];
-  for (const raw of input) {
-    const trimmed = String(raw || '').trim();
-    if (!trimmed) continue;
-    const norm = trimmed.replace(/\\/g, '/').replace(/^\.\//, '');
-    if (!norm) continue;
-    const slashIdx = norm.indexOf('/');
-    if (slashIdx > 0 && knownLabels.has(norm.slice(0, slashIdx))) { out.push(norm); continue; }
-    if (path.isAbsolute(trimmed)) {
-      const realRaw = canonicalFsPath(trimmed).replace(/\\/g, '/');
-      const rootHit = entriesByRealRoot.find((e) => eqOrStarts(realRaw, e.realRoot));
-      if (rootHit) {
-        const inner = realRaw.length === rootHit.realRoot.length ? '' : realRaw.slice(rootHit.realRoot.length + 1);
-        out.push(inner ? `${rootHit.label}/${inner}` : rootHit.label);
-        continue;
-      }
-      const baseHit = baseDirs
-        .map((b) => path.relative(b, realRaw).replace(/\\/g, '/').replace(/^\.\//, ''))
-        .find((rel) => rel && !rel.startsWith('..') && !path.isAbsolute(rel));
-      out.push(baseHit ? remapRel(baseHit) : norm);
-      continue;
-    }
-    out.push(remapRel(norm));
-  }
-  return out;
 }
