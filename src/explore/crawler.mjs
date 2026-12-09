@@ -6,6 +6,7 @@ import { isLoopbackHttpUrl, loadRuntimeConfig } from '../core/runtime-config.mjs
 import { redactSecrets } from '../core/redact.mjs';
 import {
   capturePageSnapshot,
+  evictSpaViewCaches,
   expandCollapsedMenus,
   explorePageTabs,
   exploreSafeReadonlyDialogs,
@@ -13,18 +14,20 @@ import {
 import { attachExploreObservers } from './observers.mjs';
 import {
   PORTAL_CIRCUIT_BREAKER_REASON,
-  detectBlockedPortalAuthExchange,
+  collectBlockedAuthExchangeEndpoints,
   discoverPortalSwitcherOptions,
   shouldTripPortalUnauthorizedBreaker,
-  switchPortalOption,
+  traverseCandidatePortals,
 } from './portal-switcher.mjs';
 import {
+  MAX_EXPLORE_PAGES,
   classifyActionSafety,
   createStratifiedRouteQueue,
-  detectPageArchetype,
   isNonCrawlableSystemRoute,
   sanitizeUntrustedDomText,
 } from './safety.mjs';
+import { buildCrawledPageEntry, createInitialTopology } from './topology-builder.mjs';
+import { runScrollRestorationProbe } from './scroll-probe.mjs';
 import { navigateExploreRoute, waitPageSettled } from './transition-wait.mjs';
 
 /** @param {string} filePath */
@@ -40,7 +43,7 @@ function loadJsonIfValid(filePath) {
 /**
  * Runs a bounded, strictly read-only multi-portal crawl inside a Playwright browser instance.
  * Enforces HTTP/WebSocket egress & mutation firewalls and captures topology + redacted ARIA snapshots.
- * @param {{ browser: any, safety: any, guardConfig: any, sessionData: any, userAuthPath: string, maxPages: number, exploreTabs: boolean, exploreDialogs: boolean, explorePortals: boolean, maxTabsPerPage: number, maxDialogsPerPage: number, maxPortals: number, entryPath: string }} params
+ * @param {{ browser: any, safety: any, guardConfig: any, sessionData: any, userAuthPath: string, maxPages: number, exploreTabs: boolean, exploreDialogs: boolean, explorePortals: boolean, maxTabsPerPage: number, maxDialogsPerPage: number, maxPortals: number, entryPath: string, portalMode?: string, maxPagesPerPortal?: number, probeScroll?: boolean, evictCacheEvery?: number }} params
  */
 export async function executeExploreCrawl({
   browser,
@@ -56,15 +59,25 @@ export async function executeExploreCrawl({
   maxDialogsPerPage,
   maxPortals,
   entryPath,
+  portalMode = 'sampled',
+  maxPagesPerPortal,
+  probeScroll = false,
+  evictCacheEvery = 15,
 }) {
   const baseOrigin = new URL(safety.baseURL).origin;
   const exploredAt = new Date().toISOString();
   const snapshotId = `exp_${crypto.randomBytes(6).toString('hex')}`;
-  const topology = {
+  const isFullPortalMode = portalMode === 'full' || Number(maxPagesPerPortal || 0) > 0;
+  const effectivePerPortalCap = isFullPortalMode
+    ? Math.max(1, Math.min(MAX_EXPLORE_PAGES, Number(maxPagesPerPortal || maxPages)))
+    : maxPages;
+  const globalPageCap = isFullPortalMode
+    ? Math.min(MAX_EXPLORE_PAGES * Math.max(1, maxPortals), effectivePerPortalCap * Math.max(1, maxPortals))
+    : maxPages;
+  const topology = createInitialTopology({
     snapshotId,
     baseURL: safety.baseURL,
     exploredAt,
-    readOnly: true,
     maxPages,
     exploreOptions: {
       exploreTabs,
@@ -73,29 +86,11 @@ export async function executeExploreCrawl({
       maxTabsPerPage,
       maxDialogsPerPage,
       maxPortals,
+      portalMode: isFullPortalMode ? 'full' : 'sampled',
+      ...(maxPagesPerPortal ? { maxPagesPerPortal: Number(maxPagesPerPortal) } : {}),
+      probeScroll: Boolean(probeScroll),
     },
-    techStack: /** @type {string[]} */ ([]),
-    authKeyNames: /** @type {string[]} */ ([]),
-    portals: /** @type {Array<{ name: string, mode: string, id?: string | number, abortedReason?: string | null, notes?: string }>} */ ([]),
-    portalCircuitBreakers: /** @type {Array<{ portal: string, abortedReason: string, detail: string }>} */ ([]),
-    pages: /** @type {Array<{ portal: string, route: string, actualPath: string, component?: string | null, title: string, breadcrumbs: string[], tableHeaders: string[], hasTable: boolean, tableRowCount: number, filterLabels: string[], buttons: string[], tabs: string[], tabsExplored: string[], dialogsExplored: any[], readonlyButtons: string[], mutationButtons: string[], apisObserved: string[], hasPasswordInput: boolean, hasChart: boolean, a11y: any, ariaSnapshot: string | null, archetype: string }>} */ ([]),
-    brokenRoutes: /** @type {Array<{ portal: string, route: string, actualPath: string | null, reason: string }>} */ ([]),
-    endpoints: /** @type {Array<{ method: string, endpoint: string, status: number }>} */ ([]),
-    blockedWriteRequests: /** @type {Array<{ method: string, endpoint: string, reason: string | null, suspectedReadQueryPost?: boolean }>} */ ([]),
-    blockedApiHosts: /** @type {string[]} */ ([]),
-    jsonCaptures: /** @type {Array<{ method: string, pathname: string, status: number, sample: unknown }>} */ ([]),
-    envelopeErrors: /** @type {Array<{ route: string, method: string, endpoint: string, httpStatus: number, code: number | null, message: string | null }>} */ ([]),
-    queryAnomalies: /** @type {Array<{ route: string, detail: string, endpoint: string }>} */ ([]),
-    duplicateWaterfalls: /** @type {Array<{ route: string, endpoint: string, count: number }>} */ ([]),
-    consoleErrors: /** @type {Array<{ route: string, message: string }>} */ ([]),
-    firewallAbortedConsoleCount: 0,
-    authRequired: false,
-    loginRoute: /** @type {string | null} */ (null),
-    authRedirectCount: 0,
-    authRedirectRoutes: /** @type {string[]} */ ([]),
-    serverErrors: /** @type {string[]} */ ([]),
-    waitNotes: /** @type {Array<{ route: string, stage: string, note: string }>} */ ([]),
-  };
+  });
 
   /** @type {Record<string, any>} */
   const contextOpts = {
@@ -153,10 +148,13 @@ export async function executeExploreCrawl({
     let effectivePortalBudget = portalPageBudget;
     let consecutiveAuthRedirects = 0;
     let capturedAuthPortalOnce = false;
-    /** @type {{ selector: string | null, options: string[] }} */
+    let scrollProbedInPortal = false;
+    /** @type {Record<string, { module?: string, title?: string }>} */
+    const routeMetaMap = {};
+    /** @type {{ selector: string | null, options: string[], currentPortalTitle?: string }} */
     let switcherInfo = { selector: null, options: [] };
 
-    while (routeQueue.size() > 0 && topology.pages.length < maxPages && crawledInPortal < effectivePortalBudget) {
+    while (routeQueue.size() > 0 && topology.pages.length < globalPageCap && crawledInPortal < effectivePortalBudget) {
       const nextRoute = routeQueue.dequeue();
       if (!nextRoute) break;
       const targetUrl = new URL(nextRoute, safety.baseURL).toString();
@@ -197,21 +195,28 @@ export async function executeExploreCrawl({
       }
 
       const snap = await capturePageSnapshot(page);
+      Object.assign(routeMetaMap, snap.routeMeta || {});
+      const routeErrors = typeof observers.getRouteErrors === 'function' ? observers.getRouteErrors() : { pageErrors: [], consoleErrors: [] };
+      const allRouteRuntimeErrors = [...(routeErrors.pageErrors || []), ...(routeErrors.consoleErrors || [])];
+      const missingModuleErr = allRouteRuntimeErrors.find((e) => /Cannot find module/i.test(e));
 
       if (
-        crawledInPortal > 0 &&
-        snap.actualPath &&
-        snap.actualPath !== expectedPathname &&
-        !/\/(login|signin|sso|auth|401|403)\b/i.test(snap.actualPath)
+        (crawledInPortal > 0 &&
+          snap.actualPath &&
+          snap.actualPath !== expectedPathname &&
+          !/\/(login|signin|sso|auth|401|403)\b/i.test(snap.actualPath)) ||
+        missingModuleErr
       ) {
-        const alreadyLogged = topology.brokenRoutes.some((b) => b.portal === portalLabel && b.route === normalizedKey);
-        if (!alreadyLogged) {
+        const existingBr = topology.brokenRoutes.find((b) => b.portal === portalLabel && b.route === normalizedKey);
+        if (!existingBr) {
           topology.brokenRoutes.push({
             portal: portalLabel,
             route: normalizedKey,
             actualPath: snap.actualPath,
-            reason: `Expected pathname "${expectedPathname}" but browser remained on "${snap.actualPath}"`,
+            reason: missingModuleErr || `Expected pathname "${expectedPathname}" but browser remained on "${snap.actualPath}"`,
           });
+        } else if (missingModuleErr && !/Cannot find module/i.test(existingBr.reason || '')) {
+          existingBr.reason = `${existingBr.reason}; ${missingModuleErr}`;
         }
       }
 
@@ -241,7 +246,7 @@ export async function executeExploreCrawl({
           });
         }
         const plannedExtraPortals = Math.min(Math.max(0, maxPortals - 1), switcherInfo.options.length);
-        if (plannedExtraPortals > 0 && maxPages > plannedExtraPortals + 1) {
+        if (!isFullPortalMode && plannedExtraPortals > 0 && maxPages > plannedExtraPortals + 1) {
           effectivePortalBudget = Math.max(1, Math.floor(maxPages / (1 + plannedExtraPortals)));
         }
       }
@@ -256,32 +261,21 @@ export async function executeExploreCrawl({
 
       const readonlyButtons = snap.buttons.filter((b) => classifyActionSafety(b) === 'readonly');
       const mutationButtons = snap.buttons.filter((b) => classifyActionSafety(b) === 'mutation');
+      const rMeta = routeMetaMap[expectedPathname] || routeMetaMap[normalizedKey] || null;
 
-      const pageEntry = {
-        portal: portalLabel,
-        route: normalizedKey,
-        actualPath: snap.actualPath,
-        component: snap.component || null,
-        title: snap.title,
-        breadcrumbs: snap.breadcrumbs,
-        tableHeaders: snap.tableHeaders,
-        hasTable: snap.hasTable,
-        tableRowCount: snap.tableRowCount,
-        filterLabels: snap.filterLabels,
-        buttons: snap.buttons,
-        tabs: snap.tabs,
+      const pageEntry = buildCrawledPageEntry({
+        portalLabel,
+        rMeta,
+        normalizedKey,
+        snap,
+        allRouteRuntimeErrors,
         tabsExplored,
         dialogsExplored,
         readonlyButtons,
         mutationButtons,
         apisObserved,
-        hasPasswordInput: snap.hasPasswordInput,
-        hasChart: snap.hasChart,
-        a11y: snap.a11y,
-        ariaSnapshot: ariaSnapshot ? ariaSnapshot.slice(0, 4000) : null,
-        archetype: '',
-      };
-      pageEntry.archetype = detectPageArchetype(pageEntry);
+        ariaSnapshot,
+      });
 
       const landedOnLogin =
         Boolean(snap.actualPath) &&
@@ -357,60 +351,56 @@ export async function executeExploreCrawl({
       enqueueLinks(snap.primaryLinks || snap.discoveredLinks, 'primary');
       enqueueLinks(snap.secondaryLinks || [], 'secondary');
       enqueueLinks(snap.fallbackLinks || [], 'fallback');
+
+      if (probeScroll && !scrollProbedInPortal && crawledInPortal >= 1 && !landedOnLogin && !missingModuleErr) {
+        const portalPages = topology.pages.filter((p) => p.portal === portalLabel && p.route !== normalizedKey);
+        const adjacent = portalPages[0]?.route || null;
+        if (adjacent) {
+          const probe = await runScrollRestorationProbe(page, { portalLabel, currentRoute: normalizedKey, adjacentRoute: adjacent, topology });
+          if (probe) {
+            topology.scrollProbeResults.push(probe);
+            scrollProbedInPortal = true;
+          }
+        }
+      }
+      if (evictCacheEvery > 0 && crawledInPortal > 0 && crawledInPortal % evictCacheEvery === 0) {
+        await evictSpaViewCaches(page);
+      }
     }
 
     return { crawledInPortal, switcherInfo, abortedReason };
   };
 
-  const primaryRes = await crawlPortalContext('default', entryPath, maxPages, true);
+  const primaryRes = await crawlPortalContext('default', entryPath, effectivePerPortalCap, true);
 
   if (
     explorePortals &&
     primaryRes.switcherInfo.selector &&
     primaryRes.switcherInfo.options.length > 0 &&
-    topology.pages.length < maxPages
+    topology.pages.length < globalPageCap
   ) {
     const candidatePortals = primaryRes.switcherInfo.options.slice(0, Math.max(0, maxPortals - 1));
-    const perPortalBudget = Math.max(1, Math.floor((maxPages - topology.pages.length) / Math.max(1, candidatePortals.length)));
-    for (const optionLabel of candidatePortals) {
-      if (topology.pages.length >= maxPages) break;
-      const beforeBlockedCount = topology.blockedWriteRequests.length;
-      const switched = await switchPortalOption(page, primaryRes.switcherInfo.selector, optionLabel);
-      if (switched) {
-        await waitPageSettled(page, `portal:${optionLabel}`, topology);
-        await observers.awaitRouteTelemetry();
-        const blockedAuth = detectBlockedPortalAuthExchange(topology.blockedWriteRequests, beforeBlockedCount);
-        if (blockedAuth.tripped) {
-          topology.portalCircuitBreakers.push({
-            portal: optionLabel,
-            abortedReason: PORTAL_CIRCUIT_BREAKER_REASON,
-            detail: `Blocked auth/token-exchange POST ${blockedAuth.endpoint}`,
-          });
-          portalMap.set(`switcher-option:${optionLabel}`, {
-            name: sanitizeUntrustedDomText(optionLabel),
-            mode: 'portal-aborted',
-            abortedReason: PORTAL_CIRCUIT_BREAKER_REASON,
-            notes: `Circuit-breaker tripped on blocked auth exchange (${blockedAuth.endpoint}).`,
-          });
-          continue;
-        }
-        const afterSwitchPath = new URL(page.url()).pathname + new URL(page.url()).search;
-        const subRes = await crawlPortalContext(optionLabel, afterSwitchPath, perPortalBudget, false);
-        portalMap.set(`switcher-option:${optionLabel}`, {
-          name: sanitizeUntrustedDomText(optionLabel),
-          mode: subRes.abortedReason ? 'portal-aborted' : 'portal-explored',
-          ...(subRes.abortedReason ? { abortedReason: subRes.abortedReason } : {}),
-          notes: subRes.abortedReason
-            ? `Circuit-breaker tripped (${subRes.abortedReason}) after ${subRes.crawledInPortal} route(s).`
-            : `Switched via ${primaryRes.switcherInfo.selector}; explored ${subRes.crawledInPortal} route(s).`,
-        });
-      }
-    }
+    const perPortalBudget = isFullPortalMode
+      ? effectivePerPortalCap
+      : Math.max(1, Math.floor((maxPages - topology.pages.length) / Math.max(1, candidatePortals.length)));
+    await traverseCandidatePortals({
+      page,
+      switcherInfo: primaryRes.switcherInfo,
+      candidatePortals,
+      perPortalBudget,
+      globalPageCap,
+      topology,
+      portalMap,
+      observers,
+      waitPageSettled,
+      crawlPortalContext,
+    });
   }
 
   topology.techStack = [...stackSet];
   topology.authKeyNames = [...authKeysSet];
   topology.blockedApiHosts = observers.getBlockedApiHosts();
+  topology.blockedAuthExchangeEndpoints = collectBlockedAuthExchangeEndpoints(topology.blockedWriteRequests);
   topology.portals =
     portalMap.size > 0
       ? [...portalMap.values()]

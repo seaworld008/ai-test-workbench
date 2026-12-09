@@ -2,7 +2,19 @@
 
 > [English Changelog](./CHANGELOG.en.md) · [简体中文主文档](./README.md) · [v5→v6 升级指南](./docs/upgrade.md) · [v6 重构评估报告](./docs/review/v6-refactor-assessment.md)
 
-本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
+本日志遵循 [Keep a Changelog](https://keepachangelog.com/en.1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
+
+## [6.9.6] - 2026-12-09
+
+### Added
+
+- **多租户全量只读探索与 SPA 过渡治理**：为 `explore`（及 MCP 工具 `aitest_explore`）新增 `--portal-mode <sampled|full>`、`--max-pages-per-portal <n>`（默认单页 1..500）、`--max-portals` 上限扩展至 `20`，以及 `--probe-scroll`（可选跨路由滚动位置恢复与 `<keep-alive>` / `tagsView/delAllViews` 周期性缓存回收 [`src/explore/scroll-probe.mjs`](src/explore/scroll-probe.mjs)）；新增 `waitForPortalSwitchSettled` 等待 `/loading` / `/redirect` 中间态完成、`/console` `.page .list .item` 卡片切换发现，以及每路由 `module`/`paginationTotal`/`emptyStateText`/`errorToasts`/`kpiSummary`/`pageErrors` -> `brokenRoutes`（`Cannot find module` 关联）提取。
+- **自动缺陷分诊（P1/P2/P3）、跨租户隔离矩阵与静态图谱双向对账**：新增 [`src/explore/triage.mjs`](src/explore/triage.mjs) 生成脱敏且经提示词注入隔离的 `reports/defects/explore-findings-<snapshotId>.md`；新增 [`src/explore/cross-tenant-diff.mjs`](src/explore/cross-tenant-diff.mjs) 在探索 `>=2` 个门户上下文时于 `specs/system-overview.md` 自动生成第 6 节「跨租户 / 多端对比与数据隔离矩阵」；新增 [`src/explore/reconcile.mjs`](src/explore/reconcile.mjs) 生成第 7 节「源码图谱 ↔ 运行时动态双向对账」（路由覆盖率、网关前缀裁剪后的 API 覆盖率与缺失懒加载模块源定位）。
+- **外部拓扑摄入与 AST 门禁合规冒烟草案**：新增 [`src/explore/import-topology.mjs`](src/explore/import-topology.mjs)（`--import-topology <path>`）支持将外部只读拓扑 JSON 标准化、脱敏并复用全套分级/跨租户对比/CodeMap 对账流水线（缺失文件或违规/生产 `baseURL` 统一按 `exitCode=2` fail-closed 阻断）；新增 [`src/explore/smoke-draft.mjs`](src/explore/smoke-draft.mjs)（`--emit-smoke-draft`）产出可通过 `AITEST-G101..G118` AST 门禁的只读巡检草案；抽离 [`src/explore/topology-builder.mjs`](src/explore/topology-builder.mjs) 保持全模块 `<= 450 LOC`（新增 [`test/unit/v696-multitenant-explore.test.mjs`](test/unit/v696-multitenant-explore.test.mjs) 覆盖单元、Mock 切换器、实测回环 SPA 爬虫、AST 门禁与 CDP 恢复）。
+
+### Fixed
+
+- **`auth-login --cdp-url` 不可达结构化恢复**：[`src/auth-login.mjs`](src/auth-login.mjs) 在 `connectOverCDP` 连接失败时捕获原始传输错误并输出结构化 `CDP_UNREACHABLE` 阻断信封及中英文可恢复指引（不引入 `node:os` / `mkdtempSync`，不抓取用户 Cookie）。
 
 ## [6.9.5] - 2026-12-09
 

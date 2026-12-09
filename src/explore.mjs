@@ -8,7 +8,10 @@ import { loadWorkbenchConfig } from './core/config.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { resolvePlaywrightPackage } from './core/playwright-resolve.mjs';
 import { loadRuntimeConfig } from './core/runtime-config.mjs';
+import { buildCrossTenantDiff } from './explore/cross-tenant-diff.mjs';
 import { executeExploreCrawl } from './explore/crawler.mjs';
+import { loadImportedTopology } from './explore/import-topology.mjs';
+import { reconcileExploreWithCodeMap } from './explore/reconcile.mjs';
 import {
   buildExploreCliSummary,
   generatePageAriaSpecMarkdown,
@@ -17,20 +20,23 @@ import {
 } from './explore/reporter.mjs';
 import { writeInferredApiSchemas } from './explore/schema-inferrer.mjs';
 import {
-  DEFAULT_EXPLORE_PAGES, MAX_EXPLORE_PAGES, classifyActionSafety, createStratifiedRouteQueue,
+  DEFAULT_EXPLORE_PAGES, MAX_EXPLORE_PAGES, MAX_EXPLORE_PORTALS, classifyActionSafety, createStratifiedRouteQueue,
   detectEnvelopeBusinessError, detectPageArchetype, detectUrlQueryAnomalies, evaluateExploreRequestSafety,
   extractVueDynamicRoutes, isSafeReadonlyDialogTrigger, redactEndpointUrl, routeToSafeSlug, sanitizeUntrustedDomText,
 } from './explore/safety.mjs';
+import { generateExploreSmokeDraft } from './explore/smoke-draft.mjs';
+import { buildExploreDefectSummary, classifyConsoleError, generateExploreDefectsMarkdown } from './explore/triage.mjs';
 import {
   DEFAULT_BLOCKED_ENDPOINTS, compileBlockedEndpointRules, evaluateTargetSafety,
   loadMergedQaEnv, parseCsvList, parseLowerCsvList,
 } from './origin-guard.mjs';
 
 export {
-  DEFAULT_EXPLORE_PAGES, MAX_EXPLORE_PAGES, classifyActionSafety, createStratifiedRouteQueue,
-  detectEnvelopeBusinessError, detectPageArchetype, detectUrlQueryAnomalies, evaluateExploreRequestSafety,
-  extractVueDynamicRoutes, generatePageAriaSpecMarkdown, generateSystemOverviewMarkdown, isSafeReadonlyDialogTrigger,
-  redactEndpointUrl, sanitizeUntrustedDomText,
+  DEFAULT_EXPLORE_PAGES, MAX_EXPLORE_PAGES, MAX_EXPLORE_PORTALS, buildCrossTenantDiff, buildExploreDefectSummary,
+  classifyActionSafety, classifyConsoleError, createStratifiedRouteQueue, detectEnvelopeBusinessError,
+  detectPageArchetype, detectUrlQueryAnomalies, evaluateExploreRequestSafety, extractVueDynamicRoutes,
+  generateExploreDefectsMarkdown, generateExploreSmokeDraft, generatePageAriaSpecMarkdown, generateSystemOverviewMarkdown,
+  isSafeReadonlyDialogTrigger, loadImportedTopology, reconcileExploreWithCodeMap, redactEndpointUrl, sanitizeUntrustedDomText,
 };
 
 /** @param {string} filePath */
@@ -79,6 +85,18 @@ export async function runExploreCommand(options = {}) {
   /** @type {Record<string, string>} */
   const overrides = {};
   if (options.baseUrl) overrides.TEST_BASE_URL = options.baseUrl;
+  /** @type {any} */
+  let importedTopology = null;
+  if (options.importTopology) {
+    try {
+      importedTopology = loadImportedTopology(path.resolve(String(options.importTopology)));
+    } catch (err) {
+      return failExplore(2, `[Import Topology Failed] ${/** @type {Error} */ (err).message}`);
+    }
+  }
+  if (!overrides.TEST_BASE_URL && importedTopology?.baseURL) {
+    overrides.TEST_BASE_URL = importedTopology.baseURL;
+  }
   const mergedEnv = loadMergedQaEnv(qaDir, { ...process.env, ...overrides });
   if (!mergedEnv.TEST_BASE_URL && runtimeCfgRes.config?.baseURL) {
     mergedEnv.TEST_BASE_URL = runtimeCfgRes.config.baseURL;
@@ -89,21 +107,16 @@ export async function runExploreCommand(options = {}) {
     return failExplore(2, `[Target Guard Blocked] ${errs[0]}`, errs.map((e) => `[Target Guard Blocked] ${e}`));
   }
 
-  const pwPkg = resolvePlaywrightPackage(qaDir);
-  if (!pwPkg) {
-    return failExplore(
-      1,
-      lang === 'zh' ? `在 ${qaDir} 中未找到 playwright 包，请先安装依赖。` : `playwright package not found in ${qaDir}. Install dependencies first.`
-    );
-  }
-
   const maxPages = Math.max(1, Math.min(MAX_EXPLORE_PAGES, Number(options.maxPages || DEFAULT_EXPLORE_PAGES)));
+  const maxPortals = Math.max(1, Math.min(MAX_EXPLORE_PORTALS, Number(options.maxPortals ?? 3)));
+  const portalMode = options.portalMode === 'full' ? 'full' : 'sampled';
+  const maxPagesPerPortal = options.maxPagesPerPortal ? Math.max(1, Math.min(MAX_EXPLORE_PAGES, Number(options.maxPagesPerPortal))) : undefined;
+  const probeScroll = Boolean(options.probeScroll);
   const exploreTabs = options.exploreTabs !== false;
   const exploreDialogs = options.exploreDialogs !== false;
   const explorePortals = options.explorePortals !== false;
   const maxTabsPerPage = Math.max(0, Math.min(12, Number(options.maxTabsPerPage ?? 6)));
   const maxDialogsPerPage = Math.max(0, Math.min(5, Number(options.maxDialogsPerPage ?? 2)));
-  const maxPortals = Math.max(1, Math.min(5, Number(options.maxPortals ?? 3)));
   const entryPath = resolveExploreEntryPath(safety.baseURL, options.entryPath);
   const userAuthPath = path.join(qaDir, 'playwright', '.auth', 'user.json');
   const sessionData = loadJsonIfValid(path.join(qaDir, 'playwright', '.auth', 'session.json'));
@@ -122,18 +135,28 @@ export async function runExploreCommand(options = {}) {
     abortThirdPartyHosts: parseLowerCsvList(mergedEnv.TEST_ABORT_THIRD_PARTY_HOSTS ?? ''),
   };
 
-  const { chromium } = await import(pathToFileURL(pwPkg).href);
-  const browser = await chromium.launch({ headless: true });
-
+  /** @type {Record<string, any>} */
   let topology;
-  try {
-    topology = await executeExploreCrawl({
-      browser, safety, guardConfig, sessionData, userAuthPath,
-      maxPages, exploreTabs, exploreDialogs, explorePortals, maxTabsPerPage, maxDialogsPerPage, maxPortals, entryPath,
-    });
-  } finally {
-    await browser.close();
+  if (importedTopology) {
+    topology = importedTopology;
+  } else {
+    const pwPkg = resolvePlaywrightPackage(qaDir);
+    if (!pwPkg) {
+      return failExplore(1, lang === 'zh' ? `在 ${qaDir} 中未找到 playwright 包，请先安装依赖。` : `playwright package not found in ${qaDir}. Install dependencies first.`);
+    }
+    const { chromium } = await import(pathToFileURL(pwPkg).href);
+    const browser = await chromium.launch({ headless: true });
+    try {
+      topology = await executeExploreCrawl({
+        browser, safety, guardConfig, sessionData, userAuthPath,
+        maxPages, exploreTabs, exploreDialogs, explorePortals, maxTabsPerPage, maxDialogsPerPage,
+        maxPortals, entryPath, portalMode, maxPagesPerPortal, probeScroll,
+      });
+    } finally {
+      await browser.close();
+    }
   }
+  topology.crossTenantDiff = buildCrossTenantDiff(topology);
 
   if (options.dryRun) {
     const drySummary = buildExploreCliSummary(topology, { entryPath, dryRun: true });
@@ -148,28 +171,53 @@ export async function runExploreCommand(options = {}) {
   }
 
   const reportsDir = path.join(qaDir, 'reports');
+  const defectsDir = path.join(reportsDir, 'defects');
   const specsDir = path.join(qaDir, 'specs');
   const pagesSpecDir = path.join(specsDir, 'pages');
-  fs.mkdirSync(reportsDir, { recursive: true });
+  fs.mkdirSync(defectsDir, { recursive: true });
   fs.mkdirSync(pagesSpecDir, { recursive: true });
 
   const topologyPath = path.join(reportsDir, 'system-topology.json');
   const overviewPath = path.join(specsDir, 'system-overview.md');
+  const defectsReportPath = path.join(defectsDir, `explore-findings-${topology.snapshotId}.md`);
   const schemaOut = writeInferredApiSchemas(qaDir, topology.jsonCaptures || [], topology);
-  const { jsonCaptures: _omitCaptures, ...persistedTopology } = topology;
+  const { jsonCaptures: _omitCaptures, ...restTopology } = topology;
+  /** @type {Record<string, any>} */
+  const persistedTopology = restTopology;
   fs.writeFileSync(topologyPath, JSON.stringify(persistedTopology, null, 2) + '\n', 'utf8');
+
+  const codeMapSync = await syncLivingCodeMap(qaDir, { lang, syncImpact: !options.noSyncImpact });
+  const loadedMap = loadJsonIfValid(codeMapSync.codeMapPath);
+  persistedTopology.reconciliation = reconcileExploreWithCodeMap(persistedTopology, loadedMap);
+  if (persistedTopology.reconciliation) {
+    fs.writeFileSync(topologyPath, JSON.stringify(persistedTopology, null, 2) + '\n', 'utf8');
+  }
   fs.writeFileSync(overviewPath, generateSystemOverviewMarkdown(persistedTopology, lang), 'utf8');
+  fs.writeFileSync(defectsReportPath, generateExploreDefectsMarkdown(persistedTopology, lang), 'utf8');
 
   for (const p of topology.pages) {
     fs.writeFileSync(path.join(pagesSpecDir, `${routeToSafeSlug(p.route)}.md`), generatePageAriaSpecMarkdown(p, lang), 'utf8');
   }
+  let smokeDraftPath = null;
+  if (options.emitSmokeDraft) {
+    smokeDraftPath = path.join(specsDir, 'generated-explore-smoke.spec.ts.draft');
+    fs.writeFileSync(smokeDraftPath, generateExploreSmokeDraft(persistedTopology, { lang }), 'utf8');
+  }
 
-  const codeMapSync = await syncLivingCodeMap(qaDir, { lang, syncImpact: !options.noSyncImpact });
   const summary = {
-    ...buildExploreCliSummary(persistedTopology, { entryPath, topologyPath, overviewPath, pagesSpecDir, codeMapSync }),
+    ...buildExploreCliSummary(persistedTopology, {
+      entryPath, topologyPath, overviewPath, pagesSpecDir, codeMapSync, defectsReportPath, ...(smokeDraftPath ? { smokeDraftPath } : {}),
+    }),
     apiSchemasPath: schemaOut.outPath,
     apiSchemasCount: schemaOut.count,
   };
+  const nextActions = [];
+  if (summary.blockedAuthExchangeEndpoints.length > 0) {
+    nextActions.push(`Review read-only safety of ${summary.blockedAuthExchangeEndpoints.join(', ')} and add to EXPLORE_SAFE_POST_PATHS to enable multi-tenant crawling.`);
+  }
+  if (summary.defectsCount.p1 > 0) {
+    nextActions.push(`Inspect ${summary.defectsCount.p1} P1 finding(s) in ${defectsReportPath}.`);
+  }
 
   if (!asJson) {
     console.log(
@@ -199,6 +247,7 @@ export async function runExploreCommand(options = {}) {
       tool: 'explore', outcome: 'pass', ok: true, exitCode: 0,
       summary: `Explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s), map rev #${codeMapSync.revision})`,
       data: summary,
+      nextRecommendedActions: nextActions,
     }),
     { asJson }
   );

@@ -1,5 +1,8 @@
 // @ts-check
+import { renderCrossTenantDiffMarkdown } from './cross-tenant-diff.mjs';
+import { renderReconciliationMarkdown } from './reconcile.mjs';
 import { sanitizeUntrustedDomText } from './safety.mjs';
+import { buildExploreDefectSummary } from './triage.mjs';
 
 /**
  * @param {{ route: string, title?: string, archetype?: string, ariaSnapshot?: string | null, readonlyButtons?: string[], mutationButtons?: string[], tabs?: string[], dialogsExplored?: Array<{ trigger?: string, title?: string, navigatedTo?: string }>, apisObserved?: string[] }} pageInfo
@@ -33,8 +36,8 @@ export function generatePageAriaSpecMarkdown(pageInfo, lang = 'zh') {
 }
 
 /**
- * @typedef {{ route: string, title?: string, breadcrumbs?: string[], tableHeaders?: string[], filterLabels?: string[], readonlyButtons?: string[], mutationButtons?: string[], tableRowCount?: number | null, archetype?: string, tabsExplored?: any[], dialogsExplored?: any[], a11y?: { hasMainLandmark?: boolean, hasH1?: boolean, inputsMissingLabel?: number } | null }} OverviewPage
- * @typedef {{ baseURL?: string, snapshotId?: string, exploredAt?: string, readOnly?: boolean, maxPages?: number, techStack?: string[], authKeyNames?: string[], authRequired?: boolean, loginRoute?: string | null, authRedirectCount?: number, authRedirectRoutes?: string[], firewallAbortedConsoleCount?: number, portals?: Array<{ name: string, mode?: string, id?: string | number, abortedReason?: string | null, notes?: string }>, pages?: OverviewPage[], endpoints?: Array<{ method: string, endpoint: string, status: number }>, consoleErrors?: Array<{ route?: string, message?: string } | string>, serverErrors?: string[], envelopeErrors?: Array<{ route?: string, method?: string, endpoint?: string, httpStatus?: number, code?: number | null, message?: string | null }>, brokenRoutes?: Array<{ route: string, actualPath?: string | null, reason?: string }>, blockedWriteRequests?: Array<{ method?: string, endpoint?: string, reason?: string | null, suspectedReadQueryPost?: boolean }>, blockedApiHosts?: string[] }} ExploreTopology
+ * @typedef {{ portal?: string, module?: string | null, route: string, title?: string, breadcrumbs?: string[], tableHeaders?: string[], filterLabels?: string[], readonlyButtons?: string[], mutationButtons?: string[], tableRowCount?: number | null, paginationTotal?: string | null, emptyStateText?: string | null, errorToasts?: string[], pageErrors?: string[], archetype?: string, tabsExplored?: any[], dialogsExplored?: any[], a11y?: { hasMainLandmark?: boolean, hasH1?: boolean, inputsMissingLabel?: number } | null }} OverviewPage
+ * @typedef {{ baseURL?: string, snapshotId?: string, exploredAt?: string, readOnly?: boolean, imported?: boolean, maxPages?: number, techStack?: string[], authKeyNames?: string[], authRequired?: boolean, loginRoute?: string | null, authRedirectCount?: number, authRedirectRoutes?: string[], firewallAbortedConsoleCount?: number, portals?: Array<{ name: string, mode?: string, id?: string | number, abortedReason?: string | null, notes?: string }>, pages?: OverviewPage[], endpoints?: Array<{ method: string, endpoint: string, status: number }>, consoleErrors?: Array<{ route?: string, message?: string } | string>, serverErrors?: string[], envelopeErrors?: Array<{ route?: string, method?: string, endpoint?: string, httpStatus?: number, code?: number | null, message?: string | null }>, brokenRoutes?: Array<{ route: string, actualPath?: string | null, reason?: string }>, blockedWriteRequests?: Array<{ method?: string, endpoint?: string, reason?: string | null, suspectedReadQueryPost?: boolean }>, blockedAuthExchangeEndpoints?: string[], blockedApiHosts?: string[], scrollProbeResults?: any[], crossTenantDiff?: any, reconciliation?: any }} ExploreTopology
  * @param {ExploreTopology} topology
  * @param {string} [lang]
  */
@@ -48,6 +51,10 @@ export function generateSystemOverviewMarkdown(topology, lang = 'zh') {
   const envelopeErrors = Array.isArray(topology?.envelopeErrors) ? topology.envelopeErrors : [];
   const brokenRoutes = Array.isArray(topology?.brokenRoutes) ? topology.brokenRoutes : [];
   const blockedWrites = Array.isArray(topology?.blockedWriteRequests) ? topology.blockedWriteRequests : [];
+  const blockedAuthExchanges = Array.isArray(topology?.blockedAuthExchangeEndpoints)
+    ? topology.blockedAuthExchangeEndpoints
+    : [];
+  const defectSummary = buildExploreDefectSummary(topology);
   const suspectedReadQueryPosts = [
     ...new Set(
       blockedWrites
@@ -90,6 +97,11 @@ export function generateSystemOverviewMarkdown(topology, lang = 'zh') {
               `- **疑似只读查询型 POST 提示**：拦截了命名类似查询的 POST 端点 ${suspectedReadQueryPosts.slice(0, 6).map((ep) => `\`${ep}\``).join(', ')}；经人工确认无副作用后，可加入 \`EXPLORE_SAFE_POST_PATHS\` 放行深度探索。`,
             ]
           : []),
+        ...(blockedAuthExchanges.length > 0
+          ? [
+              `- **多租户换票接口提示**：切换子租户时拦截了认证换票 POST ${blockedAuthExchanges.map((ep) => `\`${ep}\``).join(', ')}；人工确认只读无副作用后可将该路径加入 \`EXPLORE_SAFE_POST_PATHS\` 以解锁自动切校漫游。`,
+            ]
+          : []),
       ]
     : [
         `- **Target URL**: \`${topology.baseURL || 'unknown'}\``,
@@ -111,6 +123,11 @@ export function generateSystemOverviewMarkdown(topology, lang = 'zh') {
         ...(suspectedReadQueryPosts.length > 0
           ? [
               `- **Suspected Read-Only Query POST Hint**: Blocked POST endpoint(s) matching read-query naming (${suspectedReadQueryPosts.slice(0, 6).map((ep) => `\`${ep}\``).join(', ')}); after human verification of zero side-effects, allow via \`EXPLORE_SAFE_POST_PATHS\`.`,
+            ]
+          : []),
+        ...(blockedAuthExchanges.length > 0
+          ? [
+              `- **Multi-Tenant Auth-Exchange Hint**: Blocked portal-switch token-exchange POST ${blockedAuthExchanges.map((ep) => `\`${ep}\``).join(', ')}; after verifying read-only safety, add to \`EXPLORE_SAFE_POST_PATHS\` to enable multi-tenant crawling.`,
             ]
           : []),
       ];
@@ -147,8 +164,9 @@ export function generateSystemOverviewMarkdown(topology, lang = 'zh') {
     const a11ySummary = p.a11y
       ? `main=${p.a11y.hasMainLandmark ? 'Y' : 'N'}, h1=${p.a11y.hasH1 ? 'Y' : 'N'}, noLabel=${p.a11y.inputsMissingLabel ?? 0}`
       : '-';
+    const rowInfo = p.paginationTotal ? `${p.tableRowCount ?? 0} (${p.paginationTotal})` : (p.tableRowCount ?? '-');
     lines.push(
-      `| \`${p.route}\` | ${label.replace(/\|/g, '\\|')} | \`${p.archetype || 'content-page'}\` | ${schema.replace(/\|/g, '\\|')} | R:[${roBtns}] / M:[${mutBtns}] | ${p.tableRowCount ?? '-'} | ${a11ySummary} |`
+      `| \`${p.route}\` | ${label.replace(/\|/g, '\\|')} | \`${p.archetype || 'content-page'}\` | ${schema.replace(/\|/g, '\\|')} | R:[${roBtns}] / M:[${mutBtns}] | ${rowInfo} | ${a11ySummary} |`
     );
   }
   lines.push('');
@@ -166,23 +184,26 @@ export function generateSystemOverviewMarkdown(topology, lang = 'zh') {
     lines.push('');
   }
 
-  lines.push(isZh ? '## 4. 预存异常、断链路由与架构改进线索' : '## 4. Pre-existing Runtime Errors, Broken Routes & Architecture Gaps', '');
-  if (consoleErrors.length === 0 && serverErrors.length === 0 && envelopeErrors.length === 0 && brokenRoutes.length === 0) {
+  lines.push(isZh ? '## 4. 预存异常、断链路由与缺陷分级摘要' : '## 4. Pre-existing Runtime Errors, Broken Routes & Triage Summary', '');
+  lines.push(
+    isZh
+      ? `- **缺陷分级统计**：P1 \`${defectSummary.counts.p1}\` / P2 \`${defectSummary.counts.p2}\` / P3 \`${defectSummary.counts.p3}\`（合计 \`${defectSummary.counts.total}\` 项）`
+      : `- **Defect Triage Totals**: P1=\`${defectSummary.counts.p1}\`, P2=\`${defectSummary.counts.p2}\`, P3=\`${defectSummary.counts.p3}\` (total=\`${defectSummary.counts.total}\`)`
+  );
+  if (consoleErrors.length === 0 && serverErrors.length === 0 && envelopeErrors.length === 0 && brokenRoutes.length === 0 && defectSummary.counts.total === 0) {
     lines.push(isZh ? '- 未发现 Console `error`、断链路由、HTTP `5xx` 或包裹业务异常响应。' : '- Zero Console errors, broken routes, HTTP 5xx, or envelope errors recorded.', '');
   } else {
     for (const br of brokenRoutes.slice(0, 20)) {
-      lines.push(`- [Broken Route] expected \`${br.route}\` -> actual \`${br.actualPath || 'failed'}\` (${br.reason || 'navigation mismatch'})`);
+      lines.push(`- [P1 Broken Route] expected \`${br.route}\` -> actual \`${br.actualPath || 'failed'}\` (${br.reason || 'navigation mismatch'})`);
     }
     for (const ee of envelopeErrors.slice(0, 20)) {
       lines.push(`- [Envelope Code ${ee.code}] \`${ee.route || '/'}\` \`${ee.method} ${ee.endpoint}\` (HTTP ${ee.httpStatus}): ${String(ee.message || '').slice(0, 140)}`);
     }
-    for (const err of consoleErrors.slice(0, 20)) {
-      const route = typeof err === 'string' ? '/' : err.route || '/';
-      const msg = typeof err === 'string' ? err : err.message || err;
-      lines.push(`- [Console Error] \`${route}\`: ${String(msg).slice(0, 180)}`);
+    for (const d of [...defectSummary.p1, ...defectSummary.p2, ...defectSummary.p3].filter((x) => x.kind !== 'broken-route' && x.kind !== 'envelope-error').slice(0, 20)) {
+      lines.push(`- [${d.severity} ${d.kind}] \`${d.route}\` (${d.count}x): ${String(d.signature || '').slice(0, 160)}`);
     }
     for (const srv of serverErrors.slice(0, 20)) {
-      lines.push(`- [HTTP 5xx] \`${srv}\``);
+      lines.push(`- [P1 HTTP 5xx] \`${srv}\``);
     }
     lines.push('');
   }
@@ -217,6 +238,12 @@ export function generateSystemOverviewMarkdown(topology, lang = 'zh') {
     );
   }
   lines.push('');
+  if (topology?.crossTenantDiff) {
+    lines.push(renderCrossTenantDiffMarkdown(topology.crossTenantDiff, lang));
+  }
+  if (topology?.reconciliation) {
+    lines.push(renderReconciliationMarkdown(topology.reconciliation, lang));
+  }
   return lines.join('\n');
 }
 
@@ -239,11 +266,12 @@ export function resolveExploreEntryPath(baseURL, explicitEntryPath) {
 /**
  * Builds the uniform `--json` CLI summary envelope for `explore`.
  * @param {any} topology
- * @param {{ entryPath: string, dryRun?: boolean, topologyPath?: string, overviewPath?: string, pagesSpecDir?: string, codeMapSync?: any }} meta
+ * @param {{ entryPath: string, dryRun?: boolean, topologyPath?: string, overviewPath?: string, pagesSpecDir?: string, codeMapSync?: any, defectsReportPath?: string, smokeDraftPath?: string }} meta
  */
 export function buildExploreCliSummary(topology, meta) {
   const tabsExploredCount = topology.pages.reduce((/** @type {number} */ s, /** @type {any} */ p) => s + (p.tabsExplored?.length || 0), 0);
   const dialogsExploredCount = topology.pages.reduce((/** @type {number} */ s, /** @type {any} */ p) => s + (p.dialogsExplored?.length || 0), 0);
+  const defectSummary = buildExploreDefectSummary(topology);
   const suspectedReadQueryPosts = [
     ...new Set(
       (topology.blockedWriteRequests || [])
@@ -264,7 +292,9 @@ export function buildExploreCliSummary(topology, meta) {
     dialogsExploredCount,
     endpointsCount: topology.endpoints.length,
     blockedWritesCount: topology.blockedWriteRequests.length,
+    blockedAuthExchangeEndpoints: topology.blockedAuthExchangeEndpoints || [],
     suspectedReadQueryPosts,
+    defectsCount: defectSummary.counts,
     firewallAbortedConsoleCount: Number(topology.firewallAbortedConsoleCount || 0),
   };
   if (meta.dryRun) return { ...base, dryRun: true };
@@ -277,6 +307,22 @@ export function buildExploreCliSummary(topology, meta) {
     codeMapPath: meta.codeMapSync?.codeMapPath,
     systemMapMdPath: meta.codeMapSync?.systemMapMdPath,
     revision: meta.codeMapSync?.revision,
+    defectsReportPath: meta.defectsReportPath,
+    smokeDraftPath: meta.smokeDraftPath,
+    crossTenantSummary: topology.crossTenantDiff
+      ? {
+          portalCount: topology.crossTenantDiff.portalCount,
+          asymmetricFailuresCount: topology.crossTenantDiff.asymmetricFailures.length,
+          sharedVarianceCount: topology.crossTenantDiff.sharedRouteDiffs.length,
+        }
+      : null,
+    reconciliationSummary: topology.reconciliation
+      ? {
+          routeCoveragePct: topology.reconciliation.routeCoveragePct,
+          apiCoveragePct: topology.reconciliation.apiCoveragePct,
+          brokenModulesCount: topology.reconciliation.brokenModuleDiagnostics.length,
+        }
+      : null,
     portalsCount: topology.portals.length,
     brokenRoutesCount: topology.brokenRoutes.length,
     envelopeErrorsCount: topology.envelopeErrors.length,

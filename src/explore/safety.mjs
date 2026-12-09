@@ -4,6 +4,7 @@ import { redactSecrets } from '../core/redact.mjs';
 
 export const MAX_EXPLORE_PAGES = 500;
 export const DEFAULT_EXPLORE_PAGES = 60;
+export const MAX_EXPLORE_PORTALS = 20;
 
 const MUTATION_LABEL_RE =
   /(新增|添加|创建|新建|修改|编辑|更新|删除|移除|清空|导入|导出|审核|审批|通过|驳回|停用|启用|发布|退费|退款|缴费|支付|下单|提交|发送|获取验证码|退出|注销|取消|保存|重置密码|create|add|new|edit|update|save|delete|remove|import|export|approve|reject|audit|disable|enable|publish|refund|pay|submit|send|logout|sign[ \t]{0,8}out)/i;
@@ -264,26 +265,34 @@ export function detectEnvelopeBusinessError(httpStatus, body) {
 }
 
 /**
- * Extracts navigable static paths AND inherited hidden paths from Vue Router / Vuex permission trees.
+ * Extracts navigable static paths, inherited hidden paths, and module/title metadata from Vue Router / Vuex permission trees.
  * Child routes under a `hidden: true` parent inherit hidden status (`WB-P1-04`), and system error/utility
  * routes (`/401`, `/403`, `/404`, `/500`, `/redirect/**`, `/loading`) are filtered out.
  * @param {Array<any>} routeTrees
- * @returns {{ routes: string[], hiddenRoutes: string[] }}
+ * @returns {{ routes: string[], hiddenRoutes: string[], routeMeta: Record<string, { module?: string, title?: string }> }}
  */
 export function extractVueRouteInventory(routeTrees = []) {
   /** @type {Set<string>} */
   const out = new Set();
   /** @type {Set<string>} */
   const hiddenOut = new Set();
-  /** @param {any[]} routes @param {string} [prefix] @param {boolean} [parentHidden] */
-  const walk = (routes, prefix = '', parentHidden = false) => {
+  /** @type {Record<string, { module?: string, title?: string }>} */
+  const routeMeta = {};
+  /** @param {any[]} routes @param {string} [prefix] @param {boolean} [parentHidden] @param {string} [topModule] */
+  const walk = (routes, prefix = '', parentHidden = false, topModule = '') => {
     for (const r of routes || []) {
       if (!r) continue;
       const isHidden = parentHidden || Boolean(r.hidden || r.meta?.hidden);
       const rawPath = typeof r.path === 'string' ? r.path.trim() : '';
+      const rawTitle = typeof r.meta?.title === 'string' && r.meta.title.trim()
+        ? r.meta.title.trim()
+        : typeof r.name === 'string' && r.name.trim()
+          ? r.name.trim()
+          : '';
+      const nextModule = topModule || rawTitle;
       if (!rawPath || rawPath.includes('*') || rawPath.includes(':') || /^https?:\/\//i.test(rawPath)) {
         if (Array.isArray(r.children) && r.children.length > 0 && !rawPath.includes(':')) {
-          walk(r.children, prefix, isHidden);
+          walk(r.children, prefix, isHidden, nextModule);
         }
         continue;
       }
@@ -292,16 +301,22 @@ export function extractVueRouteInventory(routeTrees = []) {
         hiddenOut.add(full);
       }
       if (Array.isArray(r.children) && r.children.length > 0) {
-        walk(r.children, full, isHidden);
+        walk(r.children, full, isHidden, nextModule);
       } else if (full && full !== '/' && !isHidden && !isNonCrawlableSystemRoute(full)) {
         out.add(full);
+        if (!routeMeta[full] && (nextModule || rawTitle)) {
+          routeMeta[full] = {
+            ...(nextModule ? { module: sanitizeUntrustedDomText(nextModule).slice(0, 40) } : {}),
+            ...(rawTitle ? { title: sanitizeUntrustedDomText(rawTitle).slice(0, 60) } : {}),
+          };
+        }
       }
     }
   };
   for (const tree of routeTrees) {
-    if (Array.isArray(tree)) walk(tree, '', false);
+    if (Array.isArray(tree)) walk(tree, '', false, '');
   }
-  return { routes: [...out], hiddenRoutes: [...hiddenOut] };
+  return { routes: [...out], hiddenRoutes: [...hiddenOut], routeMeta };
 }
 
 /**

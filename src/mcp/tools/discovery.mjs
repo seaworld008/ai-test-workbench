@@ -1,5 +1,5 @@
 // @ts-check
-import { MAX_EXPLORE_PAGES } from '../../explore/safety.mjs';
+import { MAX_EXPLORE_PAGES, MAX_EXPLORE_PORTALS } from '../../explore/safety.mjs';
 import { executeDoctorReadOnlyFastPath, executeMcpHubReadOnlyFastPath } from './fast-paths.mjs';
 import { ASYNC_JOB_PROPS, pushBool, pushOpt } from './shared.mjs';
 
@@ -178,30 +178,16 @@ export const DISCOVERY_TOOLS = [
         qaDir: { type: 'string', description: 'Optional QA subdirectory name or path' },
         baseUrl: { type: 'string', description: 'Allowlisted staging or local base URL' },
         entryPath: { type: 'string', description: 'Starting route path (default: /)' },
-        maxPages: {
-          type: 'integer',
-          minimum: 1,
-          maximum: MAX_EXPLORE_PAGES,
-          description: `Maximum routes to crawl across portals (1..${MAX_EXPLORE_PAGES})`,
-        },
-        explorePortals: {
-          type: 'boolean',
-          description: 'Discover & traverse multi-portal / tenant switcher drawers (default: true)',
-        },
-        exploreTabs: {
-          type: 'boolean',
-          description: 'Click read-only intra-page tabs to inspect sub-views (default: true)',
-        },
-        exploreDialogs: {
-          type: 'boolean',
-          description: 'Open & close strictly read-only detail/preview dialogs & drawers (default: true)',
-        },
-        maxPortals: {
-          type: 'integer',
-          minimum: 1,
-          maximum: 5,
-          description: 'Maximum portal/tenant contexts to explore (1..5, default: 3)',
-        },
+        maxPages: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PAGES, description: `Maximum routes to crawl across portals (1..${MAX_EXPLORE_PAGES})` },
+        explorePortals: { type: 'boolean', description: 'Discover & traverse multi-portal / tenant switcher drawers (default: true)' },
+        exploreTabs: { type: 'boolean', description: 'Click read-only intra-page tabs to inspect sub-views (default: true)' },
+        exploreDialogs: { type: 'boolean', description: 'Open & close strictly read-only detail/preview dialogs & drawers (default: true)' },
+        maxPortals: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PORTALS, description: `Maximum portal/tenant contexts to explore (1..${MAX_EXPLORE_PORTALS}, default: 3)` },
+        portalMode: { type: 'string', enum: ['sampled', 'full'], description: 'Multi-tenant traversal strategy: sampled (fast cap) or full (per-portal exhaustive budget)' },
+        maxPagesPerPortal: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PAGES, description: `Maximum routes crawled per portal when portalMode=full (1..${MAX_EXPLORE_PAGES})` },
+        probeScroll: { type: 'boolean', description: 'Run read-only scroll position restoration probe across routes (default: false)' },
+        importTopology: { type: 'string', description: 'Optional external read-only exploration topology JSON path to ingest and reconcile' },
+        emitSmokeDraft: { type: 'boolean', description: 'Emit read-only Playwright ARIA smoke draft file under specs/ (default: false)' },
         noSyncImpact: { type: 'boolean', description: 'Skip synchronizing inferred route impact mappings' },
         dryRun: { type: 'boolean', description: 'Explore in memory without writing local files' },
         lang: { type: 'string', enum: ['zh', 'en'], description: 'Output language code (zh or en)' },
@@ -226,9 +212,14 @@ export const DISCOVERY_TOOLS = [
       pushOpt(a, '--entry-path', args.entryPath);
       pushOpt(a, '--max-pages', args.maxPages);
       pushOpt(a, '--max-portals', args.maxPortals);
+      pushOpt(a, '--portal-mode', args.portalMode);
+      pushOpt(a, '--max-pages-per-portal', args.maxPagesPerPortal);
       if (args.explorePortals === false) a.push('--no-explore-portals');
       if (args.exploreTabs === false) a.push('--no-explore-tabs');
       if (args.exploreDialogs === false) a.push('--no-explore-dialogs');
+      pushBool(a, '--probe-scroll', args.probeScroll);
+      pushOpt(a, '--import-topology', args.importTopology);
+      pushBool(a, '--emit-smoke-draft', args.emitSmokeDraft);
       pushBool(a, '--no-sync-impact', args.noSyncImpact);
       pushBool(a, '--dry-run', args.dryRun);
       return a;

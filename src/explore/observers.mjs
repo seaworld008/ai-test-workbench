@@ -177,13 +177,19 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
   /** @type {Set<string>} */
   const seenAnomalyKeys = new Set();
   let routeUnauthorized = false;
+  /** @type {string[]} */
+  let routePageErrors = [];
+  /** @type {string[]} */
+  let routeConsoleErrors = [];
   /** @type {Set<Promise<void>>} */
   const pendingJsonChecks = new Set();
 
   page.on('pageerror', (/** @type {any} */ err) => {
+    const cleanMsg = redactSecrets(err?.message || String(err));
+    routePageErrors.push(cleanMsg);
     topology.consoleErrors.push({
       route: activeRouteLabel,
-      message: redactSecrets(err?.message || String(err)),
+      message: cleanMsg,
     });
   });
 
@@ -195,6 +201,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
         topology.firewallAbortedConsoleCount += 1;
         return;
       }
+      routeConsoleErrors.push(text);
       topology.consoleErrors.push({
         route: activeRouteLabel,
         message: text,
@@ -292,6 +299,11 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
       activeRouteLabel = routeLabel;
       routeApiCounts = new Map();
       routeUnauthorized = false;
+      routePageErrors = [];
+      routeConsoleErrors = [];
+    },
+    getRouteErrors() {
+      return { pageErrors: [...routePageErrors], consoleErrors: [...routeConsoleErrors] };
     },
     async awaitRouteTelemetry() {
       if (pendingJsonChecks.size === 0) return;
