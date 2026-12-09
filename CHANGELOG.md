@@ -4,6 +4,17 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.4] - 2026-12-09
+
+### Fixed
+
+- **默认 `<repo>/qa` 布局新鲜度自污染回归修复（A1）**：新增 `src/core/workbench-paths.mjs`（`isIgnoredWorkbenchArtifactPath`，并在 `src/impact/java-support.mjs` 复导出）；在 `src/codemap/evolution.mjs` 中为 `collectRepoRevisions`、`buildMapSnapshot` 与 `assessMapFreshness` 增加 `excludePaths`（`git status --porcelain=v1` 使用 `:(exclude,literal)` pathspec）及工作区脏状态指纹 `dirtyFingerprint`（发现未排除脏改动时 `fail-closed`，兼容缺少该字段的旧快照）；在 `src/codemap/sync.mjs` 与 `src/mcp/resources.mjs` 传入解析后的 `qaDir` 并校验 `dirtyFingerprint`，消除 default `<repo>/qa` 初始化与 `--blast` 查询后的恒定 `unknown` / 假 `fresh` 问题（新增 `test/unit/map-freshness-self-dirt.test.mjs` 并在默认 `<repo>/qa` 真实多栈仓库回归验证 `fresh -> fresh(blast) -> stale -> fresh` 闭环）。
+- **G104 强门禁泛化「可信响应派生值」识别（A2）**：在 `src/kernel/gate/symbol-helpers.mjs`、`src/kernel/gate/symbol-table.mjs`、`src/kernel/gate/lattice-helpers.mjs` 与 `src/kernel/gate/lattice.mjs` 中新增 `collectStrictDestructuredIds`、`getStrictConstInit`（含 `let`/`var`/非测试函数参数遮蔽防护）与 `isTrustedResponseDerived` / `isTrustedExpectApiContractCall`，统一识别解构赋值、辅助函数传参及链式派生自 `APIResponse` 的断言对象，消除合规 API 契约测试中的误报，同时严守 `test.fail()` / `test.skip()` / 字面量永真断言阻断（扩展 `test/unit/response-membership.test.mjs` 并通过 `sync:vendor` 同步镜像）。
+
+### Documentation
+
+- **文档与运维指引补强（A3）**：在 `docs/governance{,.en}.md` 与 `docs/troubleshooting{,.en}.md` 中补充 `gh attestation verify` 必需的 `--predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1` 与 `aitest_explore` 安全写白名单说明；更新 `templates/playwright-qa/.env.example`；在 `docs/adr/0007-external-code-graph-engine{,.en}.md` 补全真实仓库冷/热加载与回退实测数据；新增 `docs/review/v6.9.4-fix-plan-2026-12{,.en}.md` 治理修复方案与执行台账。
+
 ## [6.9.3] - 2026-12-08
 
 - 修复代码图谱侧车分页与不完整索引的处理。索引存在缺口时保留查询结果，Diff-Impact 回退到更宽的测试范围。
