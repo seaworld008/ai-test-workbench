@@ -4,6 +4,12 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en.1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.7] - 2026-12-09
+
+### Added
+
+- 只读浏览器探索引入 Bombadil 的属性检查思路，持续检查主文档 HTTP 状态是否低于 400，以及页面是否出现未捕获的 JavaScript 异常。JSON 和缺陷报告保留每项属性的违反次数和首次反例。通过 `explore --check-properties` 或 MCP 参数 `checkProperties: true` 启用退出码判定，违反属性返回 1，现场证据不足返回 2。
+
 ## [6.9.6] - 2026-12-09
 
 ### Added

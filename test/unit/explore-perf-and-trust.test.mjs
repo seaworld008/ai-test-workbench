@@ -31,6 +31,7 @@ test('attachExploreObservers enforces WS/HTTP firewalls, filters self-inflicted 
   let initFn = null;
 
   const mockPage = {
+    url: () => 'https://staging.example.internal/overview/platform',
     on(evt, fn) {
       listeners.set(evt, fn);
     },

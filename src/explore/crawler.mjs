@@ -173,6 +173,7 @@ export async function executeExploreCrawl({
         topology,
         redactSecrets,
       });
+      if (!navResult.ok || navResult.routerError) observers.properties.navigationFailed();
       if (!navResult.ok) continue;
 
       await waitPageSettled(page, normalizedKey, topology, {
@@ -412,5 +413,5 @@ export async function executeExploreCrawl({
           },
         ];
 
-  return topology;
+  return { ...topology, browserProperties: observers.properties.finish(topology.pages.length) };
 }

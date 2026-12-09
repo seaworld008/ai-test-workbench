@@ -4,6 +4,12 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.7] - 2026-12-09
+
+### Added
+
+- Live read-only exploration now checks two invariants inspired by Bombadil. The main document must stay below HTTP 400, and the page must emit no uncaught JavaScript errors. The JSON and findings report retain the count and first counterexample for each property. Use `explore --check-properties` or MCP `checkProperties: true` to return exit 1 on a violation or 2 on insufficient live evidence.
+
 ## [6.9.6] - 2026-12-09
 
 ### Added

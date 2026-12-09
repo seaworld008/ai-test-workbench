@@ -1,5 +1,6 @@
 // @ts-check
 import crypto from 'node:crypto';
+import { createBrowserPropertyMonitor } from './browser-properties.mjs';
 import fs from 'node:fs';
 import { detectPageArchetype, redactEndpointUrl, sanitizeUntrustedDomText } from './safety.mjs';
 
@@ -137,6 +138,7 @@ export function loadImportedTopology(filePath) {
     exploredAt: String(raw.exploredAt || raw.generatedAt || new Date().toISOString()),
     readOnly: true,
     imported: true,
+    browserProperties: createBrowserPropertyMonitor('import').finish(0),
     maxPages: normalizedPages.length,
     techStack: Array.isArray(raw.techStack) ? raw.techStack : ['Vue'],
     authKeyNames: Array.isArray(raw.authKeyNames) ? raw.authKeyNames : [],

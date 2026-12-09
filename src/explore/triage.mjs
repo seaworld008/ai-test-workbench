@@ -250,6 +250,22 @@ export function generateExploreDefectsMarkdown(topology, lang = 'zh') {
     lines.push('');
   };
 
+  const properties = topology.browserProperties;
+  if (properties) {
+    lines.push(isZh ? '## 浏览器属性检查' : '## Browser property checks', '', `\`${properties.status}\``, '');
+    for (const check of properties.checks) {
+      const witness = check.firstViolation;
+      let line = `- \`${check.id}\` · ${isZh ? '违反次数' : 'violations'} ${check.violations}`;
+      if (witness) {
+        line += ` · ${isZh ? '事件' : 'event'} #${witness.event}`;
+        if (witness.path) line += ` \`${witness.path.replaceAll('`', '%60')}\``;
+        if (witness.httpStatus) line += ` (HTTP ${witness.httpStatus})`;
+      }
+      lines.push(line);
+    }
+    lines.push('');
+  }
+
   appendSection('P1', isZh ? 'P1 阻断与崩溃缺陷（死链 / 缺模块 / 5xx / 未捕获异常）' : 'P1 Critical Blockers & Crashes', summary.p1);
   appendSection('P2', isZh ? 'P2 运行时告警与业务异常（未定义属性 / Action / Destroy / 错包）' : 'P2 Runtime Warnings & Envelope Errors', summary.p2);
   appendSection('P3', isZh ? 'P3 体验与交互回归（滚动恢复等）' : 'P3 UX & Scroll Behavior Findings', summary.p3);

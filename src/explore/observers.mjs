@@ -1,4 +1,5 @@
 // @ts-check
+import { createBrowserPropertyMonitor } from './browser-properties.mjs';
 import { redactSecrets } from '../core/redact.mjs';
 import { MAX_REDIRECT_HOPS, REDIRECT_STATUSES, computeNextRedirectRequest } from '../kernel/target-redirect.mjs';
 import { evaluateExploreRequestSafety } from '../origin-guard.mjs';
@@ -169,6 +170,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
   });
 
   const page = await context.newPage();
+  const properties = createBrowserPropertyMonitor('live');
   let activeRouteLabel = entryPath;
   /** @type {Set<string>} */
   const seenEndpointKeys = new Set();
@@ -185,6 +187,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
   const pendingJsonChecks = new Set();
 
   page.on('pageerror', (/** @type {any} */ err) => {
+    properties.pageError(page.url());
     const cleanMsg = redactSecrets(err?.message || String(err));
     routePageErrors.push(cleanMsg);
     topology.consoleErrors.push({
@@ -213,6 +216,9 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
     const status = res.status();
     const reqType = res.request().resourceType();
     const url = res.url();
+    if (reqType === 'document' && /^https?:/i.test(url) && res.frame() === page.mainFrame()) {
+      properties.documentResponse(url, status);
+    }
     if (status === 401 || status === 403) {
       routeUnauthorized = true;
     }
@@ -294,6 +300,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
 
   return {
     page,
+    properties,
     /** @param {string} routeLabel */
     beginRoute(routeLabel) {
       activeRouteLabel = routeLabel;
