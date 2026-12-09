@@ -15,3 +15,5 @@
 | MCP HTTP 模式返回 `403` 或 `401` | 请求头 `Origin` 与 `Authorization: Bearer ...` | 将前端 Origin 加入 `AITEST_MCP_ALLOWED_ORIGINS` 或传匹配 `--auth-token` |
 | 自定义断言函数被 ESLint `expect-expect` 误报 | `qa/aitest.config.json` -> `assertFunctionNames` | 用 `expect*`/`assert*`/`verify*` 命名辅助函数或在配置白名单登记 |
 | Jenkins Docker 提示浏览器版本不匹配 | `Jenkinsfile` 镜像标签 vs `qa/package-lock.json` | 严格对齐 `mcr.microsoft.com/playwright:v1.65.2-noble` |
+| `gh attestation verify` 报错 404 / 未找到证明 | 校验命令是否缺少 `--predicate-type` 参数 | 本工作台 T2 证明使用自定义类型，须显式加 `--predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1`（不带该参数会查询默认类型导致 404） |
+| `TEST_STRICT_READONLY=1` 拦截幂等写接口 | `qa/.env` 中的 `TEST_SAFE_WRITE_PATHS` | 严格只读模式下，语言切换等幂等、无业务副作用的 POST 路径须显式加入 `TEST_SAFE_WRITE_PATHS` 白名单（逗号分隔） |

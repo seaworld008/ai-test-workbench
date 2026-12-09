@@ -14,3 +14,5 @@
 | MCP HTTP `403` / `401` | `Origin` header / Bearer token | Set `AITEST_MCP_ALLOWED_ORIGINS` or pass `--auth-token` |
 | Custom helper ESLint `expect-expect` | `qa/aitest.config.json` `assertFunctionNames` | Prefix `expect*`/`assert*`/`verify*` or register in config |
 | Jenkins Docker mismatch | `Jenkinsfile` image tag vs `package-lock.json` | Match `mcr.microsoft.com/playwright:v<exact>-noble` |
+| `gh attestation verify` fails with 404 / no attestation found | Whether `--predicate-type` was passed | T2 verdicts use a custom predicate type; pass `--predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1` (omitting it queries the default SLSA type and returns 404) |
+| `TEST_STRICT_READONLY=1` blocks idempotent write requests | `TEST_SAFE_WRITE_PATHS` in `qa/.env` | Under strict read-only mode, idempotent POST endpoints with no business side effects (such as locale switching) must be explicitly added to the comma-separated `TEST_SAFE_WRITE_PATHS` allowlist |

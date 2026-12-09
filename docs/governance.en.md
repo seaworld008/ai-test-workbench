@@ -83,4 +83,8 @@ Chains the full fail-closed pipeline in one call:
   ```bash
   npx ai-test-workbench@6.9.3 attest verify --file <attestation.json> --bundle <attestation.sigstore.json> --expect-repo <owner/repo> --expect-workflow <workflow-path> --expect-ref <ref>
   ```
+- When verifying via `gh` CLI, you MUST pass the custom predicate type explicitly (without it, `gh` queries the default SLSA predicate type and fails with 404 because no default-type attestation exists):
+  ```bash
+  gh attestation verify <attestation.json> --repo <owner/repo> --predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1
+  ```
 - Private repository note: `signer: github-attest` (default) uses GitHub Artifact Attestations (requires GitHub Enterprise Cloud on private repos); `signer: cosign` logs repository identity to the public Rekor transparency log.

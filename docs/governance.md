@@ -83,4 +83,8 @@ npx ai-test-workbench@6.9.3 governance approve --target "/path/to/repo" --by "al
   ```bash
   npx ai-test-workbench@6.9.3 attest verify --file <attestation.json> --bundle <attestation.sigstore.json> --expect-repo <owner/repo> --expect-workflow <workflow-path> --expect-ref <ref>
   ```
+- 使用 `gh` CLI 在线/离线校验 GitHub Artifact Attestations 时，必须显式传入自定义 predicate type（否则 `gh` 默认查询 SLSA 类型并因找不到默认证明返回 404）：
+  ```bash
+  gh attestation verify <attestation.json> --repo <owner/repo> --predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1
+  ```
 - 私有仓库须知：`signer: github-attest`（默认）依赖 GitHub Artifact Attestations（私有仓库需 GitHub Enterprise Cloud）；`signer: cosign` 使用公共 Sigstore 时会将仓库身份写入公开 Rekor 日志。
