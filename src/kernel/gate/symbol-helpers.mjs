@@ -52,6 +52,24 @@ export function collectBindingIdentifiers(ts, nameNode, out) {
   }
 }
 
+/**
+ * Collects destructured binding identifiers that have no default fallback (`el.initializer`).
+ * @param {any} ts @param {any} nameNode @param {string[]} out
+ */
+export function collectStrictDestructuredIds(ts, nameNode, out) {
+  if (!nameNode) return;
+  if (ts.isIdentifier(nameNode)) {
+    out.push(nameNode.text);
+    return;
+  }
+  if (ts.isArrayBindingPattern(nameNode) || ts.isObjectBindingPattern(nameNode)) {
+    for (const el of nameNode.elements || []) {
+      if (!ts.isBindingElement(el) || el.initializer) continue;
+      collectStrictDestructuredIds(ts, el.name, out);
+    }
+  }
+}
+
 /** @param {any} ts @param {any} lhs @param {string[]} out */
 export function collectAssignTargetNames(ts, lhs, out) {
   const u = unwrapExpr(ts, lhs);

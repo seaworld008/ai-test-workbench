@@ -5,8 +5,8 @@
 | Symptom | First Check | Resolution Principle |
 |---|---|---|
 | Browser missing or fails to launch | `cd qa && npx playwright --version`, `npx playwright install chromium` | Keep `@playwright/test` and Chromium cache matched |
-| Windows `.cmd` `spawn EINVAL` | `node -v`, `npx ai-test-workbench@6.9.3 doctor` | CLI invokes JS entrypoints via `process.execPath` with `shell: false` |
-| Windows Defender / EDR blocks `codebase-memory-mcp.exe` or NTFS ancestor ACL fails | `npx ai-test-workbench@6.9.3 mcp engine-status`, `npx ai-test-workbench@6.9.3 doctor` | Binary resides under `%LOCALAPPDATA%\aitw\bin\cbm\<ver>\` (never `.aitest/`); allowlist per policy; untrusted ancestor ACEs auto-fallback to owner-only `icacls`-hardened `%SystemDrive%\aitw-{rt,cbm}` (or migrate via `AITEST_DATA_DIR` / `AITEST_CBM_BIN_DIR` / `AITEST_CBM_RUNTIME_DIR` / `AITEST_CBM_CACHE_DIR`) |
+| Windows `.cmd` `spawn EINVAL` | `node -v`, `npx ai-test-workbench@6.9.4 doctor` | CLI invokes JS entrypoints via `process.execPath` with `shell: false` |
+| Windows Defender / EDR blocks `codebase-memory-mcp.exe` or NTFS ancestor ACL fails | `npx ai-test-workbench@6.9.4 mcp engine-status`, `npx ai-test-workbench@6.9.4 doctor` | Binary resides under `%LOCALAPPDATA%\aitw\bin\cbm\<ver>\` (never `.aitest/`); allowlist per policy; untrusted ancestor ACEs auto-fallback to owner-only `icacls`-hardened `%SystemDrive%\aitw-{rt,cbm}` (or migrate via `AITEST_DATA_DIR` / `AITEST_CBM_BIN_DIR` / `AITEST_CBM_RUNTIME_DIR` / `AITEST_CBM_CACHE_DIR`) |
 | WSL vs Windows browser mismatch | `which node` vs `where.exe node` | Maintain separate caches per OS environment |
 | `init` conflict exit `2` | Existing non-Playwright files in `<repo>/qa` | Pass `--qa-dir e2e-qa` |
 | `update-agents` exit `2` (`CONFLICT`) | `*.aitest-new` & `agents-manifest.json` | Review/merge manually or pass `--force` |
@@ -14,3 +14,5 @@
 | MCP HTTP `403` / `401` | `Origin` header / Bearer token | Set `AITEST_MCP_ALLOWED_ORIGINS` or pass `--auth-token` |
 | Custom helper ESLint `expect-expect` | `qa/aitest.config.json` `assertFunctionNames` | Prefix `expect*`/`assert*`/`verify*` or register in config |
 | Jenkins Docker mismatch | `Jenkinsfile` image tag vs `package-lock.json` | Match `mcr.microsoft.com/playwright:v<exact>-noble` |
+| `gh attestation verify` fails with 404 / no attestation found | Whether `--predicate-type` was passed | T2 verdicts use a custom predicate type; pass `--predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1` (omitting it queries the default SLSA type and returns 404) |
+| `TEST_STRICT_READONLY=1` blocks idempotent write requests | `TEST_SAFE_WRITE_PATHS` in `qa/.env` | Under strict read-only mode, idempotent POST endpoints with no business side effects (such as locale switching) must be explicitly added to the comma-separated `TEST_SAFE_WRITE_PATHS` allowlist |

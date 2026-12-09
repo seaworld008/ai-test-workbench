@@ -1,6 +1,6 @@
-# Version & Compatibility Matrix (v6.9.3)
+# Version & Compatibility Matrix (v6.9.4)
 
-> [简体中文 (默认)](./VERSION.md) · [English README](./README.en.md) · **Workbench & Gate Kernel Version**: `6.9.3` (single source: `src/core/version.mjs`) · **Verified Date**: `2026-12-08`
+> [简体中文 (默认)](./VERSION.md) · [English README](./README.en.md) · **Workbench & Gate Kernel Version**: `6.9.4` (single source: `src/core/version.mjs`) · **Verified Date**: `2026-12-09`
 
 ## 1. Runtime & Engine Requirements
 
@@ -18,7 +18,7 @@
 
 | Artifact | Schema Version | Module |
 |---|---|---|
-| **Gate Kernel** | `6.9.3` | Authoritative `src/kernel/gate-kernel.mjs` (18 pluggable rules `AITEST-G101..G118` + governance-locked declarative `qa/support/project-rules.json`, sealing `.aitest/mcp.lock` and `.aitest/engine-manifest.json`, one-way vendor mirror `templates/playwright-qa/support/gate-kernel.mjs`, drift-checked by `doctor` & `check:vendor`) |
+| **Gate Kernel** | `6.9.4` | Authoritative `src/kernel/gate-kernel.mjs` (18 pluggable rules `AITEST-G101..G118` + governance-locked declarative `qa/support/project-rules.json`, sealing `.aitest/mcp.lock` and `.aitest/engine-manifest.json`, one-way vendor mirror `templates/playwright-qa/support/gate-kernel.mjs`, drift-checked by `doctor` & `check:vendor`) |
 | **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`, `src/codemap/providers/` (PHP ThinkPHP/FastAdmin/Laravel full-stack extraction + Vue 3/TS generic HTTP + Python polyglot + Spring/MyBatis L0 extractors + per-repo `32000` scan budget + `MAX_SERVICE_CHAINS=2000` + L1 pinned sidecar + L2 anti-corruption fusion) |
 | **Living Data & Semantic Atlas** | `v1` (`schemaVersion: 1`) | `src/codemap/{data-extractor,schema-ingest,data-atlas,atlas-viewer,query}.mjs` (Java/PHP/SQL/Prisma/Python entities, column Javadoc, FK & enum dictionaries, `@Scheduled`/`@XxlJob` writers, `INVERTED_STATUS_TRAP` checks, 5-role table classification, `information_schema`/DDL drift detection, `semantic-rules.json` metrics, and zero-CDN `atlas-viewer.html`) |
 | **Feature Map / Metrics Cookbook / Map Evolution** | `v1` (`schemaVersion: 1`) | `src/codemap/{feature-map,metric-sql,metric-cookbook,metric-ask,blast-radius,evolution,onboarding}.mjs` (Java `@Tag`/`@Operation` + PHP DocBlock feature extraction with P0–P3 regression tiers, 42 read-only SELECT metric recipes with `--ask` natural-language questions + `isReadOnlySelectSql` guard + leading-index PERF warnings + paid-amount/completed-status derivation, `--blast` blast radius with read-only `sanitySql`, snapshot diff & `fresh`/`stale` freshness, `ONBOARDING.md`) |

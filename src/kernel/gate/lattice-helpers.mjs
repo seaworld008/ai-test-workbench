@@ -235,3 +235,37 @@ export function classifyCustomDomainMatcherAst(ts, matcher, chain, expArgs, cust
 
   return null;
 }
+
+/** @param {any} ts @param {any} rawNode @param {any} symbolTable @param {string | null} testTitle @returns {boolean} */
+function isTrustedExpectApiContractCall(ts, rawNode, symbolTable, testTitle) {
+  const value = rawNode && unwrapExpr(ts, rawNode);
+  const call = value && ts.isAwaitExpression(value) ? unwrapExpr(ts, value.expression) : null;
+  if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return false;
+  if (call.expression.text !== 'expectApiContract') return false;
+  if (!symbolTable?.trustedHelperImports?.has('expectApiContract')) return false;
+  if (symbolTable.namedRouteHandlers?.has('expectApiContract')) return false;
+  if (symbolTable.getStrictConstInit?.(testTitle, 'expectApiContract')) return false;
+  return true;
+}
+
+/**
+ * Checks whether an expression derives from a trusted `await expectApiContract(...)` binding
+ * via `const` bindings/destructuring and property/element/optional-chain accesses.
+ * @param {any} ts @param {any} expr @param {any} symbolTable @param {string | null} testTitle
+ * @param {number} [depth] @param {Set<string>} [seen]
+ * @returns {boolean}
+ */
+export function isTrustedResponseDerived(ts, expr, symbolTable, testTitle, depth = 0, seen = new Set()) {
+  if (!expr || !symbolTable || depth > 4) return false;
+  let cur = unwrapExpr(ts, expr);
+  while (cur && (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur))) {
+    cur = unwrapExpr(ts, cur.expression);
+  }
+  if (!cur || !ts.isIdentifier(cur) || seen.has(cur.text)) return false;
+  const init = symbolTable.getStrictConstInit?.(testTitle, cur.text);
+  if (!init) return false;
+  if (isTrustedExpectApiContractCall(ts, init, symbolTable, testTitle)) return true;
+  const nextSeen = new Set(seen);
+  nextSeen.add(cur.text);
+  return isTrustedResponseDerived(ts, init, symbolTable, testTitle, depth + 1, nextSeen);
+}

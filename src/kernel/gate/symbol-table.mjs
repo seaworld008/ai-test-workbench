@@ -7,6 +7,7 @@ import {
   bodyHasRealExpect,
   collectAssignTargetNames,
   collectBindingIdentifiers,
+  collectStrictDestructuredIds,
   extractDomTaintMeta,
   extractRootIdentifierName,
   isAssignmentOperatorKind,
@@ -32,6 +33,10 @@ export function buildSymbolTable(ts, sf) {
   const constMap = new Map();
   /** @type {Set<string>} */
   const shadowedConsts = new Set();
+  /** @type {Map<string, any>} */
+  const strictConstMap = new Map();
+  /** @type {Set<string>} */
+  const shadowedStrictConsts = new Set();
   /** @type {Set<string>} */
   const mutatedVars = new Set();
   /** @type {Map<string, number>} */
@@ -79,10 +84,32 @@ export function buildSymbolTable(ts, sf) {
     return currentScope;
   };
 
+  /** @param {any} fnNode @returns {boolean} */
+  const isTestCallbackFn = (fnNode) => {
+    if (!fnNode?.parent || !ts.isCallExpression(fnNode.parent)) return false;
+    const calleeText = getTextSafe(fnNode.parent.expression).replace(/\s+/g, '');
+    return (
+      /^(?:test|it)(?:\.(?:only|skip|fixme|fail|slow))?$/.test(calleeText) &&
+      Array.from(fnNode.parent.arguments || []).includes(fnNode)
+    );
+  };
+
   // Pass 1: collect all mutations & call-site argument counts before populating `constMap`
   /** @param {any} node @param {string} scopeKey */
   const collectMutations = (node, scopeKey) => {
     const nextScope = resolveTestScope(node, scopeKey);
+
+    if (
+      (ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) &&
+      !isTestCallbackFn(node)
+    ) {
+      for (const param of node.parameters || []) {
+        /** @type {string[]} */
+        const pNames = [];
+        collectBindingIdentifiers(ts, param.name, pNames);
+        for (const pName of pNames) shadowedStrictConsts.add(`${nextScope}::${pName}`);
+      }
+    }
 
     if (ts.isBinaryExpression(node) && isAssignmentOperatorKind(ts, node.operatorToken.kind)) {
       /** @type {string[]} */
@@ -143,6 +170,18 @@ export function buildSymbolTable(ts, sf) {
       constMap.delete(scopedId);
     } else if (!shadowedConsts.has(scopedId)) {
       constMap.set(scopedId, init);
+    }
+  };
+
+  /** @param {string} scopeKey @param {string} idName @param {any} init */
+  const registerStrictConstInit = (scopeKey, idName, init) => {
+    const scopedId = `${scopeKey}::${idName}`;
+    if (mutatedVars.has(scopedId) || mutatedVars.has(`<file>::${idName}`)) return;
+    if (strictConstMap.has(scopedId)) {
+      shadowedStrictConsts.add(scopedId);
+      strictConstMap.delete(scopedId);
+    } else if (!shadowedStrictConsts.has(scopedId)) {
+      strictConstMap.set(scopedId, init);
     }
   };
 
@@ -246,8 +285,37 @@ export function buildSymbolTable(ts, sf) {
       }
     }
 
+    if (ts.isVariableDeclaration(node)) {
+      const isStrictConst = Boolean(
+        node.parent && ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const)
+      );
+      if (!isStrictConst) {
+        /** @type {string[]} */
+        const nonConstIds = [];
+        collectBindingIdentifiers(ts, node.name, nonConstIds);
+        for (const idName of nonConstIds) {
+          const scopedId = `${scopeKey}::${idName}`;
+          shadowedStrictConsts.add(scopedId);
+          strictConstMap.delete(scopedId);
+        }
+      }
+    }
+
     if (ts.isVariableDeclaration(node) && node.initializer) {
       const init = unwrapExpr(ts, node.initializer);
+      const isStrictConst = Boolean(
+        node.parent && ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const)
+      );
+      if (isStrictConst) {
+        if (ts.isIdentifier(node.name)) {
+          registerStrictConstInit(scopeKey, node.name.text, init);
+        } else if (ts.isArrayBindingPattern(node.name) || ts.isObjectBindingPattern(node.name)) {
+          /** @type {string[]} */
+          const strictIds = [];
+          collectStrictDestructuredIds(ts, node.name, strictIds);
+          for (const idName of strictIds) registerStrictConstInit(scopeKey, idName, init);
+        }
+      }
       const taintMeta = extractDomTaintMeta(ts, sf, init, domTaintedVars, locatorAliases, scopeKey);
 
       if (ts.isIdentifier(node.name)) {
@@ -319,6 +387,17 @@ export function buildSymbolTable(ts, sf) {
     getConstInit(testTitle, idName) {
       const k = testTitle ? `${testTitle}::${idName}` : `<file>::${idName}`;
       return constMap.get(k) || constMap.get(`<file>::${idName}`) || null;
+    },
+    /** @param {string | null | undefined} testTitle @param {string} idName */
+    getStrictConstInit(testTitle, idName) {
+      if (testTitle) {
+        const k = `${testTitle}::${idName}`;
+        if (shadowedStrictConsts.has(k)) return null;
+        if (strictConstMap.has(k)) return strictConstMap.get(k);
+      }
+      const fk = `<file>::${idName}`;
+      if (shadowedStrictConsts.has(fk)) return null;
+      return strictConstMap.get(fk) || null;
     },
     /** @param {string | null | undefined} testTitle @param {string} idName */
     isDomTainted(testTitle, idName) {

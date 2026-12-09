@@ -4,6 +4,17 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.4] - 2026-12-09
+
+### Fixed
+
+- **CodeMap freshness self-dirt regression in default `<repo>/qa` layout (A1)**: Added `src/core/workbench-paths.mjs` (`isIgnoredWorkbenchArtifactPath`, re-exported from `src/impact/java-support.mjs`); extended `src/codemap/evolution.mjs` (`collectRepoRevisions`, `buildMapSnapshot`, `assessMapFreshness`) with `excludePaths` (`:(exclude,literal)` git pathspecs) and deterministic `dirtyFingerprint` tracking (fail-closed on dirty working trees when `dirtyFingerprint === null`, backward-compatible with legacy snapshots omitting the field); wired `[qaDir]` exclusions and `dirtyFingerprint` comparison into `src/codemap/sync.mjs` and `src/mcp/resources.mjs`, eliminating chronic `unknown` freshness and unrecorded worktree dirt under default `<repo>/qa` layouts (verified with `test/unit/map-freshness-self-dirt.test.mjs` and default-layout `fresh -> fresh(blast) -> stale -> fresh` checks across polyglot repositories).
+- **Generalized trusted response-derived assertions in G104 (A2)**: Added `collectStrictDestructuredIds`, `getStrictConstInit` (with `let`/`var`/non-test parameter shadowing guards), and `isTrustedResponseDerived` / `isTrustedExpectApiContractCall` across `src/kernel/gate/symbol-helpers.mjs`, `src/kernel/gate/symbol-table.mjs`, `src/kernel/gate/lattice-helpers.mjs`, and `src/kernel/gate/lattice.mjs`, cleanly accepting destructured response bindings and helper-wrapped API contract assertions while preserving strict blocks on weak/tautological assertions (covered in `test/unit/response-membership.test.mjs` and synced via `npm run sync:vendor`).
+
+### Documentation
+
+- **Operational docs & benchmarks (A3)**: Documented the required `--predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1` flag for `gh attestation verify` and safe-write allowlist controls for `aitest_explore` in `docs/governance{,.en}.md` and `docs/troubleshooting{,.en}.md`; updated `templates/playwright-qa/.env.example`; recorded real-repository cold/warm load and fallback benchmarks in `docs/adr/0007-external-code-graph-engine{,.en}.md`; added `docs/review/v6.9.4-fix-plan-2026-12{,.en}.md`.
+
 ## [6.9.3] - 2026-12-08
 
 - Preserve partial graph results across pagination and use broader Diff-Impact selection when the index has coverage gaps.

@@ -65,7 +65,7 @@
 
 1. **`pipe-sharded-v1` 零转义 16 分片延迟水合索引（`src/impact/graph-index-codec.mjs` + `graph-index.mjs`）**：
    - 在 `map` 同步阶段将调用图、文件符号表、Controller 链与 Vue 组件父子关系编译为字符串表（`_ft`）+ 管道/分号编码的 16 分片确定性 JSON（`_fmt: 'pipe-sharded-v1'`），并裁剪 POJO/VO/DTO/DO/Enum/Test 与内置伪节点；
-   - 运行 `impact` 时通过只读 `Proxy` 按需延迟水合命中的单个分片：在 1.01M-LOC 企业级基准上，CBM 索引体积从 `6.46 MB` 降至 **`4.11 MB`**，15 次中位加载耗时 **`8.76 ms`**（Builtin 模式 `1.29 MB` / **`2.17 ms`**），远低于 `< 20 ms` 预算；
+   - 运行 `impact` 时通过只读 `Proxy` 按需延迟水合命中的单个分片：在 1.01M-LOC 企业级基准上，CBM 索引体积从 `6.46 MB` 降至 **`4.11 MB`**，15 次中位加载耗时 **`8.76 ms`**（Builtin 模式 `1.29 MB` / **`2.17 ms`**），远低于 `< 20 ms` 预算；真实多仓验收中，最大规模目标仓冷启动实测加载中位耗时 `2.38 ms`、最慢 `19.06 ms`，位于 `< 20 ms` 预算内（余量约 `1 ms`；仅作观测记录，不设 CI 硬门槛以免受机器波动误报）；
    - 对调用者数量超过 `65` 的高频中心符号（如 `CommonResult#success` 3,595 调用者）写入 **`*HIGH_FAN_IN*`** 哨兵，命中即自动 Fail-Closed 回退全量，避免图谱膨胀与漏测。
 2. **Global Infra Guard（`src/impact/global-infra-guard.mjs`）**：
    - 在任何图谱收敛之前，凡变更命中 Spring `META-INF/spring.factories`、`AutoConfiguration.imports`、`WebFilter`、`GlobalFilter`、`OncePerRequestFilter`、`HandlerInterceptor`、`ControllerAdvice`、`WebConfigurer`、`WebProperties`、`RequestInterceptor`、MyBatis `@Intercepts`，或 Vue `src/utils/{request,platformRequest,crudFactory}`、`src/main`、`src/permission` 及全局组件且缺完备图谱消费者时，**无条件 Fail-Closed 回退 `mode: "full"`**。
@@ -90,8 +90,8 @@
 ## 6. 持续上游升级闭环与企业级实测验证
 
 1. **人类终端安装与离线/内网镜像支持（`src/codemap/providers/engine-installer.mjs`）**：
-   - `npx ai-test-workbench@6.9.3 mcp install-engine --engine codebase-memory-mcp` 仅限人类本地 CLI（永不暴露给 MCP），内置 6 平台官方 `v0.12.1` SHA-256 校验表，阻断 Zip-Slip 路径穿越，支持 `--from-file`、`--mirror-url` 与 `--expected-sha256` 离线安装，保留 `N-1` 版本支持秒级回滚；
-   - `npx ai-test-workbench@6.9.3 upgrade --scope engines` 对比已安装清单与工作台固定版本，仅报告升级状态与指引，**绝不自动下载二进制或自动重签 `governance.lock`**。
+   - `npx ai-test-workbench@6.9.4 mcp install-engine --engine codebase-memory-mcp` 仅限人类本地 CLI（永不暴露给 MCP），内置 6 平台官方 `v0.12.1` SHA-256 校验表，阻断 Zip-Slip 路径穿越，支持 `--from-file`、`--mirror-url` 与 `--expected-sha256` 离线安装，保留 `N-1` 版本支持秒级回滚；
+   - `npx ai-test-workbench@6.9.4 upgrade --scope engines` 对比已安装清单与工作台固定版本，仅报告升级状态与指引，**绝不自动下载二进制或自动重签 `governance.lock`**。
 2. **契约一致性测试套件与定时 CI 回归（`conformance/graph-engine/` + `.github/workflows/ci.yml`）**：
    - 内置含中文路径目录的多仓 Fixture 与 8 项契约验证（`run-conformance.mjs`），每次升版固定版本前须通过 Live `8/8 PASS` 且两次运行字节一致；CI 常规流水线执行 `--allow-skip-missing`，每周定时与手工 `workflow_dispatch` 触发 `graph-engine-conformance` Live 校验。
 3. **1.01M-LOC 企业级多仓微服务实测成果**（Vue 2 + Spring Cloud 多租户 SaaS 基准：12,889 文件、12 微服务、692 控制器、360 MyBatis XML、129 Feign 客户端，代码仓全程零修改）：

@@ -326,7 +326,11 @@ export function readMcpResource(uri, ctx = {}) {
             ? { present: true, schemaVersion: cb.schemaVersion ?? null, generatedAt: cb.generatedAt ?? null, summary: cb.summary ?? null, recipeIds: (cb.recipes || []).slice(0, 40).map((/** @type {any} */ r) => r.id) }
             : { present: Boolean(cb), parseError: Boolean(cb?._parseError) },
           freshness: evo && !evo._parseError
-            ? assessMapFreshness(mappedRevisions, mappedPaths.length === evo.latestRevisions?.length ? collectRepoRevisions(mappedPaths) : [], { builtAt: cm?.updatedAt ?? evo.updatedAt ?? null })
+            ? assessMapFreshness(
+                mappedRevisions,
+                mappedPaths.length === evo.latestRevisions?.length ? collectRepoRevisions(mappedPaths, { excludePaths: [qaDir] }) : [],
+                { builtAt: cm?.updatedAt ?? evo.updatedAt ?? null }
+              )
             : { status: 'unknown', advice: 'No map-evolution.json yet; run aitest_map_sync to start tracking source revisions.' },
         };
     return { contents: [{ uri, mimeType: 'application/json', text: redactSecrets(JSON.stringify(payload, null, 2)) }] };

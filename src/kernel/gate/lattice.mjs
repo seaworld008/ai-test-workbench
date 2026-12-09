@@ -8,8 +8,11 @@ import {
   extractNumericArray,
   extractScreenshotTolerances,
   extractStatusOracleMeta,
+  isTrustedResponseDerived,
 } from './lattice-helpers.mjs';
 import { resolveTypeScriptCompiler, unwrapExpr } from './ts-loader.mjs';
+
+export { isTrustedResponseDerived };
 
 export const S5_EXACT_MATCHERS = new Set([
   'toEqual', 'toStrictEqual', 'toHaveText', 'toHaveValue', 'toHaveValues',
@@ -200,16 +203,11 @@ export function classifyExpectChainAst(ts, sf, chain, rawText, opts = {}) {
   // validated response). Constant-vs-constant membership still gets no credit.
   const actual = chain.actualNode && unwrapExpr(ts, chain.actualNode);
   const expected = chain.expectedNode && unwrapExpr(ts, chain.expectedNode);
-  let responseMembership = false;
-  if (isConstantActual && matcher === 'toContain' && !chain.isNegated && actual &&
-      ts.isArrayLiteralExpression(actual) && actual.elements.length && expected &&
-      ts.isPropertyAccessExpression(expected) && ts.isIdentifier(expected.expression)) {
-    const init = symbolTable?.getConstInit(testTitle, expected.expression.text);
-    const value = init && unwrapExpr(ts, init);
-    const call = value && ts.isAwaitExpression(value) ? unwrapExpr(ts, value.expression) : null;
-    responseMembership = Boolean(call && ts.isCallExpression(call) && ts.isIdentifier(call.expression) &&
-      call.expression.text === 'expectApiContract' && symbolTable.trustedHelperImports.has(call.expression.text));
-  }
+  const responseMembership = Boolean(
+    isConstantActual && matcher === 'toContain' && !chain.isNegated && actual &&
+    ts.isArrayLiteralExpression(actual) && actual.elements.length && expected &&
+    isTrustedResponseDerived(ts, expected, symbolTable, testTitle)
+  );
   if (isConstantActual && !responseMembership) {
     return {
       tier: 0,

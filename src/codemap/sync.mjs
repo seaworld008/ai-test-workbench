@@ -174,7 +174,11 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
       const askResult = askStr ? matchMetricQuestion(askStr, existingCookbook) : null;
       const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: existingMap, graphIndex: cachedIdx.index, featureMap: existingFeatureMap, dataAtlas: existingAtlas }) : null;
       const mappedRepoPaths = (existingEvolution?.latestRevisions || []).map((/** @type {any} */ r) => r.path).filter(Boolean);
-      const freshness = assessMapFreshness(existingEvolution?.latestRevisions || [], collectRepoRevisions(mappedRepoPaths.length ? mappedRepoPaths : sourceRepos), { builtAt: existingMap.updatedAt || null });
+      const freshness = assessMapFreshness(
+        existingEvolution?.latestRevisions || [],
+        collectRepoRevisions(mappedRepoPaths.length ? mappedRepoPaths : sourceRepos, { excludePaths: [qaDir] }),
+        { builtAt: existingMap.updatedAt || null }
+      );
       return {
         codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath, atlasViewerPath, ...v690Paths,
         revision: existingMap.revision, unchanged: true, freshness,
@@ -245,13 +249,13 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   /** @type {any} */ (nextMap).dataAtlasSummary = nextAtlas.summary;
 
   const nowIso = new Date().toISOString();
-  const revisions = collectRepoRevisions(effectiveRepos);
+  const revisions = collectRepoRevisions(effectiveRepos, { excludePaths: [qaDir] });
   const featureMap = buildFeatureMap({ codeMap: nextMap, backendFileTexts: sourceIndex.backendFileTexts, dataAtlas: nextAtlas, nowIso });
   const cookbook = buildMetricsCookbook(nextAtlas, { semanticRules, nowIso });
   const askResult = askStr ? matchMetricQuestion(askStr, cookbook) : null;
   const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: nextMap, graphIndex: graphImpactIndex, featureMap, dataAtlas: nextAtlas }) : null;
-  const sameHeads = JSON.stringify((existingEvolution?.latestRevisions || []).map((/** @type {any} */ r) => [r.label, r.head, r.dirtyFiles])) ===
-    JSON.stringify(revisions.map((r) => [r.label, r.head, r.dirtyFiles]));
+  const sameHeads = JSON.stringify((existingEvolution?.latestRevisions || []).map((/** @type {any} */ r) => [r.label, r.head, r.dirtyFiles, r.dirtyFingerprint ?? null])) ===
+    JSON.stringify(revisions.map((r) => [r.label, r.head, r.dirtyFiles, r.dirtyFingerprint ?? null]));
 
   let queryResult = null;
   if (queryStr) {

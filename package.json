@@ -1,6 +1,6 @@
 {
   "name": "ai-test-workbench",
-  "version": "6.9.3",
+  "version": "6.9.4",
   "description": "AI-driven system exploration, understanding & trustworthy verification workbench for AI coding agents: explores code, UI, APIs and data into a living system map (CodeMap v5.2, Feature Map, Data Atlas, Metrics Cookbook, Blast Radius, Diff-Impact v3.1) and enforces 4-layer anti-fake-green Playwright gates, governance lock, Run Ledger and one-call verify_change verdicts via a zero-dependency multi-protocol MCP server.",
   "license": "MIT",
   "author": "seaworld008",
