@@ -4,6 +4,18 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.6] - 2026-12-09
+
+### Added
+
+- **Full Multi-Tenant Read-Only Exploration & SPA Settlement**: Extended `explore` and MCP `aitest_explore` with `--portal-mode <sampled|full>`, `--max-pages-per-portal <n>`, `--max-portals` raised to `20`, and opt-in `--probe-scroll` round-trip scroll restoration checks ([`src/explore/scroll-probe.mjs`](src/explore/scroll-probe.mjs)) plus periodic SPA `<keep-alive>` / `tagsView/delAllViews` cache eviction; added `waitForPortalSwitchSettled` to wait through `/loading` and `/redirect` interstitials, `/console` `.page .list .item` portal card discovery, and per-route `module`, `paginationTotal`, `emptyStateText`, `errorToasts`, `kpiSummary`, and `pageErrors` -> `brokenRoutes` correlation (e.g., `Cannot find module`).
+- **Automated P1/P2/P3 Defect Triage, Cross-Tenant Diff & CodeMap Reconciliation**: Added [`src/explore/triage.mjs`](src/explore/triage.mjs) emitting prompt-injection-isolated `reports/defects/explore-findings-<snapshotId>.md`; added [`src/explore/cross-tenant-diff.mjs`](src/explore/cross-tenant-diff.mjs) adding Section 6 Cross-Tenant / Multi-Portal Diff & Isolation Matrix to `specs/system-overview.md` when `>=2` portals are explored; added [`src/explore/reconcile.mjs`](src/explore/reconcile.mjs) adding Section 7 Static CodeMap <-> Runtime Reconciliation (route coverage, gateway-prefix-normalized API coverage, and broken lazy module source diagnostics).
+- **External Topology Ingestion & AST-Clean Smoke Drafts**: Added [`src/explore/import-topology.mjs`](src/explore/import-topology.mjs) (`--import-topology <path>`) to normalize, redact, and reconcile external read-only exploration JSON snapshots (fail-closing with exit code `2` on missing files or disallowed/production targets); added [`src/explore/smoke-draft.mjs`](src/explore/smoke-draft.mjs) (`--emit-smoke-draft`) emitting Playwright smoke drafts verified clean against `AITEST-G101..G118` AST rules; extracted [`src/explore/topology-builder.mjs`](src/explore/topology-builder.mjs) so all modules remain `<= 450 LOC` (verified in [`test/unit/v696-multitenant-explore.test.mjs`](test/unit/v696-multitenant-explore.test.mjs)).
+
+### Fixed
+
+- **Structured `CDP_UNREACHABLE` Recovery for `auth-login --cdp-url`**: Updated [`src/auth-login.mjs`](src/auth-login.mjs) to catch CDP attach failures cleanly and emit `blockerKind: "CDP_UNREACHABLE"` with bilingual `recoverySteps` (without `node:os` / `mkdtempSync` or cookie scraping).
+
 ## [6.9.5] - 2026-12-09
 
 ### Added

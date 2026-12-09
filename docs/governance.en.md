@@ -8,7 +8,7 @@
 
 ## 1. Four-Layer Anti-Fake-Green Gate Kernel (`src/kernel/gate/`)
 
-Every `npx ai-test-workbench@6.9.5 audit`, `npx ai-test-workbench@6.9.5 run --audit`, or `npx ai-test-workbench@6.9.5 verify-change` evaluates four fail-closed layers (any missing dependency, ledger, lock, or unbound input yields tri-state `blocked`, exit code `2`):
+Every `npx ai-test-workbench@6.9.6 audit`, `npx ai-test-workbench@6.9.6 run --audit`, or `npx ai-test-workbench@6.9.6 verify-change` evaluates four fail-closed layers (any missing dependency, ledger, lock, or unbound input yields tri-state `blocked`, exit code `2`):
 
 | Layer | Gate | Core Checks | Blocked Cheat Patterns |
 |---|---|---|---|
@@ -19,16 +19,16 @@ Every `npx ai-test-workbench@6.9.5 audit`, `npx ai-test-workbench@6.9.5 run --au
 
 ---
 
-## 2. Human-Only Governance Approval (`npx ai-test-workbench@6.9.5 governance`)
+## 2. Human-Only Governance Approval (`npx ai-test-workbench@6.9.6 governance`)
 
 Protected files (including `.aitest/mcp.lock` and `.aitest/engine-manifest.json`) are sealed in `<repo>/qa/.aitest/governance.lock` with an append-only `.aitest/governance-audit.jsonl` trail:
 
 ```bash
 # Inspect protected governance file hashes (read-only)
-npx ai-test-workbench@6.9.5 governance status --target "/path/to/repo"
+npx ai-test-workbench@6.9.6 governance status --target "/path/to/repo"
 
 # Re-seal governance.lock locally as a human after intentional config, graph sidecar, mcp.lock, known-blockers.json, or project-rules.json edits
-npx ai-test-workbench@6.9.5 governance approve --target "/path/to/repo" --by "alice@team" --reason "Update staging perf budget and graph engine manifest"
+npx ai-test-workbench@6.9.6 governance approve --target "/path/to/repo" --by "alice@team" --reason "Update staging perf budget and graph engine manifest"
 ```
 
 > [!IMPORTANT]
@@ -36,7 +36,7 @@ npx ai-test-workbench@6.9.5 governance approve --target "/path/to/repo" --by "al
 
 ---
 
-## 3. Stateful Heal Governance (`npx ai-test-workbench@6.9.5 heal` / `aitest_heal`)
+## 3. Stateful Heal Governance (`npx ai-test-workbench@6.9.6 heal` / `aitest_heal`)
 
 All failure remediation flows through a T1-MAC-protected state machine (if the failure matches an `open` entry in governance-locked `qa/known-blockers.json`, `begin` hard-blocks immediately with `blockerLinked: true` and exit code `2`):
 
@@ -57,7 +57,7 @@ All failure remediation flows through a T1-MAC-protected state machine (if the f
 
 ---
 
-## 5. One-Call Change Verdict & Additive-Only Diff-Impact v3 (`npx ai-test-workbench@6.9.5 verify-change` / `aitest_verify_change`)
+## 5. One-Call Change Verdict & Additive-Only Diff-Impact v3 (`npx ai-test-workbench@6.9.6 verify-change` / `aitest_verify_change`)
 
 Chains the full fail-closed pipeline in one call:
 `governance verify` -> `Git merge-base` -> `Additive-Only Fail-Closed Diff-Impact v3 (Global Infra Guard + pipe-sharded-v1)` -> `Playwright Run (Run Ledger)` -> `4-Layer Gate Audit` -> `Optional Dual-Target Parity (--mode parity)` -> `Heal Conflict Check` -> `Diagnose & Trace Matrix`.
@@ -81,7 +81,7 @@ Chains the full fail-closed pipeline in one call:
 - Wire `.github/workflows/aitest-verify.yml` via [examples/workflows/use-aitest-verify.yml](../examples/workflows/use-aitest-verify.yml).
 - Verify attestations offline with:
   ```bash
-  npx ai-test-workbench@6.9.5 attest verify --file <attestation.json> --bundle <attestation.sigstore.json> --expect-repo <owner/repo> --expect-workflow <workflow-path> --expect-ref <ref>
+  npx ai-test-workbench@6.9.6 attest verify --file <attestation.json> --bundle <attestation.sigstore.json> --expect-repo <owner/repo> --expect-workflow <workflow-path> --expect-ref <ref>
   ```
 - When verifying via `gh` CLI, you MUST pass the custom predicate type explicitly (without it, `gh` queries the default SLSA predicate type and fails with 404 because no default-type attestation exists):
   ```bash

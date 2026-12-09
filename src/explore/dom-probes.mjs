@@ -36,7 +36,7 @@ export async function expandCollapsedMenus(page) {
  * @param {any} page
  */
 export async function capturePageSnapshot(page) {
-  /** @type {{ actualPath: string, title: string, headings: string[], breadcrumbs: string[], tableHeaders: string[], hasTable: boolean, tableRowCount: number, filterLabels: string[], buttons: string[], tabs: string[], hasPasswordInput: boolean, hasChart: boolean, a11y: { hasMainLandmark: boolean, hasH1: boolean, inputsMissingLabel: number, imagesMissingAlt: number }, tech: string[], authKeyNames: string[], detectedPortals: Array<{ name: string, mode: string, id?: string | number, notes?: string }>, component: string | null, matchedComponents: Array<{ name: string | null, file: string | null }>, anchors: string[], flatFrameworkRoutes: string[], vueRouteTrees: any[] }} */
+  /** @type {{ actualPath: string, title: string, headings: string[], breadcrumbs: string[], tableHeaders: string[], hasTable: boolean, tableRowCount: number, paginationTotal: string | null, emptyStateText: string | null, errorToasts: string[], kpiSummary: string[], filterLabels: string[], buttons: string[], tabs: string[], hasPasswordInput: boolean, hasChart: boolean, a11y: { hasMainLandmark: boolean, hasH1: boolean, inputsMissingLabel: number, imagesMissingAlt: number }, tech: string[], authKeyNames: string[], detectedPortals: Array<{ name: string, mode: string, id?: string | number, notes?: string }>, component: string | null, matchedComponents: Array<{ name: string | null, file: string | null }>, anchors: string[], flatFrameworkRoutes: string[], vueRouteTrees: any[] }} */
   const raw = await page.evaluate(() => {
     /** @param {Element | null | undefined} el */
     const isVisibleActiveEl = (el) => {
@@ -133,12 +133,17 @@ export async function capturePageSnapshot(page) {
     if (document.querySelector('.el-table, .el-menu, .el-form')) tech.push('Element UI');
     if (document.querySelector('[class*="ant-"]')) tech.push('Ant Design');
 
-    /** @param {any} routes @param {number} [depth] @returns {Array<{ path: string, hidden: boolean, children: any[] }>} */
+    /** @param {any} routes @param {number} [depth] @returns {Array<{ path: string, name: string, hidden: boolean, meta: { title: string, hidden: boolean }, children: any[] }>} */
     const serializeTree = (routes, depth = 0) => {
       if (!Array.isArray(routes) || depth > 8) return [];
       return routes.slice(0, 200).map((/** @type {any} */ r) => ({
         path: typeof r?.path === 'string' ? r.path : '',
+        name: typeof r?.name === 'string' ? r.name : '',
         hidden: Boolean(r?.hidden || r?.meta?.hidden),
+        meta: {
+          title: typeof r?.meta?.title === 'string' ? r.meta.title : '',
+          hidden: Boolean(r?.meta?.hidden),
+        },
         children: Array.isArray(r?.children) ? serializeTree(r.children, depth + 1) : [],
       }));
     };
@@ -215,6 +220,32 @@ export async function capturePageSnapshot(page) {
                 !tr.closest('.el-table__fixed, .el-table__fixed-right, .ant-table-fixed-left, .ant-table-fixed-right')
             ).length;
 
+    const paginationTotal =
+      mainScope
+        .querySelector('.el-pagination__total, .ant-pagination-total-text, [class*="pagination"] [class*="total"]')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim() || null;
+
+    const emptyStateText =
+      mainScope
+        .querySelector('.el-table__empty-text, .ant-empty-description, [class*="empty-text"]')
+        ?.textContent?.replace(/\s+/g, ' ')
+        .trim() || null;
+
+    const errorToasts = Array.from(
+      document.querySelectorAll('.el-message--error, .ant-message-error, .el-notification--error, [role="alert"].el-message--error')
+    )
+      .filter(isVisibleActiveEl)
+      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .slice(0, 8);
+
+    const kpiSummary = Array.from(mainScope.querySelectorAll('.card-panel, .stat-card, [class*="kpi-card"]'))
+      .filter(isVisibleActiveEl)
+      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .slice(0, 8);
+
     return {
       actualPath: window.location.pathname,
       title: document.title || '',
@@ -223,6 +254,10 @@ export async function capturePageSnapshot(page) {
       tableHeaders,
       hasTable: Array.from(mainScope.querySelectorAll('table, [role="table"], [role="grid"], .el-table')).some(isVisibleActiveEl),
       tableRowCount,
+      paginationTotal,
+      emptyStateText,
+      errorToasts,
+      kpiSummary,
       filterLabels,
       buttons,
       tabs,
@@ -263,11 +298,33 @@ export async function capturePageSnapshot(page) {
   );
   return {
     ...raw,
+    paginationTotal: raw.paginationTotal ? sanitizeUntrustedDomText(raw.paginationTotal) : null,
+    emptyStateText: raw.emptyStateText ? sanitizeUntrustedDomText(raw.emptyStateText) : null,
+    errorToasts: (raw.errorToasts || []).map((t) => sanitizeUntrustedDomText(t)),
+    kpiSummary: (raw.kpiSummary || []).map((k) => sanitizeUntrustedDomText(k)),
+    routeMeta: vueInventory.routeMeta || {},
     primaryLinks,
     secondaryLinks,
     fallbackLinks,
     discoveredLinks: [...primaryLinks, ...secondaryLinks, ...fallbackLinks],
   };
+}
+
+/**
+ * Periodically evicts cached SPA `<keep-alive>` TagsView panels during long crawls to prevent memory bloat
+ * while exercising `beforeDestroy` cleanup hooks safely.
+ * @param {any} page
+ */
+export async function evictSpaViewCaches(page) {
+  await page
+    .evaluate(async () => {
+      const appEl = /** @type {any} */ (document.querySelector('#app'));
+      const store = appEl?.__vue__?.$store;
+      if (store && typeof store.dispatch === 'function') {
+        await store.dispatch('tagsView/delAllViews').catch(() => {});
+      }
+    })
+    .catch(() => {});
 }
 
 /** @param {any} page @param {number} maxTabsPerPage @returns {Promise<string[]>} */

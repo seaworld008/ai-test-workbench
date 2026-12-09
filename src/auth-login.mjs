@@ -88,9 +88,42 @@ async function saveSessionSnapshot(context, page, expectedOrigin, storageStatePa
   );
 }
 
-/** @param {{ chromium: any, cdpUrl: string, expectedOrigin: string, storageStatePath: string, sessionStoragePath: string }} params */
-async function captureSessionViaCdp({ chromium, cdpUrl, expectedOrigin, storageStatePath, sessionStoragePath }) {
-  const browser = await chromium.connectOverCDP(cdpUrl);
+/** @param {{ chromium: any, cdpUrl: string, expectedOrigin: string, storageStatePath: string, sessionStoragePath: string, asJson?: boolean, lang?: 'zh' | 'en', target?: string, baseUrl?: string }} params */
+async function captureSessionViaCdp({ chromium, cdpUrl, expectedOrigin, storageStatePath, sessionStoragePath, asJson = false, lang = 'en', target = '', baseUrl = '' }) {
+  let browser;
+  try {
+    browser = await chromium.connectOverCDP(cdpUrl);
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const recoverySteps = lang === 'zh'
+      ? [
+          `确认目标 Chrome 使用独立调试端口启动（例如：chrome --remote-debugging-port=9222 --user-data-dir=/tmp/chrome-debug）并在端口打开 ${expectedOrigin}。`,
+          `或改用交互式浏览器登录：npx ai-test-workbench auth-login --target ${target || '<repo>'} --base-url ${baseUrl || expectedOrigin}`,
+        ]
+      : [
+          `Start Chrome with --remote-debugging-port=9222 --user-data-dir=/tmp/chrome-debug and keep ${expectedOrigin} open.`,
+          `Or use interactive login: npx ai-test-workbench auth-login --target ${target || '<repo>'} --base-url ${baseUrl || expectedOrigin}`,
+        ];
+    if (!asJson) {
+      console.error(`[auth-login --cdp-url] Failed to reach ${cdpUrl}: ${errMsg}`);
+      for (const step of recoverySteps) console.error(`  - ${step}`);
+    }
+    return emitCommandResult(
+      buildCommandResult({
+        tool: 'auth-login',
+        outcome: 'blocked',
+        ok: false,
+        exitCode: 1,
+        summary: `CDP endpoint ${cdpUrl} unreachable: ${errMsg}`,
+        recoverable: true,
+        blockerKind: 'CDP_UNREACHABLE',
+        recoverySteps,
+        data: { error: errMsg, cdpUrl },
+        nextRecommendedActions: recoverySteps,
+      }),
+      { asJson, compatSpreadData: false }
+    );
+  }
   try {
     const contexts = browser.contexts();
     let matchedContext = null;
@@ -344,6 +377,10 @@ export async function runAuthLoginCommand(options = {}) {
       expectedOrigin,
       storageStatePath,
       sessionStoragePath,
+      asJson,
+      lang,
+      target: String(options.target || ''),
+      baseUrl: safety.baseURL,
     });
   }
 

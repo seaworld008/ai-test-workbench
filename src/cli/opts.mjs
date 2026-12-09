@@ -32,6 +32,7 @@ const NUMERIC_FLAG_BOUNDS = {
   'max-skipped': { min: 0, int: true },
   'budget-ms': { min: 1, int: true },
   'max-pages': { min: 1, max: 500, int: true },
+  'max-pages-per-portal': { min: 1, max: 500, int: true },
   'max-portals': { min: 1, max: 20, int: true },
   'max-tabs': { min: 0, max: 50, int: true },
   'max-dialogs': { min: 0, max: 50, int: true },
@@ -97,6 +98,9 @@ export function validateCliOptionValues(cmd, values) {
   }
   if (cmd === 'upgrade' && values.scope !== undefined && !['kernel', 'all', 'engines'].includes(String(values.scope).toLowerCase())) {
     return `[CLI Option Error] Unsupported --scope "${values.scope}" on "upgrade". Allowed: kernel, all, engines.`;
+  }
+  if (cmd === 'explore' && values['portal-mode'] !== undefined && !['sampled', 'full'].includes(String(values['portal-mode']).toLowerCase())) {
+    return `[CLI Option Error] Unsupported --portal-mode "${values['portal-mode']}" on "explore". Allowed: sampled, full.`;
   }
   return null;
 }
