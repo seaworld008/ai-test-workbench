@@ -8,6 +8,7 @@ import {
   extractTsAndPrismaDetails,
   toSnakeCase,
 } from './data-extractor.mjs';
+import { extractPhpFileMeta } from './php-chain.mjs';
 import { extractPhpEndpointsAndEntities } from './php-extractor.mjs';
 import { extractPythonEndpointsAndEntities, extractSqlCreateTableNames } from './python-extractor.mjs';
 import { convertBracketSegment, normalizeRoutePath } from './route-matcher.mjs';
@@ -21,7 +22,7 @@ import { extractMybatisXmlEntities, extractSpringEndpointsAndEntities } from './
  * @typedef {{ file: string, namespace: string, tables: string[] }} MybatisMapperMeta
  * @typedef {{ relFile: string, ext: string, text: string, tablePrefix?: string }} BackendAdapterContext
  * @typedef {{
- *   endpoints?: BackendEndpoint[], entities?: DbEntity[], javaMeta?: JavaFileMeta | null, mybatisMapper?: MybatisMapperMeta | null,
+ *   endpoints?: BackendEndpoint[], entities?: DbEntity[], javaMeta?: JavaFileMeta | null, mybatisMapper?: MybatisMapperMeta | null, phpMeta?: Record<string, any> | null,
  *   dataEntities?: import('./data-extractor.mjs').ExtractedDataEntity[],
  *   relations?: import('./data-extractor.mjs').ExtractedRelation[],
  *   domainEnums?: import('./data-extractor.mjs').ExtractedDomainEnum[],
@@ -207,6 +208,7 @@ export const BUILTIN_BACKEND_ADAPTERS = [
         dataEntities: out.dataEntities,
         relations: out.relations,
         domainEnums: out.enums,
+        phpMeta: extractPhpFileMeta(relFile, text, tablePrefix || ''),
       };
     },
   },

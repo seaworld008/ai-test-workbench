@@ -4,6 +4,17 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.5] - 2026-12-09
+
+### Added
+
+- **ThinkPHP / FastAdmin views, backend JS & inherited CRUD mapping (B4)**: Added `src/codemap/php-frontend.mjs` and registered the `php-fastadmin` frontend adapter in `src/codemap/registry.mjs`; extended `src/codemap/spec-indexer.mjs`, `src/codemap/adapters.mjs`, and `src/codemap/merger.mjs` to scan ThinkPHP view HTML templates (skipping `common/`/`layout/`/`public/` and `_*.html` partials) and link matching `public/assets/js/backend/**/*.js` `Table.api.init` `extend` URLs, `Fast.api.ajax`, and `$.ajax`/`$.get`/`$.post` calls (comment/external-URL safe with underscore/compact normalization); updated `src/codemap/php-extractor.mjs` to synthesize inherited `Backend` CRUD actions (`index`/`add`/`edit`/`del`/`multi`) and snake_case path aliases.
+- **PHP service chains (`Controller -> Service/Logic -> Model/Db -> Table`) (B5)**: Added `src/codemap/php-chain.mjs` (`extractPhpFileMeta`, `buildPhpDbChainIndex`, `buildCombinedDbChainIndex`), wired it into `src/codemap/backend-adapters.mjs`, `data-extractor.mjs`, `adapters.mjs`, and `merger.mjs`, indexed `aliasedPaths` and backend-only PHP API representative chains in `src/codemap/v5-fusion.mjs` (leaving Java chains untouched), and updated `src/codemap/reporter.mjs` to render non-Vue views with `View(...)`.
+
+### Fixed
+
+- **Untracked `qa/` Diff-Impact hygiene**: Extracted `src/impact/path-remap.mjs` so `src/impact/graph.mjs` stays `<= 450 LOC`; updated `queryGitRootChangedPaths`, `collectGitChangedFiles`, `collectMultiRepoGitChangedFiles`, and `src/impact.mjs` to exclude untracked `<qa>` files only when `git ls-files -z -- <qa>` is empty, avoiding false `static-infra-pattern` hits on `qa/aitest.config.json` in newly initialized repos while keeping tracked `qa/` edits fail-closed (covered by `test/unit/v695-php-atlas-and-impact.test.mjs`).
+
 ## [6.9.4] - 2026-12-09
 
 ### Fixed

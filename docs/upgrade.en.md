@@ -6,7 +6,7 @@ This guide documents all breaking changes from **`v5.1.1` / `v6.1.0` / `v6.6.0`*
 
 > **`v6.7 → v6.8` is purely additive (no breaking changes)**: `map` gains `--schema` / `--semantic-rules` / `--no-html` (mapped to `aitest.config.json` `codeMap.schemaPath` / `codeMap.semanticRulesPath`, with workspace-boundary validation); every map sync also writes `knowledge/data-atlas.json`, `DATA_ATLAS.md`, and the offline `atlas-viewer.html` (`SCHEMA_VERSIONS.dataAtlas = 1`); adds read-only `data-atlas(-json)` resources and the `understand-business-and-data` prompt. See [ADR-0008](./adr/0008-living-data-atlas-and-semantic-layer.en.md).
 
-> **`v6.8 → v6.9` is purely additive (no breaking changes)**: `map` gains `--ask` / `--blast`; new knowledge artifacts `feature-map.json` / `FEATURE_MAP.md`, `metrics-cookbook.json` / `METRICS_COOKBOOK.md`, `map-snapshot.json` / `map-evolution.json` / `MAP_CHANGELOG.md`, and `ONBOARDING.md` (`SCHEMA_VERSIONS` adds `featureMap` / `metricsCookbook` / `mapEvolution = 1`); six new read-only MCP resources (`feature-map(-json)`, `metrics-cookbook(-json)`, `map-changelog`, `onboarding`) and the `assess-change-risk` prompt. Existing `aitest.config.json`, the 17 canonical tools, and all prior resources remain 100% compatible — no migration needed. See [ADR-0009](./adr/0009-feature-map-metrics-cookbook-and-blast-radius.en.md). `v6.9.1` fixed Data Atlas input path validation, SQL DDL parsing, and refresh detection; after upgrading to `v6.9.x`, run `npx ai-test-workbench@6.9.4 map --target /path/to/repo --force` once to rebuild knowledge artifacts.
+> **`v6.8 → v6.9` is purely additive (no breaking changes)**: `map` gains `--ask` / `--blast`; new knowledge artifacts `feature-map.json` / `FEATURE_MAP.md`, `metrics-cookbook.json` / `METRICS_COOKBOOK.md`, `map-snapshot.json` / `map-evolution.json` / `MAP_CHANGELOG.md`, and `ONBOARDING.md` (`SCHEMA_VERSIONS` adds `featureMap` / `metricsCookbook` / `mapEvolution = 1`); six new read-only MCP resources (`feature-map(-json)`, `metrics-cookbook(-json)`, `map-changelog`, `onboarding`) and the `assess-change-risk` prompt. Existing `aitest.config.json`, the 17 canonical tools, and all prior resources remain 100% compatible — no migration needed. See [ADR-0009](./adr/0009-feature-map-metrics-cookbook-and-blast-radius.en.md). `v6.9.1` fixed Data Atlas input path validation, SQL DDL parsing, and refresh detection; after upgrading to `v6.9.x`, run `npx ai-test-workbench@6.9.5 map --target /path/to/repo --force` once to rebuild knowledge artifacts.
 
 ---
 
@@ -46,17 +46,17 @@ Update prompts, scripts, or agent rules referencing legacy v5 tool names as foll
 
 ```bash
 # 1. Preview planned updates and any local conflicts
-npx ai-test-workbench@6.9.4 upgrade --target /path/to/repo --dry-run
+npx ai-test-workbench@6.9.5 upgrade --target /path/to/repo --dry-run
 
 # 2. Apply upgrade (defaults to support/** and scripts/audit-results.mjs; pass --scope all for full template check, or --scope engines for graph sidecar status)
-npx ai-test-workbench@6.9.4 upgrade --target /path/to/repo
+npx ai-test-workbench@6.9.5 upgrade --target /path/to/repo
 
 # 3. Review changes and re-seal governance.lock locally as a human reviewer
-npx ai-test-workbench@6.9.4 governance status --target /path/to/repo
-npx ai-test-workbench@6.9.4 governance approve --target /path/to/repo --by "alice@team" --reason "Upgrade to ai-test-workbench v6.9.4 kernel"
+npx ai-test-workbench@6.9.5 governance status --target /path/to/repo
+npx ai-test-workbench@6.9.5 governance approve --target /path/to/repo --by "alice@team" --reason "Upgrade to ai-test-workbench v6.9.5 kernel"
 
 # 4. Verify zero kernel version drift
-npx ai-test-workbench@6.9.4 doctor --target /path/to/repo
+npx ai-test-workbench@6.9.5 doctor --target /path/to/repo
 ```
 
 ---
@@ -65,27 +65,27 @@ npx ai-test-workbench@6.9.4 doctor --target /path/to/repo
 
 Upgrading from `v6.5.0` / `v6.6.0` to `v6.7.0` is non-breaking and requires no manual test edits:
 
-1. **CodeMap v5.1 & Polyglot Monorepo Auto-Discovery**: `npx ai-test-workbench@6.9.4 map --target /path/to/repo` automatically discovers nested depth-1 and depth-2 (`src|apps|packages|services|modules`) subprojects (Vue 3/TS, Python `FastAPI`/`Flask`/`aiohttp`/`Starlette`/`Django`/`Pytest`, Java, Go, Rust, PHP), supports shared-`.git` monorepo diff remapping and Python `.py` reverse-import narrowing, seamlessly upgrades legacy `schemaVersion: 4` maps to `5` (preserving runtime routes and defects), and emits the `<20ms` lazy-hydrated `knowledge/graph-impact-index.json` (`pipe-sharded-v1`).
+1. **CodeMap v5.1 & Polyglot Monorepo Auto-Discovery**: `npx ai-test-workbench@6.9.5 map --target /path/to/repo` automatically discovers nested depth-1 and depth-2 (`src|apps|packages|services|modules`) subprojects (Vue 3/TS, Python `FastAPI`/`Flask`/`aiohttp`/`Starlette`/`Django`/`Pytest`, Java, Go, Rust, PHP), supports shared-`.git` monorepo diff remapping and Python `.py` reverse-import narrowing, seamlessly upgrades legacy `schemaVersion: 4` maps to `5` (preserving runtime routes and defects), and emits the `<20ms` lazy-hydrated `knowledge/graph-impact-index.json` (`pipe-sharded-v1`).
 2. **Optional Pinned Sidecar Engine Install (`AITEST_DATA_DIR` Migration & `N-1` Rollback)**:
    ```bash
    # Online install of pinned v0.12.1 (verifies 6-platform SHA-256 & Zip-Slip, writes .aitest/engine-manifest.json)
-   npx ai-test-workbench@6.9.4 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp
+   npx ai-test-workbench@6.9.5 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp
 
    # Air-gapped / internal mirror install (strict SHA-256 enforced)
-   npx ai-test-workbench@6.9.4 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --from-file ./codebase-memory-mcp-linux-amd64-portable.tar.gz --expected-sha256 <64hex>
-   npx ai-test-workbench@6.9.4 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --mirror-url https://artifacts.internal/cbm/v0.12.1
+   npx ai-test-workbench@6.9.5 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --from-file ./codebase-memory-mcp-linux-amd64-portable.tar.gz --expected-sha256 <64hex>
+   npx ai-test-workbench@6.9.5 mcp install-engine --target /path/to/repo --engine codebase-memory-mcp --mirror-url https://artifacts.internal/cbm/v0.12.1
 
    # Inspect sidecar status & version pin drift (v6.7.0 supports targetless / uninitialized read-only status)
-   npx ai-test-workbench@6.9.4 mcp engine-status
-   npx ai-test-workbench@6.9.4 mcp engine-status --target /path/to/repo
-   npx ai-test-workbench@6.9.4 upgrade --target /path/to/repo --scope engines --dry-run
+   npx ai-test-workbench@6.9.5 mcp engine-status
+   npx ai-test-workbench@6.9.5 mcp engine-status --target /path/to/repo
+   npx ai-test-workbench@6.9.5 upgrade --target /path/to/repo --scope engines --dry-run
    ```
    - Upgrades retain the previous **`N-1`** binary directory for instant rollback; set `AITEST_DATA_DIR` (or `AITEST_CBM_BIN_DIR` / `AITEST_CBM_RUNTIME_DIR` / `AITEST_CBM_CACHE_DIR`) to migrate sidecar data directories cleanly, while ephemeral `os.tmpdir()` skips and `AITEST_DISABLE_EXTERNAL_GRAPH=1` prevent throwaway CBM cache leaks. To stay strictly on zero-dep L0 indexing, pass `--engine builtin` or configure `"codeMap": { "engine": "builtin" }` in `aitest.config.json`.
 3. **Windows Defender / EDR & NTFS Ancestor ACL Guidance**:
    - The sidecar binary lives in `%LOCALAPPDATA%\aitw\bin\cbm\<ver>\codebase-memory-mcp.exe` (or custom `AITEST_DATA_DIR\bin\cbm\<ver>\`), never under `<repo>/qa/.aitest/`. If corporate EDR or Windows Defender quarantines the unsigned OSS binary, follow `doctor` recovery guidance to allowlist that directory per local security policy.
    - If the user profile ancestor carries untrusted mutation ACEs (e.g., `CodexSandboxUsers`, `Everyone`, `BUILTIN\Users`) rejected by CBM's NTFS DACL check, the workbench automatically falls back to `%SystemDrive%\aitw-rt` and `%SystemDrive%\aitw-cbm` hardened via `icacls /inheritance:r /grant:r "<user>:(OI)(CI)F"` (unless `AITEST_DATA_DIR` / `AITEST_CBM_RUNTIME_DIR` / `AITEST_CBM_CACHE_DIR` is explicitly configured).
 4. **Governance Lock Sealing for `.aitest/mcp.lock` & `.aitest/engine-manifest.json`**:
-   - Since `v6.6.0`, whenever `.aitest/mcp.lock` or `.aitest/engine-manifest.json` exists, it is automatically sealed inside `.aitest/governance.lock`. After running `mcp install-engine` or `mcp doctor --lock`, re-seal locally as a human reviewer via `npx ai-test-workbench@6.9.4 governance approve --target /path/to/repo --by "<human>" --reason "Seal graph engine manifest and mcp.lock"`.
+   - Since `v6.6.0`, whenever `.aitest/mcp.lock` or `.aitest/engine-manifest.json` exists, it is automatically sealed inside `.aitest/governance.lock`. After running `mcp install-engine` or `mcp doctor --lock`, re-seal locally as a human reviewer via `npx ai-test-workbench@6.9.5 governance approve --target /path/to/repo --by "<human>" --reason "Seal graph engine manifest and mcp.lock"`.
 
 ---
 
@@ -98,8 +98,8 @@ Upgrading from `v6.5.0` / `v6.6.0` to `v6.7.0` is non-breaking and requires no m
    ```
 3. Preview and sync official Test Agents definitions:
    ```bash
-   npx ai-test-workbench@6.9.4 update-agents --target /path/to/repo --loop codex,claude --dry-run
-   npx ai-test-workbench@6.9.4 update-agents --target /path/to/repo --loop codex,claude
+   npx ai-test-workbench@6.9.5 update-agents --target /path/to/repo --loop codex,claude --dry-run
+   npx ai-test-workbench@6.9.5 update-agents --target /path/to/repo --loop codex,claude
    ```
 4. If an agent file was customized locally, the incoming template is written to `<file>.aitest-new` (exit code `2`). Merge and remove `.aitest-new` (or pass `--force` explicitly).
 5. Run `npm run typecheck && npm run lint`, offline `smoke`, and target regressions, then re-seal via human `governance approve`.

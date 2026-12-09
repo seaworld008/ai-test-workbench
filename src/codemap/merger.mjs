@@ -8,6 +8,7 @@ import {
   computeCodeMapContentFingerprint,
   correlateDbTablesForRoute,
 } from './correlator.mjs';
+import { buildCombinedDbChainIndex } from './php-chain.mjs';
 import {
   buildFrontendViewGraph,
   collectApisViaStaticImports,
@@ -103,7 +104,9 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
 
   for (const fr of sourceIndex.frontendRoutes || []) {
     const entry = ensureRoute(fr.route, 'static');
-    if (fr.file && !entry.frontendFile) entry.frontendFile = fr.file;
+    if (fr.file && (!entry.frontendFile || (fr.kind === 'thinkphp-view' && entry.frontendFile.endsWith('.js')))) {
+      entry.frontendFile = fr.file;
+    }
     entry.lastSeenAt = now;
   }
   for (const [prevKey, prevRoute] of Object.entries(base.routes || {})) {
@@ -177,11 +180,16 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     sourceIndex.vueTemplateRefs || {}
   );
   const compiledEntities = compileDbEntityMatchers(sourceIndex.dbEntities || []);
-  const javaDbChain = buildJavaDbChainIndex(
-    sourceIndex.javaFileInfos || {},
-    sourceIndex.mybatisMappers || [],
+  const javaDbChain = buildCombinedDbChainIndex(
+    buildJavaDbChainIndex(
+      sourceIndex.javaFileInfos || {},
+      sourceIndex.mybatisMappers || [],
+      sourceIndex.dbEntities || [],
+      { feignBridges: sourceIndex.feignBridges || [], cbmControllerChains }
+    ),
+    sourceIndex.phpFileInfos || {},
     sourceIndex.dbEntities || [],
-    { feignBridges: sourceIndex.feignBridges || [], cbmControllerChains }
+    sourceIndex.phpTablePrefix || ''
   );
   const backendFileTexts = sourceIndex.backendFileTexts || {};
 

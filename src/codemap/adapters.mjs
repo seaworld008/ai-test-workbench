@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildJavaDbChainIndex } from './correlator.mjs';
+import { buildCombinedDbChainIndex } from './php-chain.mjs';
 import { createEmptySourceIndex } from './data-extractor.mjs';
 import { extractPhpDatabasePrefix } from './php-extractor.mjs';
 import {
@@ -70,8 +71,8 @@ export {
   walkSourceFiles,
 };
 
-const VIEW_FILE_RE = /^(?:src\/)?(?:views|pages)\/.+\.(?:vue|tsx|jsx|svelte|astro)$/i;
-const FRONTEND_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro']);
+const VIEW_FILE_RE = /^(?:(?:src\/)?(?:views|pages)\/.+\.(?:vue|tsx|jsx|svelte|astro)|(?:application|app)\/[^/]+\/view\/(?!common\/|layout\/|public\/).+\.html)$/i;
+const FRONTEND_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.html']);
 const SPRING_PREFIX_HINT_RE = /(?:WebConfiguration|WebAutoConfiguration|WebMvcConfig|WebProperties|configurePathMatch|PathMatchConfigurer|addPathPrefix|@ConfigurationProperties)/;
 const RPC_SIGNAL_HINT_RE = /@DubboService\b|@DubboReference\b|@RocketMQMessageListener\b|@XxlJob\b|\.(?:syncSend|asyncSend|sendOneWay|convertAndSend|syncSendOrderly|asyncSendOrderly)\s*\(/;
 const MAX_FILE_BYTES = 256 * 1024;
@@ -143,9 +144,7 @@ export function extractBackendAndDbData(relFile, text, extraCtx = {}) {
   /** @type {import('./data-extractor.mjs').ExtractedScheduledJob[]} */
   const scheduledJobs = [];
   /** @type {import('./correlator.mjs').ExtendedJavaFileMeta | null} */
-  let javaMeta = null;
-  /** @type {(import('./backend-adapters.mjs').MybatisMapperMeta & { statements?: any[] }) | null} */
-  let mybatisMapper = null;
+  let javaMeta = null, mybatisMapper = null, phpMeta = null;
   const ctx = { relFile, ext: path.extname(relFile).toLowerCase(), text, ...extraCtx };
   for (const adapter of getCodeMapAdapters().backend) {
     const out = adapter.extract(ctx);
@@ -158,8 +157,9 @@ export function extractBackendAndDbData(relFile, text, extraCtx = {}) {
     if (out.scheduledJobs?.length) scheduledJobs.push(...out.scheduledJobs);
     if (out.javaMeta) javaMeta = out.javaMeta;
     if (out.mybatisMapper) mybatisMapper = out.mybatisMapper;
+    if (out.phpMeta) phpMeta = out.phpMeta;
   }
-  return { endpoints, entities, javaMeta, mybatisMapper, dataEntities, relations, domainEnums, scheduledJobs };
+  return { endpoints, entities, javaMeta, mybatisMapper, phpMeta, dataEntities, relations, domainEnums, scheduledJobs };
 }
 
 /** @param {string} repoDir @param {number} maxScanFiles @param {string} repoPrefix */
@@ -205,7 +205,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
   /** @type {Array<{ filePath: string, bareRel: string, relFile: string, ext: string, imports: string[] }>} */
   const feImportCandidates = [];
   const phpTablePrefix = resolvePhpTablePrefixFromFiles(walked.files);
-
+  part.phpTablePrefix = phpTablePrefix;
   for (const filePath of walked.files) {
     let stat;
     try { stat = fs.statSync(filePath); } catch { continue; }
@@ -214,10 +214,8 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     const bareRel = normalizeSlash(path.relative(repoDir, filePath));
     const relFile = applyPrefix(repoPrefix, bareRel);
     const ext = path.extname(bareRel).toLowerCase();
-
     if (VIEW_FILE_RE.test(bareRel)) part.viewFiles.push(relFile);
     if (!part.layoutFile && /^(?:src\/)?layout\/index\.vue$/i.test(bareRel)) part.layoutFile = relFile;
-
     if (ext === '.java' || ext === '.kt') {
       const stripped = stripJavaComments(text);
       if (/\bString\s+[A-Za-z_$][A-Za-z0-9_$]*\s*=/.test(stripped)) javaConstDecls.push(extractJavaStringConstants(relFile, stripped));
@@ -228,7 +226,6 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     } else if (SPRING_CFG_FILE_RE.test(path.basename(bareRel))) {
       prefixConfigBuffers.push({ relFile, text });
     }
-
     if (FRONTEND_EXTS.has(ext)) {
       const fe = extractFrontendData(filePath, bareRel, text, repoDir, fileIndex);
       for (const r of fe.routes) {
@@ -246,9 +243,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
         part.frontendNamedImports[relFile] = Object.fromEntries(Object.entries(fe.namedImports).map(([k, v]) => [applyPrefix(repoPrefix, k), v]));
       }
       const wrapInfo = extractAxiosWrapperInfo({ filePath, relFile: bareRel, text, repoDir, fileIndex, resolveImportCandidate });
-      if (wrapInfo) {
-        wrapperInfoByFile[relFile] = { ...wrapInfo, delegatesToFile: wrapInfo.delegatesToFile ? applyPrefix(repoPrefix, wrapInfo.delegatesToFile) : null };
-      }
+      if (wrapInfo) wrapperInfoByFile[relFile] = { ...wrapInfo, delegatesToFile: wrapInfo.delegatesToFile ? applyPrefix(repoPrefix, wrapInfo.delegatesToFile) : null };
       const factoryDef = extractCrudFactoryDefinition({ filePath, relFile: bareRel, text, repoDir, fileIndex, resolveImportCandidate });
       if (factoryDef) {
         crudFactoryDefs.push({ ...factoryDef, clientFile: factoryDef.clientFile ? applyPrefix(repoPrefix, factoryDef.clientFile) : null, sourceFile: relFile });
@@ -289,7 +284,6 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
         }
       }
     }
-
     const be = extractBackendAndDbData(bareRel, text, phpTablePrefix ? { tablePrefix: phpTablePrefix } : undefined);
     for (const ep of be.endpoints) part.backendEndpoints.push({ ...ep, file: applyPrefix(repoPrefix, ep.file) });
     for (const ent of be.entities) part.dbEntities.push({ ...ent, file: applyPrefix(repoPrefix, ent.file) });
@@ -300,6 +294,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     if (be.endpoints.length > 0) part.backendFileTexts[relFile] = text;
     if (be.javaMeta) part.javaFileInfos[relFile] = { ...be.javaMeta, relFile };
     if (be.mybatisMapper) part.mybatisMappers.push({ ...be.mybatisMapper, file: relFile });
+    if (be.phpMeta) part.phpFileInfos[relFile] = { ...be.phpMeta, relFile };
   }
   const chainedPrefixes = resolveChainedAxiosPrefixes(wrapperInfoByFile);
   part.axiosPrefixes = [...new Set(Object.values(chainedPrefixes))];
@@ -382,6 +377,8 @@ export function indexRepositoriesSource(repos, options = {}) {
     Object.assign(acc.axiosPrefixByFile, part.axiosPrefixByFile);
     for (const p of part.axiosPrefixes) axiosSet.add(p);
     Object.assign(acc.javaFileInfos, part.javaFileInfos);
+    Object.assign(acc.phpFileInfos, part.phpFileInfos);
+    if (!acc.phpTablePrefix && part.phpTablePrefix) acc.phpTablePrefix = part.phpTablePrefix;
     acc.mybatisMappers.push(...part.mybatisMappers);
     acc.globalComponents.push(...part.globalComponents);
     Object.assign(acc.vueTemplateRefs, part.vueTemplateRefs);
@@ -419,9 +416,15 @@ export function indexRepositoriesSource(repos, options = {}) {
   acc.mqEdges = buildMqEdges(mqListeners, mqProducers);
   acc.mybatisXmlLinks = buildMybatisXmlLinks(acc.mybatisMappers, acc.javaFileInfos);
 
-  const dbChain = buildJavaDbChainIndex(acc.javaFileInfos, acc.mybatisMappers, acc.dbEntities, { feignBridges: acc.feignBridges });
+  const dbChain = buildCombinedDbChainIndex(
+    buildJavaDbChainIndex(acc.javaFileInfos, acc.mybatisMappers, acc.dbEntities, { feignBridges: acc.feignBridges }),
+    acc.phpFileInfos, acc.dbEntities, acc.phpTablePrefix
+  );
   for (const [relFile, meta] of Object.entries(acc.javaFileInfos)) {
     if (meta.isController) acc.controllerChains[relFile] = dbChain.resolveChainForBackendFile(relFile);
+  }
+  for (const [relFile, meta] of Object.entries(acc.phpFileInfos)) {
+    if (meta.role === 'controller') acc.controllerChains[relFile] = dbChain.resolveChainForBackendFile(relFile);
   }
   return acc;
 }

@@ -4,6 +4,17 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.5] - 2026-12-09
+
+### Added
+
+- **ThinkPHP / FastAdmin 视图、后台 JS 与继承控制器映射（B4）**：新增 [`src/codemap/php-frontend.mjs`](src/codemap/php-frontend.mjs) 并在 `src/codemap/registry.mjs` 注册 `php-fastadmin` 前端适配器；扩展 `src/codemap/spec-indexer.mjs`、`src/codemap/adapters.mjs` 与 `src/codemap/merger.mjs` 扫描 ThinkPHP 视图 HTML（跳过 `common/`/`layout/`/`public/` 及 `_*.html` 局部模板）并关联同名 `public/assets/js/backend/**/*.js` 中的 `Table.api.init({ extend: { *_url } })`、`Fast.api.ajax` 与 `$.ajax`/`$.get`/`$.post`（过滤注释与外链前缀，支持下划线与驼峰匹配）；在 `src/codemap/php-extractor.mjs` 为继承 `Backend` / `traits\Backend` 的控制器补齐基础 CRUD 动作（`index`/`add`/`edit`/`del`/`multi`）及蛇形命名别名路径。
+- **PHP 全栈服务链与无界面 REST API 代表链（B5）**：新增 [`src/codemap/php-chain.mjs`](src/codemap/php-chain.mjs)（`extractPhpFileMeta`、`buildPhpDbChainIndex`、`buildCombinedDbChainIndex`），识别 `model()`、`new \app\...\model\...`、`use app\...\model\...`、`use app\...\service\...`、`Db::name` 与 `Db::table`（含表前缀解析与未建模表兜底推导），并在 `src/codemap/v5-fusion.mjs` 对未绑定前端视图的纯后端 PHP 控制器生成代表链，同时保持 Java 调用链完全不变；`src/codemap/reporter.mjs` 支持以 `View(...)` 展示非 `.vue` 视图节点。
+
+### Fixed
+
+- **未跟踪 `qa/` 目录 Diff-Impact 误触发基础设施守卫修复**：抽离 [`src/impact/path-remap.mjs`](src/impact/path-remap.mjs)（`remapMultiRepoFilePaths`）保持 `src/impact/graph.mjs <= 450 LOC`；在 `queryGitRootChangedPaths` / `collectGitChangedFiles` / `collectMultiRepoGitChangedFiles` 与 `src/impact.mjs` 中仅当 `git ls-files -z -- <qa>` 返回空（全新初始化且未纳入 Git 跟踪的 `qa/`）时跳过未跟踪 `<qa>` 文件，消除对 `qa/aitest.config.json` 的误报；一旦 `qa/` 已入库跟踪，仍严格维持 fail-closed 全局基础设施拦截（新增 `test/unit/v695-php-atlas-and-impact.test.mjs` 覆盖 B4/B5 与双态 `qa/`）。
+
 ## [6.9.4] - 2026-12-09
 
 ### Fixed

@@ -342,7 +342,7 @@ export async function computeImpact(targetDir, options = {}) {
     return evaluateImpactForFiles(remappedFiles, qaDir, effectiveRepoDir, { canUseOnlyChanged: false, repos, diffHunks: options.diffHunks || null });
   }
 
-  const gitInfo = await collectMultiRepoGitChangedFiles(repos, baseRef, { qaRelPrefix });
+  const gitInfo = await collectMultiRepoGitChangedFiles(repos, baseRef, { qaRelPrefix, qaDir });
   if (!gitInfo.ok) return makeFullImpactResult(`${gitInfo.reason} Falling back to full regression suite.`, [], [], baseRef);
 
   let diffHunks = options.diffHunks || null;
