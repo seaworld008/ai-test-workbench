@@ -47,6 +47,7 @@ export async function nativeOnboarding({ scratch, project, qa, env, install, tar
     cwd: project, env: { ...coldEnv, AITW_PACKAGE_TGZ: tarball, ...extraEnv }, timeoutMs: 600000,
   });
   fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'playwright.config.ts'), 'export default { testDir: "./application-tests" };\n');
   let cold;
   try {
     const version = await checked(installer(['--version'], {
@@ -83,7 +84,10 @@ export async function nativeOnboarding({ scratch, project, qa, env, install, tar
   const clientEnv = { ...coldEnv, CODEX_HOME: codexHome };
   const servers = await readCodexProject(nativeCodex(codexDir), trusted, clientEnv);
   for (const spec of Object.values(servers)) assert.ok(path.isAbsolute(spec.command), 'Portable Node must work after the installer exits');
-  assert.equal(fs.readdirSync(path.join(project, '.codex/agents')).filter(n => n.endsWith('.toml')).length, 3);
+  const agentDir = path.join(project, '.codex/agents');
+  const agents = fs.readdirSync(agentDir).filter(n => n.endsWith('.toml'));
+  assert.equal(agents.length, 3);
+  for (const name of agents) assert.match(fs.readFileSync(path.join(agentDir, name), 'utf8'), /relative to that QA workspace/);
   assert.ok(fs.existsSync(path.join(project, '.agents/skills/ai-test-workbench/SKILL.md')));
   // GUI-like launch: no browser-cache override and no Node on PATH.
   const launchEnv = { ...clientEnv };

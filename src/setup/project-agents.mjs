@@ -20,10 +20,14 @@ export function linkSkill(root, toolDir) {
   return 'linked';
 }
 
-/** @param {string} source @param {{ command: string, args:string[] }} transport @param {string} qaDir */
-export function bindAgent(source, transport, qaDir) {
+/** @param {string} source @param {{ command: string, args:string[] }} transport @param {string} qaDir @param {boolean} [fromProjectRoot] */
+export function bindAgent(source, transport, qaDir, fromProjectRoot = false) {
   const { parse, stringify } = createRequire(path.join(qaDir, '.aitest/toolchain/package.json'))('smol-toml');
   const agent = parse(source);
+  if (fromProjectRoot) {
+    agent.developer_instructions += '\n\nThe Playwright QA workspace is ' + JSON.stringify(path.basename(qaDir)) +
+      ' beneath the application repository root. Resolve test, spec and report paths relative to that QA workspace.';
+  }
   Object.assign(agent.mcp_servers['playwright-test'], transport);
   return stringify(agent);
 }
@@ -40,7 +44,7 @@ export function configureProjectAgents(qaDir, actions) {
     const file = path.join(root, action.file);
     checkDestination(root, file);
     const source = fs.readFileSync(path.join(qaDir, action.sidecar || action.file), 'utf8');
-    const content = bindAgent(source, transport, qaDir);
+    const content = bindAgent(source, transport, qaDir, true);
     if (fs.existsSync(file)) {
       const old = fs.readFileSync(file, 'utf8');
       if (old !== content && sha256Text(old) !== hashes[action.file]) {

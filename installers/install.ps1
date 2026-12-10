@@ -38,8 +38,13 @@ try {
                     & curl.exe -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --connect-timeout 20 --max-time 300 --retry 2 --retry-all-errors --output $archive "$mirror/v$nodeVersion/$name.zip"
                     if ($LASTEXITCODE -ne 0) { throw 'Node download failed. Check the proxy or use AITW_NODE_ARCHIVE and retry.' }
                 }
-                if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $checksums[$arch]) { throw 'Node archive SHA-256 mismatch.' }
-                Expand-Archive -LiteralPath $archive -DestinationPath $stage
+                $sha = [Security.Cryptography.SHA256]::Create()
+                $stream = [IO.File]::OpenRead($archive)
+                try { $digest = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+                finally { $stream.Dispose(); $sha.Dispose() }
+                if ($digest -ne $checksums[$arch]) { throw 'Node archive SHA-256 mismatch.' }
+                & tar.exe -xf $archive -C $stage
+                if ($LASTEXITCODE -ne 0) { throw 'Verified Node archive could not be extracted.' }
                 try { [IO.Directory]::Move((Join-Path $stage $name), $runtime) }
                 catch [IO.IOException] { if (!(Test-Path -LiteralPath $runtime -PathType Container)) { throw } }
             } finally {
@@ -67,8 +72,10 @@ try {
                 & $npm.Source install --prefix $stage --ignore-scripts --no-audit --no-fund --no-package-lock --no-save -- $spec | ForEach-Object { [Console]::Error.WriteLine($_) }
             }
             if ($LASTEXITCODE -ne 0) { throw 'Workbench installation failed. Check npm connectivity and retry.' }
-            $package = Get-Content -LiteralPath (Join-Path $stage 'node_modules/ai-test-workbench/package.json') -Raw | ConvertFrom-Json
-            if ($package.name -ne 'ai-test-workbench' -or $package.version -ne $version) { throw 'Unexpected workbench package.' }
+            $manifest = Join-Path $stage 'node_modules/ai-test-workbench/package.json'
+            $pkgName = & $node.Source -p 'require(process.argv[1]).name' $manifest
+            $pkgVersion = & $node.Source -p 'require(process.argv[1]).version' $manifest
+            if ($pkgName -ne 'ai-test-workbench' -or $pkgVersion -ne $version) { throw 'Unexpected workbench package.' }
             try { [IO.Directory]::Move($stage, $release) }
             catch [IO.IOException] { if (!(Test-Path -LiteralPath $release -PathType Container)) { throw } }
         } finally {

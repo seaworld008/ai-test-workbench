@@ -10,7 +10,7 @@
 
 ### Prepare the local tools
 
-**Without Node.js or npm**, download the installer for this release into the application repository. It provisions Node.js 24.24.0 LTS when needed, checks the official archive SHA-256, installs in the user directory, and prepares the browser, agents and graph tools. Supported architectures are x64 and ARM64. macOS/Linux require `sh`, `curl`, `tar` and a SHA-256 tool. Windows requires PowerShell and `curl.exe`.
+**Without Node.js or npm**, download the installer for this release into the application repository. It provisions Node.js 24.24.0 LTS when needed, checks the official archive SHA-256, installs in the user directory, and prepares the browser, agents and graph tools. Supported architectures are x64 and ARM64. macOS/Linux require `sh`, `curl`, `tar` and a SHA-256 tool. Windows requires PowerShell, `curl.exe` and `tar.exe`.
 
 On macOS or Linux:
 

@@ -10,7 +10,7 @@
 
 ### 首次准备本地工具
 
-**没有 Node.js 或 npm** 时，在业务仓库根目录下载本版本的安装器并运行。安装器会按需下载 Node.js 24.24.0 LTS，核对官方归档的 SHA-256，存入用户目录，再准备浏览器、Agent 和图谱。支持 x64、ARM64。macOS/Linux 需要 `sh`、`curl`、`tar` 和 SHA-256 工具，Windows 需要 PowerShell 和 `curl.exe`。
+**没有 Node.js 或 npm** 时，在业务仓库根目录下载本版本的安装器并运行。安装器会按需下载 Node.js 24.24.0 LTS，核对官方归档的 SHA-256，存入用户目录，再准备浏览器、Agent 和图谱。支持 x64、ARM64。macOS/Linux 需要 `sh`、`curl`、`tar` 和 SHA-256 工具，Windows 需要 PowerShell、`curl.exe` 和 `tar.exe`。
 
 macOS 或 Linux：
 
