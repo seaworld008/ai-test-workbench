@@ -296,6 +296,6 @@ test('[REQ-FAULT-1] 503 degradation', async ({ page }) => {
   } finally {
     if (prevKey === undefined) delete process.env.AITEST_HMAC_KEY_FILE;
     else process.env.AITEST_HMAC_KEY_FILE = prevKey;
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

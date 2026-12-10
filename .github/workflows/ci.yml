@@ -176,24 +176,7 @@ jobs:
 
   graph-engine-conformance:
     if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.first_use_only != true
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js 24 LTS
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Install Pinned Sidecar Graph Engine (codebase-memory-mcp)
-        run: node tools/aitest.mjs mcp install-engine --engine codebase-memory-mcp --json
-
-      - name: Run Live Sidecar Graph Engine Conformance Suite
-        run: node conformance/graph-engine/run-conformance.mjs --json
+    uses: ./.github/workflows/graph-engine.yml
 
   real-world-fpr-smoke:
     if: inputs.first_use_only != true

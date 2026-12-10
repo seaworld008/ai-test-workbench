@@ -33,10 +33,10 @@
 **首次接入业务仓库**
 
 ```sh
-npx --yes ai-test-workbench@6.9.11 setup --target .
+npx --yes ai-test-workbench@6.9.12 setup --target .
 ```
 
-[macOS/Linux 安装器](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.11/install.sh) · [Windows 安装器](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.11/install.ps1)
+[macOS/Linux 安装器](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.sh) · [Windows 安装器](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.ps1)
 
 ## 1. 你是否也有这些困惑？
 
@@ -125,7 +125,7 @@ flowchart LR
 ```yaml
 jobs:
   aitest-t2-verdict:
-    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.11
+    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.12
     permissions:
       id-token: write
       attestations: write
@@ -141,7 +141,7 @@ jobs:
 离线校验 T2 证书（默认 fail-closed，缺签名 / 仅 T1 / 身份不符 / 改动 1 字节均非 0 退出且 `trustLevel <= T1`）：
 
 ```bash
-npx ai-test-workbench@6.9.11 attest verify \
+npx ai-test-workbench@6.9.12 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -162,7 +162,7 @@ npx ai-test-workbench@6.9.11 attest verify \
 macOS 或 Linux：
 
 ```sh
-curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.11/install.sh -o install.sh
+curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.sh -o install.sh
 sh install.sh
 sh install.sh run --target . --suite smoke --audit
 ```
@@ -170,7 +170,7 @@ sh install.sh run --target . --suite smoke --audit
 Windows PowerShell：
 
 ```powershell
-curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.11/install.ps1 -o install.ps1
+curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.ps1 -o install.ps1
 .\install.ps1
 .\install.ps1 run --target . --suite smoke --audit
 ```
@@ -178,8 +178,8 @@ curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/
 已有 Node.js 22.12+ 和 npm 的用户也可以直接运行：
 
 ```sh
-npx --yes ai-test-workbench@6.9.11 setup --target .
-npx --yes ai-test-workbench@6.9.11 run --target . --suite smoke --audit
+npx --yes ai-test-workbench@6.9.12 setup --target .
+npx --yes ai-test-workbench@6.9.12 run --target . --suite smoke --audit
 ```
 
 安装完成后，在**业务仓库根目录**启动 Codex，并按客户端提示信任项目，即可发现四个本地 MCP 服务、工作台技能和三个官方 Playwright Agent。原有 `qa/` 启动方式仍可用。安装结果会列出保留的自定义条目。CLI 可独立执行 UI 测试。冒烟测试验证本机工作台，业务 E2E 需要宿主应用、测试环境和业务用例。
@@ -189,20 +189,20 @@ npx --yes ai-test-workbench@6.9.11 run --target . --suite smoke --audit
 ### 环境要求与供应链安全
 
 - **Node.js**：`>= 22.12.0`（推荐 `24 LTS` 或 `26 LTS`）；支持 Windows PowerShell (`pwsh`)、macOS、Linux。
-- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.11 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.11`），或源码直连 `node tools/aitest.mjs <cmd>`。
+- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.12 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.12`），或源码直连 `node tools/aitest.mjs <cmd>`。
 - **可选图谱侧车引擎**：默认零依赖 L0 模式开箱即用；如需百万行级符号调用图收敛，由人类在本地终端执行 `mcp install-engine --engine codebase-memory-mcp`（支持 `--from-file` / `--mirror-url` / `--expected-sha256` 离线安装、`AITEST_DATA_DIR` 迁移与 `N-1` 回滚，绝不自动下载；`mcp engine-status` 支持无 `--target` 全局查询）。
 
 ### 注册原生 MCP 服务端（`stdio` / `/mcp` / `/sse`）
 
 - **Claude Code**：
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.11 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.12 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI**（`.codex/config.toml`）：
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI**（`.mcp.json`）：
   ```json
@@ -210,14 +210,14 @@ npx --yes ai-test-workbench@6.9.11 run --target . --suite smoke --audit
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) + Legacy SSE (`/sse`)**：
   ```bash
-  npx ai-test-workbench@6.9.11 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.12 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 首次接入可直接对 Agent 说：“请调用 `aitest_bootstrap` 初始化本仓库，再调用 `aitest_map_sync` 建图，读取 `aitest://project/{target}/onboarding` 告诉我这个系统是做什么的。”更多首次提示词见 [AI Agent 快速上手](./docs/ai-agent-quickstart.md)。
@@ -226,35 +226,35 @@ npx --yes ai-test-workbench@6.9.11 run --target . --suite smoke --audit
 
 ```bash
 # 1. 体检与初始化（含模板/图谱引擎版本检查）
-npx ai-test-workbench@6.9.11 doctor
-npx ai-test-workbench@6.9.11 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.11 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.12 doctor
+npx ai-test-workbench@6.9.12 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.12 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. 认识系统：登录态捕获 -> 只读探索 -> 建立代码/功能/数据/影响四张活地图
-npx ai-test-workbench@6.9.11 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.11 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.12 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.12 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
 # 检查已观察页面的主文档 HTTP 状态与未捕获异常
 aitw explore --target /path/to/repo --base-url http://127.0.0.1:3000 --check-properties --json
 # 用失败报告里的快照 ID 离线重放，提取首次 HTTP 失败的最小证据
 aitw explore --target /path/to/repo --replay-trace <snapshotId> --minimize-property noDocumentHttpErrors --json
-npx ai-test-workbench@6.9.11 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
+npx ai-test-workbench@6.9.12 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
 
 # 3. 问系统：符号检索、业务问数、改造前爆炸半径
-npx ai-test-workbench@6.9.11 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.11 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
-npx ai-test-workbench@6.9.11 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.12 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.12 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
+npx ai-test-workbench@6.9.12 map --target "/path/to/your-repo" --blast teach_apply_order
 
 # 4. 可信验证：精准选测、性能 SLO、双目标差分、经验蒸馏与提交前一键判决
-npx ai-test-workbench@6.9.11 impact --target "/path/to/your-repo" --base origin/main
-npx ai-test-workbench@6.9.11 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.11 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.11 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.11 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.12 impact --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.12 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.12 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.12 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.12 verify-change --target "/path/to/your-repo" --base origin/main
 
 # 5. 8 大支柱锁版本 MCP 中枢与可选图谱侧车
-npx ai-test-workbench@6.9.11 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.11 mcp doctor --target "/path/to/your-repo" --lock
-npx ai-test-workbench@6.9.11 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.11 mcp engine-status
+npx ai-test-workbench@6.9.12 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.12 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.12 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.12 mcp engine-status
 ```
 
 ### 官方 MCP 协议与外部图谱侧车一致性验证

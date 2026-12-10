@@ -203,7 +203,7 @@ export async function collectDoctorReport(options = {}) {
     probeToolVersion('claude'),
     probeToolVersion('docker'),
     templatePwCli ? runPlaywright(templateQaDir, ['--version'], { timeoutMs: 8000 }) : Promise.resolve(null),
-    probeEngineHealth('codebase-memory-mcp', engineProbeConfig).catch((err) => ({
+    probeEngineHealth('codebase-memory-mcp', { ...engineProbeConfig, requirePinnedVersion: true }).catch((err) => ({
       ok: false, healthy: false, id: 'codebase-memory-mcp', blockerKind: 'PROBE_ERROR',
       reason: err instanceof Error ? err.message : String(err), installedVersion: null, binaryPath: '', binarySha256: null, recoverySteps: [],
     })),
@@ -317,7 +317,7 @@ export async function collectDoctorReport(options = {}) {
     lang === 'zh' ? '代码图谱引擎 (codebase-memory-mcp)' : 'Graph Engine (codebase-memory-mcp)',
     engineHealth.ok
       ? `v${engineHealth.installedVersion} verified (${engineHealth.binaryPath}, sha256=${String(engineHealth.binarySha256 || '').slice(0, 12)})`
-      : `${engineHealth.reason || 'not installed'} [${engineHealth.blockerKind || 'OPTIONAL'}] — built-in zero-dep CodeMap fallback active${engineHealth.recoverySteps?.[0] ? `; ${engineHealth.recoverySteps[0]}` : ''}`
+      : `${engineHealth.reason || 'not installed'} [${engineHealth.blockerKind || 'OPTIONAL'}]. Built-in CodeMap available. ${engineHealth.recoverySteps?.[0] || ''}`.trim()
   );
 
   // 9. Optional target QA check & Gate Kernel drift check (A-03)

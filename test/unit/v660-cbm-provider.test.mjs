@@ -445,6 +445,18 @@ test('engine-installer: SHA-256 verification, zip-slip blocking, offline --from-
     assert.equal(healthyProbe.ok, true);
     assert.equal(healthyProbe.installedVersion, '0.13.0');
 
+    const staleProbe = await probeEngineHealth('codebase-memory-mcp', {
+      binBaseDir, runtimeDir, cacheDir, requirePinnedVersion: true,
+      env: { AITEST_CBM_BIN: installed.binaryPath },
+      runProcessImpl: async () => ({ code: 0, signal: null, timedOut: false, cancelled: false, stdout: 'v0.12.1', stderr: '' }),
+    });
+    assert.equal(staleProbe.ok, false);
+    assert.equal(staleProbe.installedVersion, '0.12.1');
+    assert.equal(staleProbe.blockerKind, 'ENGINE_VERSION_MISMATCH');
+    assert.ok(staleProbe.reason.includes('AITEST_CBM_BIN'));
+    assert.ok(staleProbe.reason.includes(PINNED_CBM_VERSION));
+    assert.match(staleProbe.recoverySteps.join(' '), /aitw mcp install-engine/);
+
     // Defender quarantine diagnostic when previously recorded binary vanishes on Windows
     fs.rmSync(installed.binaryPath, { force: true });
     const avProbe = await probeEngineHealth('codebase-memory-mcp', {
