@@ -253,8 +253,17 @@ export function generateExploreDefectsMarkdown(topology, lang = 'zh') {
   const properties = topology.browserProperties;
   if (properties) {
     lines.push(isZh ? '## 浏览器属性检查' : '## Browser property checks', '', `\`${properties.status}\``, '');
+    const reasons = Array.isArray(properties.inconclusiveReasons) ? properties.inconclusiveReasons : [];
+    if (reasons.length > 0) lines.push(`${isZh ? '证据不足原因' : 'Insufficient evidence'}: ${reasons.map((/** @type {string} */ r) => `\`${r}\``).join(', ')}`, '');
+    const miss = properties.arrival?.firstUnreached;
+    if (miss) {
+      const p = (/** @type {string | null} */ v) => `\`${String(v ?? '?').replaceAll('`', '%60')}\``;
+      lines.push(`${isZh ? '未到达目标页面' : 'Target route not reached'}: ${p(miss.expected)} → ${p(miss.actual)} (${properties.arrival.unreachedRoutes}/${properties.arrival.visitedRoutes})`, '');
+    }
     const trace = topology.failureTraceInfo;
-    if (trace) {
+    if (trace && trace.saved === false) {
+      lines.push(isZh ? '失败轨迹保存失败，无法离线重放（详见 `artifactErrors`）。' : 'The failure trace could not be saved, so offline replay is unavailable (see `artifactErrors`).', '');
+    } else if (trace) {
       lines.push(trace.complete
         ? `${isZh ? '离线重放' : 'Offline replay'} · \`aitw explore --target <repo> --replay-trace ${trace.id}\``
         : `${isZh ? '轨迹超限，无法完整重放' : 'Trace incomplete'} (${trace.storedEvents}/${trace.observedEvents})`, '');

@@ -377,5 +377,7 @@ export function sanitizeUntrustedDomText(raw) {
     return digits.length >= 15 && digits.length <= 19 ? '[REDACTED_CARD]' : m;
   });
   out = out.replace(/```/g, '` ` `');
+  // Untrusted text must not be able to close or open the `<untrusted-data>` isolation wrapper.
+  out = out.replace(/<(\/?)(untrusted-data)/gi, '&lt;$1$2');
   return out;
 }

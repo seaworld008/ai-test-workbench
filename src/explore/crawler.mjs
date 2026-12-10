@@ -196,6 +196,7 @@ export async function executeExploreCrawl({
       }
 
       const snap = await capturePageSnapshot(page);
+      observers.properties.routeVisited(targetUrl, page.url(), { allowRootRedirect: isPrimaryPortal && crawledInPortal === 0 });
       Object.assign(routeMetaMap, snap.routeMeta || {});
       const routeErrors = typeof observers.getRouteErrors === 'function' ? observers.getRouteErrors() : { pageErrors: [], consoleErrors: [] };
       const allRouteRuntimeErrors = [...(routeErrors.pageErrors || []), ...(routeErrors.consoleErrors || [])];

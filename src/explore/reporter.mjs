@@ -346,7 +346,14 @@ export function emitExploreResult(data, summary, { asJson, lang, checkProperties
   if (checkProperties) {
     const status = data.browserProperties.status;
     if (status !== 'satisfied') exitCode = status === 'violated' ? 1 : 2;
-    const note = lang === 'zh' ? `浏览器属性检查结果 ${status}` : `Browser properties: ${status}`;
+    const reasons = data.browserProperties.inconclusiveReasons || [];
+    const detail = reasons.length > 0 ? ` (${reasons.join(', ')})` : '';
+    const note = lang === 'zh' ? `浏览器属性检查结果 ${status}${detail}` : `Browser properties: ${status}${detail}`;
+    if (reasons.includes('target-not-reached')) {
+      const miss = data.browserProperties.arrival?.firstUnreached;
+      nextRecommendedActions = [...nextRecommendedActions,
+        `The browser did not stay on ${miss?.expected ?? 'the requested route'} (landed on ${miss?.actual ?? 'unknown'}). Capture a session with auth-login or pass the exact --entry-path, then re-run.`];
+    }
     summary += ` [${note}]`;
     if (!asJson) console.log(note);
   }

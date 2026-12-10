@@ -32,6 +32,12 @@ pipeline {
                 }
             }
         }
+        stage('Read-Only Browser Properties') {
+            steps {
+                // Exit 1 = property violated, 2 = inconclusive (e.g. the SPA landed on /login or /404 instead of the target page).
+                sh 'mkdir -p qa/reports && npx --yes ai-test-workbench@6.9.11 explore --target . --max-pages 30 --check-properties --json > qa/reports/explore-properties.json'
+            }
+        }
         stage('Deterministic Smoke, E2E & API') {
             steps {
                 dir('qa') {

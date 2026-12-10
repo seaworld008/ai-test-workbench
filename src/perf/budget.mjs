@@ -72,7 +72,7 @@ export function p75OfNullable(nums) {
 /**
  * Evaluates collected browser CDP Web Vitals & concurrent API latency against `<qaDir>/perf-budget.json`
  * plus optional relative baseline regression check (`P-01`, `P-02`).
- * @typedef {{ route: string, samples?: number, ttfbMs?: number | null, domReadyMs?: number | null, loadMs?: number | null, fcpMs?: number | null, lcpMs?: number | null, lcpP75Ms?: number | null, inpMs?: number | null, cls?: number | null, domNodes?: number | null, transferKb?: number | null, jsHeapMb?: number | null, duplicateApisCount?: number | null }} BrowserMetric
+ * @typedef {{ route: string, samples?: number, ttfbMs?: number | null, domReadyMs?: number | null, loadMs?: number | null, fcpMs?: number | null, lcpMs?: number | null, lcpP75Ms?: number | null, inpMs?: number | null, cls?: number | null, domNodes?: number | null, transferKb?: number | null, jsHeapMb?: number | null, duplicateApisCount?: number | null, navigation?: { failedSamples: number, httpStatus?: number | null, firstFailure: string | null } }} BrowserMetric
  * @typedef {{ endpoint: string, method?: string, concurrency: number, totalRequests: number, errorCount?: number, envelopeErrorCount?: number, errorRate: number, rps: number, minMs: number, p50Ms: number, p75Ms: number, p90Ms: number, p95Ms: number, p99Ms: number, maxMs: number, avgMs?: number }} ApiBenchmark
  * @typedef {{ endpoint: string, method?: string, totalStreams: number, errorCount: number, envelopeErrors: number, ttftMedianMs: number | null, ttftP95Ms: number | null, streamTotalP95Ms: number | null, framesPerStream: number, cleanTerminationRate: number }} SseBenchmark
  * @typedef {{ baseURL: string, measuredAt: string, mode: string, readOnly?: boolean, budgetPassed: boolean, violations: string[], browserMetrics: BrowserMetric[], apiBenchmark: ApiBenchmark | null, sseBenchmark?: SseBenchmark | null }} PerfReport
@@ -89,6 +89,11 @@ export function evaluatePerfBudget(report, budgetInput = DEFAULT_BUDGET, baselin
   const violations = [];
 
   for (const bm of report?.browserMetrics || []) {
+    if (bm.navigation && bm.navigation.failedSamples > 0) {
+      violations.push(
+        `[Measurement] ${bm.route} was not measured on the target page in ${bm.navigation.failedSamples}/${bm.samples ?? '?'} sample(s): ${bm.navigation.firstFailure}`
+      );
+    }
     if (bm.ttfbMs != null && bm.ttfbMs > budget.browser.maxTtfbMs) {
       violations.push(`[Browser SLO] ${bm.route} TTFB=${bm.ttfbMs}ms exceeds maxTtfbMs=${budget.browser.maxTtfbMs}ms`);
     }
