@@ -108,7 +108,8 @@ export async function runGraphEngineConformance(options = {}) {
     }
 
     const health = await probeEngineHealth(DEFAULT_GRAPH_ENGINE_ID, {
-      binaryPath,
+      binaryPath: options.binaryPath,
+      requirePinnedVersion: true,
       runtimeDir,
       cacheDir,
       strictChecksum: false,
@@ -119,8 +120,11 @@ export async function runGraphEngineConformance(options = {}) {
       health.ok && health.installedVersion === PINNED_CBM_VERSION,
       health.ok
         ? `version=${health.installedVersion} (pinned=${PINNED_CBM_VERSION})`
-        : health.reason || 'probe failed'
+        : [health.reason || 'probe failed', ...health.recoverySteps].join(' ')
     );
+    if (health.blockerKind === 'ENGINE_VERSION_MISMATCH') {
+      return { ok: false, skipped: false, binaryPath, binarySha256, version: health.installedVersion, checks, recoverySteps: health.recoverySteps };
+    }
 
     // 3. Offline --ui=false incremental indexing (2 passes on Chinese-path backend + frontend fixture)
     const makeClient = options.clientFactory || createCbmClient;

@@ -104,7 +104,7 @@ test('WU-04 (a): adaptation files are unlocked while referee kernel stays locked
   } finally {
     if (prevKeyFile === undefined) delete process.env.AITEST_HMAC_KEY_FILE;
     else process.env.AITEST_HMAC_KEY_FILE = prevKeyFile;
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 

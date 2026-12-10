@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { navigateToFixture } from './fixture-navigation.mjs';
 
 export async function verifyClients(cwd, servers, env) {
   const childEnv = getDefaultEnvironment();
@@ -45,9 +46,8 @@ export async function verifyClients(cwd, servers, env) {
           const pageId = Number(opened?.match(/^(\d+): /)?.[1]);
           assert.ok(Number.isInteger(pageId), JSON.stringify(tab));
           const url = 'http://127.0.0.1:' + fixture.address().port + '/first-use';
-          const nav = await client.callTool({ name: 'navigate_page', arguments: { type: 'url', url, pageId } });
-          assert.ok(!nav.isError, JSON.stringify(nav.content));
-          assert.ok(documentRequests > 0, 'Chromium did not request the fixture document');
+          await navigateToFixture(client, url, pageId);
+          assert.ok(documentRequests > 0, `Chromium did not request ${url} for page ${pageId}`);
           const snap = await client.callTool({ name: 'take_snapshot', arguments: { pageId } });
           assert.ok(!snap.isError && snap.content.some(item => item.text?.includes('Local browser ready')), JSON.stringify(snap.content));
         }

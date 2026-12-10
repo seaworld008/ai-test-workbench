@@ -4,6 +4,11 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.12] - 2026-12-10
+
+- Windows first-use acceptance now recognizes DevTools navigation errors returned as text. It retries an aborted initial navigation once and verifies both the HTTP request and the page snapshot.
+- `doctor` and graph conformance identify a mismatched binary by source, path, reported version and pin, with a recovery command. Pull requests and pushes to the default branch that touch engine pins now run live graph conformance.
+
 ## [6.9.11] - 2026-12-10
 
 ### Fixed

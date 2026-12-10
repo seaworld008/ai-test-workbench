@@ -105,7 +105,7 @@ export function resolveInstalledEngineBinary(id = DEFAULT_GRAPH_ENGINE_ID, confi
  * Probes sidecar binary presence, checksum, runtime dir safety, and executable health,
  * emitting actionable Windows Defender quarantine and NTFS ACL recovery steps.
  * @param {string} [id]
- * @param {{ qaDir?: string; binaryPath?: string; pinnedVersion?: string; binarySha256?: string; strictChecksum?: boolean; runtimeDir?: string; cacheDir?: string; binBaseDir?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; platform?: string; runProcessImpl?: typeof runProcess }} [config]
+ * @param {{ qaDir?: string; binaryPath?: string; pinnedVersion?: string; requirePinnedVersion?: boolean; binarySha256?: string; strictChecksum?: boolean; runtimeDir?: string; cacheDir?: string; binBaseDir?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; platform?: string; runProcessImpl?: typeof runProcess }} [config]
  */
 export async function probeEngineHealth(id = DEFAULT_GRAPH_ENGINE_ID, config = {}) {
   const execProc = config.runProcessImpl || runProcess;
@@ -182,10 +182,18 @@ export async function probeEngineHealth(id = DEFAULT_GRAPH_ENGINE_ID, config = {
       );
     }
     const verMatch = combined.match(/\bv?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)\b/);
+    const installedVersion = verMatch ? verMatch[1] : combined.split(/\r?\n/)[0] || 'unknown';
+    if (config.requirePinnedVersion && installedVersion !== resolved.version) {
+      const source = resolved.source === 'env' ? 'AITEST_CBM_BIN' : resolved.source;
+      const reason = `${source} selected ${resolved.binaryPath} (reported ${installedVersion}, pinned ${resolved.version}).`;
+      const repair = resolved.source === 'env' ? 'Remove or update AITEST_CBM_BIN. ' : '';
+      const steps = [`${repair}Install the pinned engine from a local terminal: aitw mcp install-engine --engine ${id}`];
+      return { ...fail('ENGINE_VERSION_MISMATCH', reason, steps, actualSha256), installedVersion };
+    }
     return {
       ok: true, healthy: true, id, binaryPath: resolved.binaryPath, dirs: resolved.dirs,
       blockerKind: null, reason: null,
-      installedVersion: verMatch ? verMatch[1] : combined.split(/\r?\n/)[0] || 'unknown',
+      installedVersion,
       binarySha256: actualSha256, recoverySteps: [],
     };
   } catch (err) {

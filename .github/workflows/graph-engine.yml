@@ -1,0 +1,31 @@
+name: Pinned graph engine conformance
+
+on:
+  workflow_call:
+  pull_request:
+    paths: &graph_paths
+      - src/codemap/providers/**
+      - upstream/manifest.json
+      - conformance/graph-engine/**
+      - .github/workflows/graph-engine.yml
+  push:
+    branches: [main, master]
+    paths: *graph_paths
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Install pinned graph engine
+        run: node tools/aitest.mjs mcp install-engine --engine codebase-memory-mcp --json
+      - name: Run live graph engine conformance
+        run: node conformance/graph-engine/run-conformance.mjs --json

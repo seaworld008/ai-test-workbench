@@ -1,8 +1,8 @@
-# AI Test Workbench — AI-Agent-First Onboarding & MCP Setup Guide (v6.9.11)
+# AI Test Workbench — AI-Agent-First Onboarding & MCP Setup Guide (v6.9.12)
 
 > [简体中文 (默认)](./ai-agent-quickstart.md) · [AGENTS.en.md](../AGENTS.en.md) · [MCP Protocol Reference](../skills/ai-test-workbench/references/mcp-server-protocol.md)
 
-`ai-test-workbench` v6.9.11 ships a **zero-dependency native multi-protocol MCP Server** compatible with every major AI coding agent and all MCP transports & protocol revisions:
+`ai-test-workbench` v6.9.12 ships a **zero-dependency native multi-protocol MCP Server** compatible with every major AI coding agent and all MCP transports & protocol revisions:
 
 - **Transports**: `stdio` (default), **Streamable HTTP** (`/mcp`), and **Legacy HTTP+SSE** (`/sse` + `/messages`).
 - **Protocol Versions**: `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.
@@ -15,7 +15,7 @@
 On macOS or Linux:
 
 ```sh
-curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.11/install.sh -o install.sh
+curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.sh -o install.sh
 sh install.sh
 sh install.sh run --target . --suite smoke --audit
 ```
@@ -23,7 +23,7 @@ sh install.sh run --target . --suite smoke --audit
 In Windows PowerShell:
 
 ```powershell
-curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.11/install.ps1 -o install.ps1
+curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.ps1 -o install.ps1
 .\install.ps1
 .\install.ps1 run --target . --suite smoke --audit
 ```
@@ -31,8 +31,8 @@ curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/
 With Node.js 22.12+ and npm already installed, run:
 
 ```sh
-npx --yes ai-test-workbench@6.9.11 setup --target .
-npx --yes ai-test-workbench@6.9.11 run --target . --suite smoke --audit
+npx --yes ai-test-workbench@6.9.12 setup --target .
+npx --yes ai-test-workbench@6.9.12 run --target . --suite smoke --audit
 ```
 
 Setup registers four local MCP servers and the three official Playwright Agents for Codex at the **project root**. Start Codex there and follow its project trust prompt. The QA subdirectory remains usable. Existing custom entries keep their values and appear in the setup result. The CLI can run UI tests independently. Smoke tests validate this workbench; application E2E requires application-specific cases and a test environment.
@@ -58,7 +58,7 @@ Onboard AI Test Workbench onto this repository using MCP tools:
 ```text
 Run zero-to-one read-only exploration and create a deep test plan:
 1. If SMS OTP / SSO / CAPTCHA is required, prompt me to run:
-   `npx ai-test-workbench@6.9.11 auth-login --target . --base-url <STAGING_URL>`
+   `npx ai-test-workbench@6.9.12 auth-login --target . --base-url <STAGING_URL>`
 2. Once authenticated, call `aitest_explore(target=".", baseUrl="<STAGING_URL>", maxPages=30)` strictly read-only to map portals/switchers, routes, tables, and API errors.
 3. Call `aitest_map_sync` to fuse source code and runtime telemetry into `knowledge/SYSTEM_MAP.md`, then read the `system-overview` and `system-map` resources.
 4. Draft prioritized test plans in `qa/specs/` covering 0/1 empty states, pagination, cross-tenant isolation, and pre-existing bugs without normalizing defects.
@@ -90,7 +90,7 @@ Or `.mcp.json` (always pin an exact version when using `npx` once published):
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -101,7 +101,7 @@ Or `.mcp.json` (always pin an exact version when using `npx` once published):
 ```toml
 [mcp_servers.ai-test-workbench]
 command = "npx"
-args = ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
+args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
 ```
 
 ### 3. Cursor / Windsurf / VS Code Copilot / Gemini CLI / Antigravity
@@ -113,7 +113,7 @@ args = ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -127,7 +127,7 @@ args = ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
     "ai-test-workbench": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -137,10 +137,10 @@ args = ["--package=ai-test-workbench@6.9.11", "ai-test-workbench", "mcp-serve"]
 
 ```bash
 # Local loopback HTTP server (enforces Origin DNS-rebinding protection)
-npx ai-test-workbench@6.9.11 mcp-serve --transport http --port 3847 --target /path/to/your-repo
+npx ai-test-workbench@6.9.12 mcp-serve --transport http --port 3847 --target /path/to/your-repo
 
 # Non-loopback binding requires Bearer token authentication:
-npx ai-test-workbench@6.9.11 mcp-serve --transport http --host 0.0.0.0 --port 3847 --auth-token "$AITEST_MCP_TOKEN"
+npx ai-test-workbench@6.9.12 mcp-serve --transport http --host 0.0.0.0 --port 3847 --auth-token "$AITEST_MCP_TOKEN"
 ```
 
 ```json
