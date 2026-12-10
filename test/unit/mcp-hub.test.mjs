@@ -28,7 +28,7 @@ test('MCP_PRESETS covers all 8 pillars including built-in ai-test-workbench orch
   const cbm = MCP_PRESETS['codebase-memory-mcp'];
   assert.ok(cbm);
   assert.equal(cbm.pillar, 'code-intelligence');
-  assert.equal(cbm.pinnedVersion, '0.12.1');
+  assert.equal(cbm.pinnedVersion, '0.13.0');
   assert.equal(cbm.command, 'codebase-memory-mcp');
   assert.deepEqual(cbm.args, ['--ui=false']);
   assert.equal(cbm.riskLevel, 'local-write');

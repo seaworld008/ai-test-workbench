@@ -18,3 +18,4 @@ blob-report/
 .aitest/.write.lock
 .aitest/.write.lock*
 *.log
+.aitest/toolchain/

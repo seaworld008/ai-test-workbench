@@ -4,6 +4,10 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.9] - 2026-12-10
+
+Added `setup` for first use and repeatable upgrades of Chromium, Playwright Test Agents, Chrome DevTools MCP 1.16.0, codebase-memory-mcp 0.13.0 and the project skill. The installer checks a browser page, engine version and project listing, and generates project-scoped MCP settings. Fixed bootstrap previews writing to disk and emitting an extra JSON result during first use. Fixed macOS demo startup through a symlink and the graph conformance socket path.
+
 ## [6.9.8] - 2026-12-10
 
 ### Added

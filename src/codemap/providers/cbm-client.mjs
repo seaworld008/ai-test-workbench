@@ -233,8 +233,8 @@ export function createCbmClient(options) {
       hardenWindowsOwnerOnlyDir(runtimeDir, baseEnv);
       hardenWindowsOwnerOnlyDir(cacheDir, baseEnv);
     } else {
-      fs.mkdirSync(runtimeDir, { recursive: true });
-      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
     }
     return buildCbmChildEnv({
       runtimeDir, cacheDir, allowedRoot: allowedRoot || options.allowedRoot, maxRssMb: options.maxRssMb, baseEnv,
@@ -298,8 +298,8 @@ export function createCbmClient(options) {
 
   return {
     binaryPath: options.binaryPath,
-    runtimeDir,
-    cacheDir,
+    get runtimeDir() { return runtimeDir; },
+    get cacheDir() { return cacheDir; },
     callTool,
 
     async getVersion() {

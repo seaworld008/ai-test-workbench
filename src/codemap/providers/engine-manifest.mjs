@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const DEFAULT_GRAPH_ENGINE_ID = 'codebase-memory-mcp';
-export const PINNED_CBM_VERSION = '0.12.1';
+export const PINNED_CBM_VERSION = '0.13.0';
 export const WINDOWS_RUNTIME_DIR_MAX_CHARS = 185;
 export const MACOS_RUNTIME_DIR_MAX_BYTES = 60;
 
@@ -113,8 +113,8 @@ export function hardenWindowsOwnerOnlyDir(dirPath, env = process.env) {
  */
 
 /**
- * Verified official SHA-256 checksums for `DeusData/codebase-memory-mcp` `v0.12.1`
- * from `https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.12.1/checksums.txt`.
+ * Verified official SHA-256 checksums for `DeusData/codebase-memory-mcp` `v0.13.0`
+ * from `https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.13.0/checksums.txt`.
  * @type {Readonly<Record<string, EngineManifest>>}
  */
 export const ENGINE_MANIFESTS = Object.freeze({
@@ -129,41 +129,41 @@ export const ENGINE_MANIFESTS = Object.freeze({
     platforms: Object.freeze({
       'win32-x64': Object.freeze({
         asset: 'codebase-memory-mcp-windows-amd64.zip',
-        sha256: '4e4e0f16b45233af5c757a1fcbe3c3b16e9056375b1fbe2ce020b6de75dedcc0',
+        sha256: '8b73424bf60e94f74ab8a87476d69f999c6285400ef9e3e42cf391e7ad5f5f1e',
         archiveType: 'zip',
         binaryName: 'codebase-memory-mcp.exe',
       }),
       'win32-arm64': Object.freeze({
         asset: 'codebase-memory-mcp-windows-arm64.zip',
-        sha256: '934ab6bd67a76c6ebd9e110d87b7090ffd629919bedaeddabe5a19175038b063',
+        sha256: '5408391ec265530c1bd7c6f50a7f913ab9db9aafdc69ad8a2968c65d20377a27',
         archiveType: 'zip',
         binaryName: 'codebase-memory-mcp.exe',
       }),
       'darwin-arm64': Object.freeze({
         asset: 'codebase-memory-mcp-darwin-arm64.tar.gz',
-        sha256: '9bfcbe38414b47969a3e1d1c1999f5357409387c86fa3d24221b5458267660d2',
+        sha256: 'c4ec889c02b6d002173090ac12edd4e4070186b09375650bdf42336be63093ba',
         archiveType: 'tar.gz',
         binaryName: 'codebase-memory-mcp',
       }),
       'darwin-x64': Object.freeze({
         asset: 'codebase-memory-mcp-darwin-amd64.tar.gz',
-        sha256: 'ca6e64397a8ae80cec898a8205a6aa16750ac798acc05a0c3ed983837944a581',
+        sha256: 'b09ecd25a5c48c2488372cb499ede085375eb3fd5832b6eb4560051234eab2ca',
         archiveType: 'tar.gz',
         binaryName: 'codebase-memory-mcp',
       }),
       'linux-x64': Object.freeze({
         asset: 'codebase-memory-mcp-linux-amd64-portable.tar.gz',
-        sha256: '8c3d0341064301e78ecc84cf7348d4e2c6562a0f57448243ea560aaa34de36c1',
+        sha256: '1d5faa15a19db9237fc5ccba5820f9c8c097b9e5001e28e99df7af98614c7681',
         archiveType: 'tar.gz',
         binaryName: 'codebase-memory-mcp',
-        alternateAssets: Object.freeze([Object.freeze({ asset: 'codebase-memory-mcp-linux-amd64.tar.gz', sha256: '8453015145f072c1b9b019cbdd02cea8cc6f18cc5e116036dd20992631c638c7' })]),
+        alternateAssets: Object.freeze([Object.freeze({ asset: 'codebase-memory-mcp-linux-amd64.tar.gz', sha256: '599b1acb8330842e7a696265e33fbf00b9a251a52feb7e95fbb8fc84c9d20b89' })]),
       }),
       'linux-arm64': Object.freeze({
         asset: 'codebase-memory-mcp-linux-arm64-portable.tar.gz',
-        sha256: 'ed0f1f548cd79b121c401c2e9f7841c189a001af26d3768368088c24f6a53533',
+        sha256: '499af48ba7988bb32c5a416bb7eadf1d199224fa9f0f05133d83bb6da300e558',
         archiveType: 'tar.gz',
         binaryName: 'codebase-memory-mcp',
-        alternateAssets: Object.freeze([Object.freeze({ asset: 'codebase-memory-mcp-linux-arm64.tar.gz', sha256: '8575f126092660b93b170bdc2e06f3ef2dd28d3cc49ad6d0895dc3e4767219cd' })]),
+        alternateAssets: Object.freeze([Object.freeze({ asset: 'codebase-memory-mcp-linux-arm64.tar.gz', sha256: '22343bfbdb9736aee4ea86d210c0340109ac342f8dafc9ef7339be4d0a18393a' })]),
       }),
     }),
   }),

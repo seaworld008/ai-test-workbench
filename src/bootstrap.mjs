@@ -96,7 +96,20 @@ export async function bootstrapWorkspaceCore(options = {}) {
     };
   }
 
+  if (options.baseUrl && !isLoopbackHttpUrl(options.baseUrl)) {
+    return { ok: false, exitCode: 2, outcome: /** @type {const} */ ('blocked'), blockerKind: 'NON_LOOPBACK_RUNTIME',
+      recoverable: true, recoverySteps: ['Use a loopback base URL.'], summary: 'Bootstrap requires a loopback base URL.', data: { target } };
+  }
   let qaDir = resolveQaDirectory(target, options.qaDir);
+  if (options.dryRun) {
+    const qa = qaDir || path.resolve(target, options.qaDir || 'qa');
+    const existing = loadRuntimeConfig(qa);
+    const inferred = existing.exists && !options.force ? existing.config : inferRuntimeConfigForRepo(target, options);
+    const errors = existing.exists && !existing.ok ? existing.errors : validateRuntimeConfig(inferred).errors;
+    return { ok: !errors.length, exitCode: errors.length ? 2 : 0, outcome: /** @type {'pass'|'blocked'} */ (errors.length ? 'blocked' : 'pass'),
+      blockerKind: errors.length ? 'INVALID_RUNTIME_CONFIG' : null, recoverable: true, recoverySteps: errors,
+      summary: errors[0] || 'Bootstrap preview', data: { dryRun: true, target, qaDir: qa, runtimeConfig: inferred } };
+  }
   if (!qaDir) {
     const initCode = await runInit({
       target,
@@ -107,6 +120,7 @@ export async function bootstrapWorkspaceCore(options = {}) {
       loop: options.loop || 'none',
       lang,
       json: true,
+      nested: true,
     });
     qaDir = resolveQaDirectory(target, options.qaDir);
     if (initCode !== 0 || !qaDir) {
@@ -232,8 +246,10 @@ export async function bootstrapWorkspaceCore(options = {}) {
   let serverReachable = false;
   if (probeBaseUrl && isLoopbackHttpUrl(probeBaseUrl)) {
     const probeUrl = new URL(runtimeConfig?.healthPath || '/', probeBaseUrl).toString();
-    const probe = await probeHttpEndpoint(probeUrl, 1500);
-    serverReachable = probe.reachable;
+    if (new URL(probeUrl).origin === new URL(probeBaseUrl).origin) {
+      const probe = await probeHttpEndpoint(probeUrl, 1500);
+      serverReachable = probe.reachable;
+    }
   }
 
   const canAutoBootWebServer = Boolean(runtimeConfig?.webServer?.command);

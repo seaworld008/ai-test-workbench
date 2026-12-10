@@ -3,7 +3,7 @@
 > [中文版](./README.md)
 
 This standalone CI conformance suite verifies a pinned `DeusData/codebase-memory-mcp` release binary
-(`v0.12.1`) against a compact, multi-repo golden fixture containing:
+(`v0.13.0`) against a compact, multi-repo golden fixture containing:
 
 - **Chinese directory & file paths** (`后端-spring-cloud/`, `前端-vue-admin/`, `订单管理/OrderList.vue`)
 - **Spring Boot + Spring Cloud** (`OrderController -> OrderService -> OrderServiceImpl -> OrderMapper` + `@FeignClient PayFeignClient`)
@@ -25,11 +25,11 @@ This standalone CI conformance suite verifies a pinned `DeusData/codebase-memory
 ## Usage
 
 ```bash
-# Against an installed or explicitly supplied CBM v0.12.1 binary
+# Against an installed or explicitly supplied CBM v0.13.0 binary
 node conformance/graph-engine/run-conformance.mjs --binary /path/to/codebase-memory-mcp --json
 
 # Against AITEST_CBM_BIN or isolated workbench cache, enforcing exact binary SHA-256
-AITEST_CBM_BIN="%LOCALAPPDATA%\aitw\bin\cbm\0.12.1\codebase-memory-mcp.exe" \
+AITEST_CBM_BIN="%LOCALAPPDATA%\aitw\bin\cbm\0.13.0\codebase-memory-mcp.exe" \
   node conformance/graph-engine/run-conformance.mjs --strict-sha256 <64-hex-sha256> --json
 
 # Offline CI smoke when binary is optional in local dev

@@ -68,7 +68,7 @@ export async function runGraphEngineConformance(options = {}) {
     }
   }
   if (!shortBase) {
-    shortBase = fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-cf-'));
+    shortBase = fs.mkdtempSync(path.join(process.platform === 'darwin' ? '/private/tmp' : os.tmpdir(), 'aitw-cf-'));
     ownsShortBase = true;
   }
   const runtimeDir = path.join(shortBase, 'rt');
@@ -77,8 +77,8 @@ export async function runGraphEngineConformance(options = {}) {
     hardenWindowsOwnerOnlyDir(runtimeDir);
     hardenWindowsOwnerOnlyDir(cacheDir);
   } else {
-    fs.mkdirSync(runtimeDir, { recursive: true });
-    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
   }
 
   /** @type {Array<{ name: string, ok: boolean, detail: string }>} */
@@ -116,7 +116,7 @@ export async function runGraphEngineConformance(options = {}) {
     });
     record(
       'engine-version-probe',
-      health.ok && Boolean(health.installedVersion),
+      health.ok && health.installedVersion === PINNED_CBM_VERSION,
       health.ok
         ? `version=${health.installedVersion} (pinned=${PINNED_CBM_VERSION})`
         : health.reason || 'probe failed'

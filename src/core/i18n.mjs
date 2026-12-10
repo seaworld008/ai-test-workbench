@@ -34,6 +34,7 @@ const DICT = {
     unknownCmd: (/** @type {string} */ cmd) =>
       `未知命令: ${cmd}。请运行 "npx ai-test-workbench@${WORKBENCH_VERSION} --help" 或 "aitw --help" 查看用法。`,
     helpSummary: {
+      setup: '在当前业务仓库安装并验证 Chromium、Playwright Agents、DevTools 与图谱引擎，生成项目 MCP 配置',
       doctor: '检测本机 OS、Node/npm、Git、Codex/Claude、Playwright 缓存与门禁内核版本漂移',
       init: '幂等初始化隔离 Playwright QA 子工程 (<repo>/qa) 并生成 .aitest/governance.lock',
       upgrade: '按模板清单三方安全升级宿主 <repo>/qa/support 内核镜像，自动保护人工修改',
@@ -72,6 +73,7 @@ const DICT = {
     unknownCmd: (/** @type {string} */ cmd) =>
       `Unknown command: ${cmd}. Run "npx ai-test-workbench@${WORKBENCH_VERSION} --help" or "aitw --help" for usage.`,
     helpSummary: {
+      setup: 'Install and verify the local browser, agents and graph engine, and configure project MCP clients',
       doctor: 'Inspect OS, Node/npm, Git, Codex/Claude, browser cache, and Gate Kernel version drift',
       init: 'Idempotently initialize isolated <repo>/qa subproject with .aitest/governance.lock',
       upgrade: 'Safely upgrade <repo>/qa/support kernel mirror using 3-way template manifest hashes',

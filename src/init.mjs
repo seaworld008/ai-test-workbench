@@ -6,7 +6,7 @@ import { syncOfficialAgents } from './agents.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { runNpm, runPlaywright } from './core/proc.mjs';
 import { WORKBENCH_VERSION } from './core/version.mjs';
-import { inspectBrowserCache } from './doctor.mjs';
+import { inspectBrowserCache } from './core/browser-cache.mjs';
 import { ensureInitialGovernanceLock, hasWorkspaceGovernanceTrace } from './governance.mjs';
 import {
   computeProtectedFileHashes,
@@ -58,6 +58,7 @@ export {
  *   dryRun?: boolean,
  *   skipInstall?: boolean,
  *   skipBrowser?: boolean,
+ *   nested?: boolean,
  *   bridgeRoot?: boolean,
  *   force?: boolean,
  *   name?: string,
@@ -68,6 +69,8 @@ export {
 export async function runInit(options = {}) {
   const lang = options.lang === 'zh' ? 'zh' : 'en';
   const asJson = Boolean(options.json);
+  /** @type {typeof emitCommandResult} */
+  const emitInit = options.nested ? result => result.exitCode : emitCommandResult;
   /**
    * @param {number} exitCode
    * @param {string} message
@@ -77,7 +80,7 @@ export async function runInit(options = {}) {
     if (!asJson) {
       console.error(message);
     }
-    return emitCommandResult(
+    return emitInit(
       buildCommandResult({
         tool: 'init',
         outcome: exitCode === 2 ? 'blocked' : 'fail',
@@ -120,7 +123,11 @@ export async function runInit(options = {}) {
 
   const rootPwTs = path.join(target, 'playwright.config.ts');
   const rootPwJs = path.join(target, 'playwright.config.js');
-  if (fs.existsSync(rootPwTs) || fs.existsSync(rootPwJs)) {
+  const child = path.relative(target, path.resolve(target, qaFolderName));
+  if (!child || child === '..' || child.startsWith('..' + path.sep) || path.isAbsolute(child) || path.isAbsolute(qaFolderName)) {
+    return emitJsonError(2, 'The QA directory must be a subdirectory of the target repository.');
+  }
+  if (!options.qaDir && (fs.existsSync(rootPwTs) || fs.existsSync(rootPwJs))) {
     return emitJsonError(
       2,
       lang === 'zh'
@@ -242,7 +249,7 @@ export async function runInit(options = {}) {
         `\n[DRY-RUN] ${lang === 'zh' ? '未写入磁盘。正式执行请去掉 --dry-run。' : 'No files written. Re-run without --dry-run to apply.'}`
       );
     }
-    return emitCommandResult(
+    return emitInit(
       buildCommandResult({
         tool: 'init',
         outcome: 'pass',
@@ -345,7 +352,7 @@ export async function runInit(options = {}) {
   const pwReady = fs.existsSync(path.join(qaDir, 'node_modules', '@playwright', 'test', 'cli.js'));
 
   if (pwReady && !skipInstall && !skipBrowser) {
-    const cacheInfo = inspectBrowserCache();
+    const cacheInfo = inspectBrowserCache(qaDir);
     if (!asJson) {
       console.log(
         `\n${lang === 'zh' ? '校验/安装 Chromium 浏览器' : 'Verifying/installing Chromium browser'} (cache: ${cacheInfo.dir || 'default'})...`
@@ -385,7 +392,7 @@ export async function runInit(options = {}) {
     console.log(`  1) npx ai-test-workbench@${WORKBENCH_VERSION} run --target "${target}" --suite smoke --audit`);
     console.log(`  2) cd "${qaDir}" && codex`);
   }
-  return emitCommandResult(
+  return emitInit(
     buildCommandResult({
       tool: 'init',
       outcome: 'pass',

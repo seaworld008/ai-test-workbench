@@ -30,6 +30,12 @@
 
 ---
 
+**首次接入业务仓库**
+
+```sh
+npx --yes ai-test-workbench@6.9.9 setup --target .
+```
+
 ## 1. 你是否也有这些困惑？
 
 | 日常困惑 | AI Test Workbench 怎么回答 | 一条命令入口 |
@@ -60,7 +66,7 @@ flowchart LR
 
 | 地图 | 产物（`<repo>/qa/knowledge/`） | 内容 | MCP 只读资源 |
 |---|---|---|---|
-| **代码地图**（CodeMap v5.2） | `SYSTEM_MAP.md` · `code-map.json` | 多语言 Monorepo 自发现；路由 → 前端 API → 控制器 → Service → Mapper/XML → 表的全栈链路；可选锁版本 `codebase-memory-mcp@0.12.1` 侧车做符号级调用图 | `system-map` · `code-map` · `graph-summary` |
+| **代码地图**（CodeMap v5.2） | `SYSTEM_MAP.md` · `code-map.json` | 多语言 Monorepo 自发现；路由 → 前端 API → 控制器 → Service → Mapper/XML → 表的全栈链路；可选锁版本 `codebase-memory-mcp@0.13.0` 侧车做符号级调用图 | `system-map` · `code-map` · `graph-summary` |
 | **功能地图**（Feature Map v1） | `FEATURE_MAP.md` · `feature-map.json` | 从 Java `@Tag`/`@Operation`、PHP DocBlock 提取功能名与操作清单，按支付、鉴权、敏感数据、写操作、核心表、跨服务调用和定时写表等信号估算 P0–P3 回归优先级 | `feature-map` · `feature-map-json` |
 | **数据流地图**（Data Atlas v1 + Metrics Cookbook v1） | `DATA_ATLAS.md` · `data-atlas.json` · `atlas-viewer.html` · `METRICS_COOKBOOK.md` | 实体/字段注释/外键/枚举字典、五类表角色（主/次活跃、定时快照排除、归档、平台共享）、反转枚举陷阱、库表漂移、`semantic-rules.json` 指标口径、只读指标 SQL 菜谱 | `data-atlas` · `metrics-cookbook` |
 | **影响范围地图**（Diff-Impact v3.1 + Blast Radius） | `graph-impact-index.json`（`pipe-sharded-v1` 分片格式） | 符号级选测、Global Infra Guard；图谱结果不完整或单个符号的调用方超过 65 个时，禁用图谱缩圈；`--blast` 输出受影响 API/页面/功能/表与只读体检 SQL | `graph-summary` · Prompt `assess-change-risk` |
@@ -117,7 +123,7 @@ flowchart LR
 ```yaml
 jobs:
   aitest-t2-verdict:
-    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.8
+    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.9
     permissions:
       id-token: write
       attestations: write
@@ -133,7 +139,7 @@ jobs:
 离线校验 T2 证书（默认 fail-closed，缺签名 / 仅 T1 / 身份不符 / 改动 1 字节均非 0 退出且 `trustLevel <= T1`）：
 
 ```bash
-npx ai-test-workbench@6.9.8 attest verify \
+npx ai-test-workbench@6.9.9 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -147,23 +153,36 @@ npx ai-test-workbench@6.9.8 attest verify \
 
 ## 4. 快速接入（MCP 与 CLI）
 
+### 第一次安装
+
+在业务仓库根目录，用 Node.js 22.12+ 和 npm 执行一次安装。首次下载需要能访问 npm、Playwright 的浏览器下载站和 GitHub Releases。
+
+```sh
+npx --yes ai-test-workbench@6.9.9 setup --target .
+npx --yes ai-test-workbench@6.9.9 run --target . --suite smoke --audit
+```
+
+`setup` 会安装 QA 依赖，启动 Chromium 检查页面，生成 Codex 的 Playwright Planner、Generator、Healer，安装工作台技能，并校验和启动图谱引擎。四个本地 MCP 服务写入 `qa/.codex/config.toml` 和 `qa/.mcp.json`。在 `qa/` 启动 Codex 并按客户端提示信任项目即可使用。CLI 可以独立执行 UI 测试。冒烟测试验证本机工作台，业务验收需要配置测试环境并运行业务用例。
+
+Linux 首次安装可加 `--with-deps` 准备 Chromium 系统库，系统包管理器可能需要管理员权限。图谱引擎可通过 `--from-file <官方发行归档>` 离线安装。先看计划用 `--dry-run`。工作台有新发行版时，用新版本号重跑 `setup`，即可更新项目的工具与 Agent。自定义同名 MCP 配置冲突会列出文件和条目。数据库、Grafana 等外部集成按项目选择 `mcp add --profile <profile>`，再提供相应的只读凭据。
+
 ### 环境要求与供应链安全
 
 - **Node.js**：`>= 22.12.0`（推荐 `24 LTS` 或 `26 LTS`）；支持 Windows PowerShell (`pwsh`)、macOS、Linux。
-- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.8 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.8`），或源码直连 `node tools/aitest.mjs <cmd>`。
+- **零运行时依赖**：根包 `package.json` 不含运行时 `dependencies`；请始终锁定精确版本 `npx ai-test-workbench@6.9.9 <cmd>`、全局安装后的短命令 `aitw <cmd>`（`npm i -g ai-test-workbench@6.9.9`），或源码直连 `node tools/aitest.mjs <cmd>`。
 - **可选图谱侧车引擎**：默认零依赖 L0 模式开箱即用；如需百万行级符号调用图收敛，由人类在本地终端执行 `mcp install-engine --engine codebase-memory-mcp`（支持 `--from-file` / `--mirror-url` / `--expected-sha256` 离线安装、`AITEST_DATA_DIR` 迁移与 `N-1` 回滚，绝不自动下载；`mcp engine-status` 支持无 `--target` 全局查询）。
 
 ### 注册原生 MCP 服务端（`stdio` / `/mcp` / `/sse`）
 
 - **Claude Code**：
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.8 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.9 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI**（`.codex/config.toml`）：
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI**（`.mcp.json`）：
   ```json
@@ -171,14 +190,14 @@ npx ai-test-workbench@6.9.8 attest verify \
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) + Legacy SSE (`/sse`)**：
   ```bash
-  npx ai-test-workbench@6.9.8 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.9 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 首次接入可直接对 Agent 说：“请调用 `aitest_bootstrap` 初始化本仓库，再调用 `aitest_map_sync` 建图，读取 `aitest://project/{target}/onboarding` 告诉我这个系统是做什么的。”更多首次提示词见 [AI Agent 快速上手](./docs/ai-agent-quickstart.md)。
@@ -187,35 +206,35 @@ npx ai-test-workbench@6.9.8 attest verify \
 
 ```bash
 # 1. 体检与初始化（含模板/图谱引擎版本检查）
-npx ai-test-workbench@6.9.8 doctor
-npx ai-test-workbench@6.9.8 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.8 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.9 doctor
+npx ai-test-workbench@6.9.9 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.9 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. 认识系统：登录态捕获 -> 只读探索 -> 建立代码/功能/数据/影响四张活地图
-npx ai-test-workbench@6.9.8 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.8 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.9 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.9 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
 # 检查已观察页面的主文档 HTTP 状态与未捕获异常
 aitw explore --target /path/to/repo --base-url http://127.0.0.1:3000 --check-properties --json
 # 用失败报告里的快照 ID 离线重放，提取首次 HTTP 失败的最小证据
 aitw explore --target /path/to/repo --replay-trace <snapshotId> --minimize-property noDocumentHttpErrors --json
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
 
 # 3. 问系统：符号检索、业务问数、改造前爆炸半径
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --ask "近30天有多少活跃学校"
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --blast teach_apply_order
 
 # 4. 可信验证：精准选测、性能 SLO、双目标差分、经验蒸馏与提交前一键判决
-npx ai-test-workbench@6.9.8 impact --target "/path/to/your-repo" --base origin/main
-npx ai-test-workbench@6.9.8 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.8 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.8 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.8 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.9 impact --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.9 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.9 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.9 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.9 verify-change --target "/path/to/your-repo" --base origin/main
 
 # 5. 8 大支柱锁版本 MCP 中枢与可选图谱侧车
-npx ai-test-workbench@6.9.8 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.8 mcp doctor --target "/path/to/your-repo" --lock
-npx ai-test-workbench@6.9.8 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.8 mcp engine-status
+npx ai-test-workbench@6.9.9 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.9 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.9 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.9 mcp engine-status
 ```
 
 ### 官方 MCP 协议与外部图谱侧车一致性验证
@@ -224,7 +243,7 @@ npx ai-test-workbench@6.9.8 mcp engine-status
 - 隔离在 `conformance/` 下的官方回归套件（不随 npm 包发布，由 CI 执行）：
   - **`@modelcontextprotocol/conformance@0.1.16`**（Streamable HTTP `/mcp`，`active` 套件 30 场景）：`8/8` 协议通用场景全部通过，`22` 项预期未适用场景登记在 [`conformance/expected-failures.json`](./conformance/expected-failures.json)，`0` 项未登记失败。
   - **`@modelcontextprotocol/sdk@1.32.2` 参考 `Client`**（`5/5` 通过）：覆盖 `stdio`、Streamable HTTP (`/mcp`) 与 Legacy SSE (`/sse` + `/messages`)，验证 `2024-11-05`..`2025-11-25` 版本协商、`tools/list` 精确 17 个工具与合法 Schema、`structuredContent`、`notifications/progress` 与 `AbortController` 取消请求。
-  - **`conformance/graph-engine/`**（`8/8` Live 通过）：以中文路径多仓 Fixture 验证 `DeusData/codebase-memory-mcp@0.12.1` 的 `Controller → Service → ServiceImpl → Mapper/XML + Feign` 调用链与跨运行字节确定性。
+  - **`conformance/graph-engine/`**（`8/8` Live 通过）：以中文路径多仓 Fixture 验证 `DeusData/codebase-memory-mcp@0.13.0` 的 `Controller → Service → ServiceImpl → Mapper/XML + Feign` 调用链与跨运行字节确定性。
 
 本机克隆全量自检（零外部服务器）：
 
@@ -239,7 +258,7 @@ npm run check:vendor && npm run lint:docs && npm run typecheck && npm test && np
 
 ## 5. v6.9 分层架构与图谱融合
 
-`v6.9` 在零循环四层单向依赖与零运行时依赖内核之上，构建 **CodeMap v5.2**（L0 多语言全栈提取 + L1 解耦锁版本 `codebase-memory-mcp@0.12.1` 侧车 + L2 反腐败融合）、**Data Atlas v1**、**Feature Map v1 / Metrics Cookbook v1 / Map Evolution v1**、**Diff-Impact v3.1**、**8 大支柱 MCP Hub** 与受 `.aitest/governance.lock` 封签的 `.aitest/mcp.lock` / `.aitest/engine-manifest.json`，全仓所有 `src/**/*.mjs` 保持 `<= 450` 行（详见 [ARCHITECTURE.md](./ARCHITECTURE.md)、[ADR-0007](./docs/adr/0007-external-code-graph-engine.md)、[ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) 与 [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)）：
+`v6.9` 在零循环四层单向依赖与零运行时依赖内核之上，构建 **CodeMap v5.2**（L0 多语言全栈提取 + L1 解耦锁版本 `codebase-memory-mcp@0.13.0` 侧车 + L2 反腐败融合）、**Data Atlas v1**、**Feature Map v1 / Metrics Cookbook v1 / Map Evolution v1**、**Diff-Impact v3.1**、**8 大支柱 MCP Hub** 与受 `.aitest/governance.lock` 封签的 `.aitest/mcp.lock` / `.aitest/engine-manifest.json`，全仓所有 `src/**/*.mjs` 保持 `<= 450` 行（详见 [ARCHITECTURE.md](./ARCHITECTURE.md)、[ADR-0007](./docs/adr/0007-external-code-graph-engine.md)、[ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) 与 [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)）：
 
 ```mermaid
 flowchart TB
@@ -247,7 +266,7 @@ flowchart TB
     L3["Layer 3: 应用门面与领域层 — src/app/ · codemap v5.2 (L0/L1/L2 + Data Atlas + Feature Map + Metrics Cookbook + Blast Radius + Evolution) · impact v3.1 · parity · memory · verdict · mcp-hub (8 支柱)"]
     L2["Layer 2: 权威验证内核 SSoT — src/kernel/ (target-guard · schema-validator · diff-oracle · gate/ SymbolTable + G101..G118 + mcp.lock/engine-manifest 治理锁)"]
     L1["Layer 1: 零依赖基础叶模块 — src/core/ (version · outcome · config · stream-sse · redact v3 · glob · proc) · src/types/*.d.ts"]
-    CBM["可选 L1 解耦侧车 (工作区外短路径隔离) — DeusData/codebase-memory-mcp@0.12.1 (SHA-256 + --ui=false)"]
+    CBM["可选 L1 解耦侧车 (工作区外短路径隔离) — DeusData/codebase-memory-mcp@0.13.0 (SHA-256 + --ui=false)"]
     TPL["脚手架分发镜像 (单向生成) — templates/playwright-qa/support/ (@generated + sha256 戳)"]
 
     L4 --> L3 --> L2 --> L1

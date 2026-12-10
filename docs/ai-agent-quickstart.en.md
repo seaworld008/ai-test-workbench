@@ -1,12 +1,25 @@
-# AI Test Workbench — AI-Agent-First Onboarding & MCP Setup Guide (v6.9.8)
+# AI Test Workbench — AI-Agent-First Onboarding & MCP Setup Guide (v6.9.9)
 
 > [简体中文 (默认)](./ai-agent-quickstart.md) · [AGENTS.en.md](../AGENTS.en.md) · [MCP Protocol Reference](../skills/ai-test-workbench/references/mcp-server-protocol.md)
 
-`ai-test-workbench` v6.9.8 ships a **zero-dependency native multi-protocol MCP Server** compatible with every major AI coding agent and all MCP transports & protocol revisions:
+`ai-test-workbench` v6.9.9 ships a **zero-dependency native multi-protocol MCP Server** compatible with every major AI coding agent and all MCP transports & protocol revisions:
 
 - **Transports**: `stdio` (default), **Streamable HTTP** (`/mcp`), and **Legacy HTTP+SSE** (`/sse` + `/messages`).
 - **Protocol Versions**: `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.
 - **Agent-Friendly Output**: All **17 canonical MCP tools** (including the dual-target differential parity oracle `aitest_parity` and read-only `aitest_report(view="lessons")`) return both text `content` and schema-validated `structuredContent` (`{ schemaVersion, ok, exitCode, outcome, tool, summary, recoverable, blockerKind, data, nextRecommendedActions }`) alongside `ToolAnnotations`.
+
+### Prepare the local tools
+
+From the application repository, run the installer with Node.js 22.12+ and npm. The first download uses the npm registry, Playwright browser downloads and GitHub Releases.
+
+```sh
+npx --yes ai-test-workbench@6.9.9 setup --target .
+npx --yes ai-test-workbench@6.9.9 run --target . --suite smoke --audit
+```
+
+Setup installs QA dependencies, opens a page in Chromium, generates the Codex Playwright Planner, Generator and Healer, links the workbench skill, and verifies and starts the graph engine. It registers four local MCP servers in `qa/.codex/config.toml` and `qa/.mcp.json`. Start Codex in `qa/` and follow its project trust prompt. The CLI also runs UI tests independently. Smoke tests verify the local workbench. Application acceptance requires a configured test environment and application-specific tests.
+
+On Linux, add `--with-deps` to install Chromium system libraries. The system package manager may require administrator access. Use `--from-file <official release archive>` for an offline graph engine or `--dry-run` to preview the steps. Rerun `setup` with a new workbench release to refresh the project tools and agents. Conflicting custom MCP entries are reported by path and name. For external integrations such as databases and Grafana, select `mcp add --profile <profile>` and supply the corresponding read-only credentials.
 
 ---
 
@@ -27,7 +40,7 @@ Onboard AI Test Workbench onto this repository using MCP tools:
 ```text
 Run zero-to-one read-only exploration and create a deep test plan:
 1. If SMS OTP / SSO / CAPTCHA is required, prompt me to run:
-   `npx ai-test-workbench@6.9.8 auth-login --target . --base-url <STAGING_URL>`
+   `npx ai-test-workbench@6.9.9 auth-login --target . --base-url <STAGING_URL>`
 2. Once authenticated, call `aitest_explore(target=".", baseUrl="<STAGING_URL>", maxPages=30)` strictly read-only to map portals/switchers, routes, tables, and API errors.
 3. Call `aitest_map_sync` to fuse source code and runtime telemetry into `knowledge/SYSTEM_MAP.md`, then read the `system-overview` and `system-map` resources.
 4. Draft prioritized test plans in `qa/specs/` covering 0/1 empty states, pagination, cross-tenant isolation, and pre-existing bugs without normalizing defects.
@@ -59,7 +72,7 @@ Or `.mcp.json` (always pin an exact version when using `npx` once published):
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -70,7 +83,7 @@ Or `.mcp.json` (always pin an exact version when using `npx` once published):
 ```toml
 [mcp_servers.ai-test-workbench]
 command = "npx"
-args = ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+args = ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
 ```
 
 ### 3. Cursor / Windsurf / VS Code Copilot / Gemini CLI / Antigravity
@@ -82,7 +95,7 @@ args = ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -96,7 +109,7 @@ args = ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
     "ai-test-workbench": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -106,10 +119,10 @@ args = ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
 
 ```bash
 # Local loopback HTTP server (enforces Origin DNS-rebinding protection)
-npx ai-test-workbench@6.9.8 mcp-serve --transport http --port 3847 --target /path/to/your-repo
+npx ai-test-workbench@6.9.9 mcp-serve --transport http --port 3847 --target /path/to/your-repo
 
 # Non-loopback binding requires Bearer token authentication:
-npx ai-test-workbench@6.9.8 mcp-serve --transport http --host 0.0.0.0 --port 3847 --auth-token "$AITEST_MCP_TOKEN"
+npx ai-test-workbench@6.9.9 mcp-serve --transport http --host 0.0.0.0 --port 3847 --auth-token "$AITEST_MCP_TOKEN"
 ```
 
 ```json

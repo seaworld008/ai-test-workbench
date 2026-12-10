@@ -76,7 +76,7 @@ test('v6.6.0 public facade src/app/index.mjs exports graph provider SPI, engine 
   assert.equal(typeof installGraphEngine, 'function');
   assert.equal(typeof probeEngineHealth, 'function');
   assert.ok(ENGINE_MANIFESTS['codebase-memory-mcp']);
-  assert.equal(ENGINE_MANIFESTS['codebase-memory-mcp'].pinnedVersion, '0.12.1');
+  assert.equal(ENGINE_MANIFESTS['codebase-memory-mcp'].pinnedVersion, '0.13.0');
   assert.equal(MCP_PILLARS.length, 8);
   assert.ok(MCP_PRESETS['codebase-memory-mcp']);
   assert.equal(typeof auditMcpSafety, 'function');
@@ -425,7 +425,7 @@ test('v6.6.0 doctor engine probe, upgrade --scope engines (no auto-resign), and 
     assert.equal(upEngines.scope, 'engines');
     assert.equal(upEngines.requiresGovernanceApprove, false);
     assert.equal(upEngines.engines[0].status, 'OUTDATED');
-    assert.equal(upEngines.engines[0].pinnedVersion, '0.12.1');
+    assert.equal(upEngines.engines[0].pinnedVersion, '0.13.0');
     assert.equal(fs.readFileSync(govLockPath, 'utf8'), lockBefore, 'upgrade --scope engines must NEVER mutate governance.lock');
 
     const upAll = upgradeQaWorkspace(qaDir, { scope: 'all', dryRun: true });
@@ -468,7 +468,7 @@ test('v6.6.0 doctor engine probe, upgrade --scope engines (no auto-resign), and 
     assert.equal(installDry.code, 0);
     const dryData = JSON.parse(installDry.stdout).data;
     assert.equal(dryData.dryRun, true);
-    assert.equal(dryData.pinnedVersion, '0.12.1');
+    assert.equal(dryData.pinnedVersion, '0.13.0');
 
     const upCliOk = await captureCli(['upgrade', '--target', tmpRepo, '--scope', 'engines', '--json']);
     assert.equal(upCliOk.code, 0);

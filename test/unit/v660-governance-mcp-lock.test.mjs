@@ -180,9 +180,9 @@ test('v6.6.0 auditMcpSafety enforces native sidecar guardrails (--ui=false, upda
       {
         codeMapConfig: {
           engine: 'codebase-memory-mcp',
-          externalEngine: { pinnedVersion: '0.12.1', binarySha256: `sha256:${realSha}`, binaryPath: fakeBin, strictChecksum: true },
+          externalEngine: { pinnedVersion: '0.13.0', binarySha256: `sha256:${realSha}`, binaryPath: fakeBin, strictChecksum: true },
         },
-        engineManifest: { pinnedVersion: '0.12.1', installedVersion: '0.12.1', binarySha256: realSha, binaryPath: fakeBin },
+        engineManifest: { pinnedVersion: '0.13.0', installedVersion: '0.13.0', binarySha256: realSha, binaryPath: fakeBin },
       }
     );
     assert.equal(safeRes.ok, true, safeRes.issues.join('\n'));
@@ -324,7 +324,7 @@ test('v6.6.0 MCP 17-tool invariant, map_sync engine/query schema, read-only engi
     );
     assert.equal(statusReply.result.isError, false);
     assert.equal(statusReply.result.structuredContent.data.installPolicy, 'human-cli-only');
-    assert.equal(statusReply.result.structuredContent.data.presetVersion, '0.12.1');
+    assert.equal(statusReply.result.structuredContent.data.presetVersion, '0.13.0');
     assert.equal(inspectGraphEngineStatus(qaDir).governanceLockCoverage.mcpLockSealed, false);
 
     // graph-summary resource template & read
