@@ -38,6 +38,8 @@ Make AI not just write code, but truly understand your business system: it explo
 npx --yes ai-test-workbench@6.9.10 setup --target .
 ```
 
+[macOS/Linux installer](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.10/install.sh) · [Windows installer](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.10/install.ps1)
+
 ## 1. Sound Familiar?
 
 | Everyday question | How AI Test Workbench answers it | One-command entry |

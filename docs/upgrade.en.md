@@ -11,6 +11,9 @@ This guide documents all breaking changes from **`v5.1.1` / `v6.1.0` / `v6.6.0`*
 
 For the local browser and graph toolchain, run `npx --yes ai-test-workbench@6.9.10 setup --target .` from the application repository. Rerun with the next reviewed release to update these tools. Existing QA projects keep their approved package lock and Playwright version. Setup puts newly required client tools in `qa/.aitest/toolchain/`. Kernel upgrades continue to use `upgrade`.
 
+
+For QA projects sealed with v6.9.9 or earlier, run `npm --prefix qa audit` to check the original dependency tree. To adopt the Windows cross-spawn fixes and the minimatch fix, review the changes from `npm --prefix qa update --package-lock-only cross-spawn minimatch`, install with `npm --prefix qa ci`, then have the project owner approve the revised governance lock and rerun the smoke suite. A workbench package upgrade preserves the existing QA dependency lock.
+
 ---
 
 ## 1. Core Changes Summary (`v5.x / v6.1 -> v6.7.0`)

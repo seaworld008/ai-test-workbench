@@ -36,6 +36,8 @@
 npx --yes ai-test-workbench@6.9.10 setup --target .
 ```
 
+[macOS/Linux 安装器](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.10/install.sh) · [Windows 安装器](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.10/install.ps1)
+
 ## 1. 你是否也有这些困惑？
 
 | 日常困惑 | AI Test Workbench 怎么回答 | 一条命令入口 |

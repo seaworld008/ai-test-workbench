@@ -43,6 +43,9 @@ jobs:
             exit 1
           fi
 
+      - name: Audit shipping and conformance lockfiles
+        run: npm run audit:locks
+
       - name: Install Root Dev Dependencies (Strict TypeCheck)
         run: npm ci --no-audit --no-fund
 

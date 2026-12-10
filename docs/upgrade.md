@@ -11,6 +11,9 @@
 
 在业务仓库运行 `npx --yes ai-test-workbench@6.9.10 setup --target .` 安装本地浏览器与图谱工具。后续用经过核验的新发行版本重跑即可更新工具。既有 QA 工程沿用已审批的依赖锁与 Playwright 版本，新增的客户端工具安装到 `qa/.aitest/toolchain/`。升级治理内核继续使用 `upgrade`。
 
+
+v6.9.9 或更早创建的 QA 工程会保留原有依赖锁。可用 `npm --prefix qa audit` 检查现有依赖。采用本次 Windows cross-spawn 及 minimatch 修复时，由项目维护者检查 `npm --prefix qa update --package-lock-only cross-spawn minimatch` 生成的差异，经 `npm --prefix qa ci` 安装后，在本地审批变更后的治理锁，再运行冒烟验收。
+
 ---
 
 ## 1. v5.x / v6.1 → v6.7.0 核心变更一览

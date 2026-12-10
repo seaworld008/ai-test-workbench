@@ -11,7 +11,7 @@
 | **Git** | `>= 2.35` | `>= 2.45` | `2.51.1.windows.1` |
 | **MCP Protocol** | `2024-11-05` | `2025-11-25` (Streamable HTTP / stdio / Legacy SSE) | `2024-11-05`..`2025-11-25` verified |
 | **Graph Sidecar (`codebase-memory-mcp`)** *(optional)* | `0.13.0` (exact pin + SHA-256) | `0.13.0` (`--ui=false` + short-path isolation) | `0.13.0` (live `8/8` verified) |
-| **Codex CLI** *(optional)* | `>= 0.150.0` | Latest | `0.171.0` |
+| **Codex CLI** *(optional)* | `>= 0.150.0` | Latest | `0.175.0` |
 | **Claude Code** *(optional)* | `>= 2.0.0` | Latest | `2.1.322` |
 
 ## 2. Schema Version Contracts (`src/core/version.mjs`)
