@@ -62,11 +62,14 @@ export async function runSetup(options) {
         const git = await probeToolVersion('git');
         data.prerequisites = { node: process.version, git: git.installed ? git.version : null };
         if (!git.installed && !options.json) console.log(lang === 'zh' ? '安装 Git 后可使用差异分析与提交基线。' : 'Install Git to use diff impact and commit baselines.');
-        const init = await runProcess(process.execPath, [path.join(REPO_ROOT, 'tools/aitest.mjs'), 'init', '--target', target,
-          '--qa-dir', folder, '--loop', 'none', '--skip-install', '--json']);
+        const existing = fs.existsSync(path.join(qaDir, '.aitest/governance.lock'));
+        const command = existing ? ['governance', 'verify'] : ['init', '--loop', 'none', '--skip-install'];
+        const init = await runProcess(process.execPath, [path.join(REPO_ROOT, 'tools/aitest.mjs'), ...command,
+          '--target', target, '--qa-dir', folder, '--json']);
         if (init.code !== 0) throw new Error(JSON.parse(init.stdout).summary);
         start('dependencies');
         const tools = await prepareDependencies(qaDir);
+        writeChanged(path.join(tools.dir, '.gitignore'), '*\n');
         data.packages = { workbench: tools.version, playwright: tools.playwright, devtools: tools.devtools };
         start('chromium');
         data.browser = await prepareBrowser(qaDir, Boolean(options.withDeps));

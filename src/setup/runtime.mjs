@@ -24,33 +24,34 @@ function check(result, label) {
 /** @param {string} qaDir */
 export async function prepareDependencies(qaDir) {
   const pkg = readJson(path.join(qaDir, 'package.json'));
-  const tools = ['@playwright/test', 'chrome-devtools-mcp', 'smol-toml'];
   const pins = template.devDependencies;
-  const updates = tools.filter(name => pkg?.devDependencies?.[name] !== pins[name]);
-  const hasLock = fs.existsSync(path.join(qaDir, 'package-lock.json'));
-  const args = updates.length ? ['install', '--save-exact', '--save-dev', ...updates.map(name => name + '@' + pins[name])]
-    : [hasLock ? 'ci' : 'install'];
   const installed = readJson(path.join(qaDir, 'node_modules/.package-lock.json'));
   const lock = readJson(path.join(qaDir, 'package-lock.json'));
-  const matching = !updates.length && installed && lock && Object.keys(pkg.devDependencies).every(name => {
+  if (!pkg || !lock) throw new Error('Restore the QA package manifest and its lockfile before running setup.');
+  const matching = installed && Object.keys(pkg.devDependencies || {}).every(name => {
     const key = 'node_modules/' + name;
     return installed.packages?.[key]?.version === lock.packages?.[key]?.version &&
       readJson(path.join(qaDir, key, 'package.json'))?.version === lock.packages?.[key]?.version;
   });
   if (!matching || (await runNpm(['ls', '--all', '--include=dev', '--json'], { cwd: qaDir })).code !== 0) {
-    check(await runNpm([...args, '--include=dev', '--no-audit', '--no-fund'], { cwd: qaDir }), 'QA npm install');
+    check(await runNpm(['ci', '--include=dev', '--no-audit', '--no-fund'], { cwd: qaDir }), 'QA npm install');
   }
 
   const dir = path.join(qaDir, '.aitest/toolchain');
   const localPackage = path.join(dir, 'node_modules/ai-test-workbench');
   fs.mkdirSync(dir, { recursive: true });
-  if (readJson(path.join(localPackage, 'package.json'))?.version !== WORKBENCH_VERSION ||
+  const addons = ['chrome-devtools-mcp', 'smol-toml'].filter(name =>
+    readJson(path.join(qaDir, 'node_modules', name, 'package.json'))?.version !== pins[name]);
+  const localMissing = addons.some(name => readJson(path.join(dir, 'node_modules', name, 'package.json'))?.version !== pins[name]);
+  if (localMissing || readJson(path.join(localPackage, 'package.json'))?.version !== WORKBENCH_VERSION ||
       !fs.existsSync(path.join(localPackage, 'tools/qa-mcp.mjs'))) {
     // npm packs the executing release's files list. The installation remains usable after npx cache eviction.
     check(await runNpm(['install', '--prefix', dir, '--install-links', '--ignore-scripts', '--no-save',
-      '--no-package-lock', '--no-audit', '--no-fund', REPO_ROOT], { cwd: dir }), 'Local workbench install');
+      '--no-package-lock', '--no-audit', '--no-fund', REPO_ROOT, ...addons.map(name => name + '@' + pins[name])], { cwd: dir }), 'Local workbench install');
   }
-  return { dir, version: WORKBENCH_VERSION, playwright: pins['@playwright/test'], devtools: pins['chrome-devtools-mcp'] };
+  const playwright = readJson(path.join(qaDir, 'node_modules/@playwright/test/package.json'))?.version;
+  if (!playwright) throw new Error('QA lockfile must include @playwright/test.');
+  return { dir, version: WORKBENCH_VERSION, playwright, devtools: pins['chrome-devtools-mcp'] };
 }
 
 /** @param {string} qaDir @param {boolean} withDeps */

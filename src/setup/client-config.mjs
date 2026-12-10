@@ -29,7 +29,7 @@ export function writeChanged(file, content) {
 
 /** @param {string} qaDir */
 export function configureLocalClients(qaDir) {
-  const { parse } = createRequire(path.join(qaDir, 'package.json'))('smol-toml');
+  const { parse } = createRequire(path.join(qaDir, '.aitest/toolchain/package.json'))('smol-toml');
   const jsonFile = path.join(qaDir, '.mcp.json');
   const tomlFile = path.join(qaDir, '.codex', 'config.toml');
   const jsonText = fs.existsSync(jsonFile) ? fs.readFileSync(jsonFile, 'utf8') : '{}';

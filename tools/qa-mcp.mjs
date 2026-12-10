@@ -12,7 +12,7 @@ const qaDir = process.cwd();
 const runtime = JSON.parse(fs.readFileSync(path.join(qaDir, '.aitest/toolchain/runtime.json'), 'utf8'));
 const service = process.argv[2];
 if (service === 'chrome-devtools') {
-  const require = createRequire(path.join(qaDir, 'package.json'));
+  const require = createRequire(import.meta.url);
   const packageFile = require.resolve('chrome-devtools-mcp/package.json');
   const bin = JSON.parse(fs.readFileSync(packageFile, 'utf8')).bin['chrome-devtools-mcp'];
   const cli = path.resolve(path.dirname(packageFile), bin);

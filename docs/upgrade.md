@@ -9,7 +9,7 @@
 > **`v6.8 → v6.9` 为纯增量升级（无破坏性变更）**：`map` 新增 `--ask` / `--blast`；新增 knowledge 工件 `feature-map.json` / `FEATURE_MAP.md`、`metrics-cookbook.json` / `METRICS_COOKBOOK.md`、`map-snapshot.json` / `map-evolution.json` / `MAP_CHANGELOG.md` 与 `ONBOARDING.md`（`SCHEMA_VERSIONS` 新增 `featureMap` / `metricsCookbook` / `mapEvolution = 1`）；新增 6 个只读 MCP 资源（`feature-map(-json)`、`metrics-cookbook(-json)`、`map-changelog`、`onboarding`）与 `assess-change-risk` Prompt；`v6.9.6` 为 `explore` 增量增加 `--portal-mode full`、`--max-pages-per-portal`、`--max-portals 1..20`、`--probe-scroll`、`--import-topology`、`--emit-smoke-draft` 以及 P1/P2/P3 自动缺陷分诊、跨租户对比矩阵与 CodeMap 双向对账。既有 `aitest.config.json`、17 权威工具面与全部既有资源 100% 兼容，无需迁移。详见 [ADR-0009](./adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)。`v6.9.1` 修复了数据图谱输入路径校验、SQL 建表解析与刷新判定；升级到 `v6.9.x` 后建议执行一次 `npx ai-test-workbench@6.9.9 map --target /path/to/repo --force` 重建知识产物。
 
 
-在业务仓库运行 `npx --yes ai-test-workbench@6.9.9 setup --target .` 安装本地浏览器与图谱工具。后续用经过核验的新发行版本重跑即可更新工具。升级治理内核继续使用 `upgrade`。
+在业务仓库运行 `npx --yes ai-test-workbench@6.9.9 setup --target .` 安装本地浏览器与图谱工具。后续用经过核验的新发行版本重跑即可更新工具。既有 QA 工程沿用已审批的依赖锁与 Playwright 版本，新增的客户端工具安装到 `qa/.aitest/toolchain/`。升级治理内核继续使用 `upgrade`。
 
 ---
 
