@@ -5,9 +5,13 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 export async function verifyClients(cwd, servers, env) {
+  const childEnv = getDefaultEnvironment();
+  for (const key of [...Object.keys(childEnv), 'HOME', 'PATH', 'PLAYWRIGHT_BROWSERS_PATH', 'AITEST_DATA_DIR']) {
+    if (env[key] !== undefined) childEnv[key] = env[key];
+  }
   const fixture = http.createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html');
     res.end('<!doctype html><title>Setup fixture</title><h1>Local browser ready</h1>');
@@ -24,7 +28,7 @@ export async function verifyClients(cwd, servers, env) {
       const client = new Client({ name: 'first-use-conformance', version: '1.0' });
       const spec = servers[name];
       assert.ok(spec, name);
-      const transport = new StdioClientTransport({ command: spec.command, args: spec.args, cwd, stderr: 'inherit', env });
+      const transport = new StdioClientTransport({ command: spec.command, args: spec.args, cwd, stderr: 'inherit', env: childEnv });
       try {
         await client.connect(transport);
         const { tools } = await client.listTools();

@@ -65,6 +65,9 @@ try {
   assert.deepEqual(fs.readFileSync(path.join(legacyQa, '.aitest/governance.lock')), originalLock);
   console.log('v6.9.8 upgrade verified with the original governance lock');
   console.log(await checked(runProcess(process.execPath, [path.join(REPO_ROOT, 'conformance/setup-clients.mjs'), legacyQa], { env, timeoutMs: 120000 })));
+} catch (error) {
+  console.error('First-use acceptance failed:', error);
+  throw error;
 } finally {
-  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  await fs.promises.rm(scratch, { recursive: true, force: true, maxRetries: 12, retryDelay: 300 });
 }

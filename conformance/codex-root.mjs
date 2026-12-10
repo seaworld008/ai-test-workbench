@@ -4,13 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { killProcessTree } from '../src/core/proc.mjs';
 
 export async function readCodexProject(binary, root, env) {
   const child = spawn(binary, ['app-server'], { cwd: root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const closed = new Promise(resolve => child.once('close', resolve));
   const lines = createInterface({ input: child.stdout });
   const replies = lines[Symbol.asyncIterator]();
   const send = message => child.stdin.write(JSON.stringify(message) + '\n');
-  const timer = setTimeout(() => child.kill(), 90000);
+  const timer = setTimeout(() => killProcessTree(child.pid), 90000);
   async function request(id, method, params) {
     send({ id, method, params });
     for (;;) {
@@ -39,12 +41,13 @@ export async function readCodexProject(binary, root, env) {
     const pages = await request(id, 'mcpServer/tool/call', { threadId, server: 'chrome-devtools', tool: 'list_pages', arguments: {} });
     assert.ok(!pages.isError && pages.content.length, 'Codex DevTools call failed');
     console.log('Codex project root: four servers connected and DevTools list_pages succeeded.');
+    await request(id + 1, 'thread/unsubscribe', { threadId });
     return reply.config.mcp_servers;
   } finally {
     clearTimeout(timer);
     child.stdin.end();
-    child.kill();
-    lines.close();
+    const fallback = setTimeout(() => killProcessTree(child.pid), 5000);
+    try { await closed; } finally { clearTimeout(fallback); lines.close(); }
   }
 }
 
