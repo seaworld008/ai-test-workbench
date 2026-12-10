@@ -4,6 +4,10 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en.1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.9] - 2026-12-10
+
+新增本地终端 `setup`，一次安装并升级 Chromium、Playwright Test Agents、Chrome DevTools MCP 1.16.0、codebase-memory-mcp 0.13.0 和项目技能，检查浏览器页面、引擎版本与项目列表并生成项目级 MCP 配置。修复首次 bootstrap 输出多份 JSON、预览写入磁盘、macOS 符号链接路径启动演示服务及图谱测试套接字路径过长的问题。
+
 ## [6.9.8] - 2026-12-10
 
 ### Added

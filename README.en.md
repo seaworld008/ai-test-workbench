@@ -32,6 +32,12 @@ Make AI not just write code, but truly understand your business system: it explo
 
 ---
 
+**First use in an application repository**
+
+```sh
+npx --yes ai-test-workbench@6.9.9 setup --target .
+```
+
 ## 1. Sound Familiar?
 
 | Everyday question | How AI Test Workbench answers it | One-command entry |
@@ -62,7 +68,7 @@ flowchart LR
 
 | Map | Artifacts (`<repo>/qa/knowledge/`) | Contents | Read-only MCP resources |
 |---|---|---|---|
-| **Code map** (CodeMap v5.2) | `SYSTEM_MAP.md` · `code-map.json` | Polyglot monorepo auto-discovery; full-stack chains from route → frontend API → controller → service → Mapper/XML → table; optional pinned `codebase-memory-mcp@0.12.1` sidecar for symbol-level call graphs | `system-map` · `code-map` · `graph-summary` |
+| **Code map** (CodeMap v5.2) | `SYSTEM_MAP.md` · `code-map.json` | Polyglot monorepo auto-discovery; full-stack chains from route → frontend API → controller → service → Mapper/XML → table; optional pinned `codebase-memory-mcp@0.13.0` sidecar for symbol-level call graphs | `system-map` · `code-map` · `graph-summary` |
 | **Feature map** (Feature Map v1) | `FEATURE_MAP.md` · `feature-map.json` | Extracts feature names and operations from Java `@Tag`/`@Operation` and PHP DocBlocks. Estimates P0–P3 regression priority from signals such as payments, auth, sensitive data, writes, core tables, cross-service calls, and scheduled-job writes | `feature-map` · `feature-map-json` |
 | **Data-flow map** (Data Atlas v1 + Metrics Cookbook v1) | `DATA_ATLAS.md` · `data-atlas.json` · `atlas-viewer.html` · `METRICS_COOKBOOK.md` | Entities, column comments, foreign keys, enum dictionaries, 5 table roles (primary/secondary activity, cron snapshot exclude, archive, platform shared), inverted-enum traps, schema drift, `semantic-rules.json` metric definitions, and read-only metric SQL recipes | `data-atlas` · `metrics-cookbook` |
 | **Impact map** (Diff-Impact v3.1 + Blast Radius) | `graph-impact-index.json` (`pipe-sharded-v1` format) | Symbol-level test selection and Global Infra Guard. Graph narrowing stops when results are incomplete or a symbol has more than 65 callers. `--blast` returns affected APIs, pages, features, tables, and read-only sanity SQL | `graph-summary` · prompt `assess-change-risk` |
@@ -119,7 +125,7 @@ Adopt T2 verification via [examples/workflows/use-aitest-verify.yml](./examples/
 ```yaml
 jobs:
   aitest-t2-verdict:
-    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.8
+    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.9
     permissions:
       id-token: write
       attestations: write
@@ -135,7 +141,7 @@ jobs:
 Verify a T2 attestation bundle offline (fail-closed by default: missing signature, T1-only MAC, digest tampering, or workflow identity mismatch exits non-zero with `trustLevel <= T1`):
 
 ```bash
-npx ai-test-workbench@6.9.8 attest verify \
+npx ai-test-workbench@6.9.9 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -149,23 +155,36 @@ npx ai-test-workbench@6.9.8 attest verify \
 
 ## 4. Quick Setup (MCP & CLI)
 
+### First installation
+
+From the application repository, run the installer with Node.js 22.12+ and npm. The first download uses the npm registry, Playwright browser downloads and GitHub Releases.
+
+```sh
+npx --yes ai-test-workbench@6.9.9 setup --target .
+npx --yes ai-test-workbench@6.9.9 run --target . --suite smoke --audit
+```
+
+Setup installs QA dependencies, opens a page in Chromium, generates the Codex Playwright Planner, Generator and Healer, links the workbench skill, and verifies and starts the graph engine. It registers four local MCP servers in `qa/.codex/config.toml` and `qa/.mcp.json`. Start Codex in `qa/` and follow its project trust prompt. The CLI also runs UI tests independently. Smoke tests verify the local workbench. Application acceptance requires a configured test environment and application-specific tests.
+
+On Linux, add `--with-deps` to install Chromium system libraries. The system package manager may require administrator access. Setup checks a sandboxed DevTools browser on Linux and can use system Chrome or Chromium when the distribution restricts downloaded browser binaries. Use `--from-file <official release archive>` for an offline graph engine or `--dry-run` to preview the steps. Rerun `setup` with a new workbench release to refresh the project tools and agents. Conflicting custom MCP entries are reported by path and name. For external integrations such as databases and Grafana, select `mcp add --profile <profile>` and supply the corresponding read-only credentials.
+
 ### Requirements & Supply-Chain Security
 
 - **Node.js**: `>= 22.12.0` (`24 LTS` or `26 LTS` recommended) on Windows PowerShell (`pwsh`), macOS, or Linux.
-- **Zero Runtime Dependencies**: Root `package.json` carries zero runtime `dependencies`. Always invoke pinned `npx ai-test-workbench@6.9.8 <cmd>`, global short alias `aitw <cmd>` (`npm i -g ai-test-workbench@6.9.8`), or local source `node tools/aitest.mjs <cmd>`.
+- **Zero Runtime Dependencies**: Root `package.json` carries zero runtime `dependencies`. Always invoke pinned `npx ai-test-workbench@6.9.9 <cmd>`, global short alias `aitw <cmd>` (`npm i -g ai-test-workbench@6.9.9`), or local source `node tools/aitest.mjs <cmd>`.
 - **Optional Graph Sidecar Engine**: L0 zero-dep indexing works out of the box. For million-LOC symbol-level call-graph narrowing, a human installs the pinned sidecar via local CLI `mcp install-engine --engine codebase-memory-mcp` (supports offline `--from-file` / `--mirror-url` / `--expected-sha256`, `AITEST_DATA_DIR` migration, and `N-1` rollback; never auto-downloaded; `mcp engine-status` works targetlessly too).
 
 ### Register Native MCP Server (`stdio` / `/mcp` / `/sse`)
 
 - **Claude Code**:
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.8 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.9 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI** (`.codex/config.toml`):
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI** (`.mcp.json`):
   ```json
@@ -173,14 +192,14 @@ npx ai-test-workbench@6.9.8 attest verify \
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.8", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.9.9", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) & Legacy SSE (`/sse`)**:
   ```bash
-  npx ai-test-workbench@6.9.8 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.9.9 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 For a first session, tell your agent: "Call `aitest_bootstrap` to initialize this repo, then `aitest_map_sync` to build the map, and read `aitest://project/{target}/onboarding` to explain what this system does." More first-time prompts are in the [AI Agent Quickstart](./docs/ai-agent-quickstart.en.md).
@@ -189,35 +208,35 @@ For a first session, tell your agent: "Call `aitest_bootstrap` to initialize thi
 
 ```bash
 # 1. Readiness check and initialization (including template / graph-engine pin checks)
-npx ai-test-workbench@6.9.8 doctor
-npx ai-test-workbench@6.9.8 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.8 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.9.9 doctor
+npx ai-test-workbench@6.9.9 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.9.9 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. Understand the system: session capture -> read-only exploration -> build the code/feature/data/impact maps
-npx ai-test-workbench@6.9.8 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.8 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.9.9 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.9.9 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
 # Require live browser properties to hold for the observed pages
 aitw explore --target /path/to/repo --base-url http://127.0.0.1:3000 --check-properties --json
 # Replay the saved observations offline and minimize the first HTTP failure
 aitw explore --target /path/to/repo --replay-trace <snapshotId> --minimize-property noDocumentHttpErrors --json
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
 
 # 3. Ask the system: symbol search, business data questions, pre-change blast radius
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --ask "active schools in the last 30 days"
-npx ai-test-workbench@6.9.8 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --ask "active schools in the last 30 days"
+npx ai-test-workbench@6.9.9 map --target "/path/to/your-repo" --blast teach_apply_order
 
 # 4. Trustworthy verification: precise test selection, perf SLOs, dual-target parity, memory distiller, one-call verdict
-npx ai-test-workbench@6.9.8 impact --target "/path/to/your-repo" --base origin/main
-npx ai-test-workbench@6.9.8 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.8 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.8 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.8 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.9 impact --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.9.9 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.9.9 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.9.9 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.9.9 verify-change --target "/path/to/your-repo" --base origin/main
 
 # 5. 8-pillar pinned MCP hub and optional graph sidecar
-npx ai-test-workbench@6.9.8 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.8 mcp doctor --target "/path/to/your-repo" --lock
-npx ai-test-workbench@6.9.8 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.8 mcp engine-status
+npx ai-test-workbench@6.9.9 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.9 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.9.9 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.9.9 mcp engine-status
 ```
 
 ### Official MCP & External Graph Sidecar Conformance
@@ -226,7 +245,7 @@ npx ai-test-workbench@6.9.8 mcp engine-status
 - Isolated under `conformance/` (excluded from the npm tarball, enforced by CI):
   - **`@modelcontextprotocol/conformance@0.1.16`** (Streamable HTTP `/mcp`, `active` suite — 30 scenarios): `8/8` protocol-level scenarios pass; `22` inapplicable/deferred scenarios are recorded in [`conformance/expected-failures.json`](./conformance/expected-failures.json) with `0` unlisted failures.
   - **`@modelcontextprotocol/sdk@1.32.2` Reference `Client`** (`5/5` suites pass): covers `stdio`, Streamable HTTP (`/mcp`), and Legacy SSE (`/sse` + `/messages`), verifying `2024-11-05`..`2025-11-25` version negotiation, exact 17 canonical tools with valid JSON Schemas, `structuredContent`, `notifications/progress`, and `AbortController` cancellation.
-  - **`conformance/graph-engine/`** (`8/8` live pass): verifies `DeusData/codebase-memory-mcp@0.12.1` against a CJK-path multi-repo fixture covering `Controller → Service → ServiceImpl → Mapper/XML + Feign` chains with byte-identical repeatability.
+  - **`conformance/graph-engine/`** (`8/8` live pass): verifies `DeusData/codebase-memory-mcp@0.13.0` against a CJK-path multi-repo fixture covering `Controller → Service → ServiceImpl → Mapper/XML + Feign` chains with byte-identical repeatability.
 
 Reproduce the full repository gate locally (zero external servers):
 
@@ -241,7 +260,7 @@ npm run check:vendor && npm run lint:docs && npm run typecheck && npm test && np
 
 ## 5. v6.9 Layered Architecture & Graph Fusion
 
-`v6.9` builds on the acyclic four-layer, zero-runtime-dependency core with **CodeMap v5.2** (L0 polyglot full-stack extractors + L1 decoupled pinned `codebase-memory-mcp@0.12.1` sidecar + L2 anti-corruption fusion), **Data Atlas v1**, **Feature Map v1 / Metrics Cookbook v1 / Map Evolution v1**, **Diff-Impact v3.1**, an **8-Pillar MCP Hub**, and governance-sealed `.aitest/mcp.lock` / `.aitest/engine-manifest.json`, keeping every `src/**/*.mjs <= 450` LOC (see [ARCHITECTURE.en.md](./ARCHITECTURE.en.md), [ADR-0007](./docs/adr/0007-external-code-graph-engine.en.md), [ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.en.md), and [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.en.md)):
+`v6.9` builds on the acyclic four-layer, zero-runtime-dependency core with **CodeMap v5.2** (L0 polyglot full-stack extractors + L1 decoupled pinned `codebase-memory-mcp@0.13.0` sidecar + L2 anti-corruption fusion), **Data Atlas v1**, **Feature Map v1 / Metrics Cookbook v1 / Map Evolution v1**, **Diff-Impact v3.1**, an **8-Pillar MCP Hub**, and governance-sealed `.aitest/mcp.lock` / `.aitest/engine-manifest.json`, keeping every `src/**/*.mjs <= 450` LOC (see [ARCHITECTURE.en.md](./ARCHITECTURE.en.md), [ADR-0007](./docs/adr/0007-external-code-graph-engine.en.md), [ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.en.md), and [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.en.md)):
 
 ```mermaid
 flowchart TB
@@ -249,7 +268,7 @@ flowchart TB
     L3["Layer 3: App Facade & Domains — src/app/ · codemap v5.2 (L0/L1/L2 + Data Atlas + Feature Map + Metrics Cookbook + Blast Radius + Evolution) · impact v3.1 · parity · memory · verdict · mcp-hub (8 pillars)"]
     L2["Layer 2: Authoritative Kernel SSoT — src/kernel/ (target-guard · schema-validator · diff-oracle · gate/ SymbolTable + G101..G118 + mcp.lock/engine-manifest lock)"]
     L1["Layer 1: Zero-Dep Core Leaves — src/core/ (version · outcome · config · stream-sse · redact v3 · glob · proc) · src/types/*.d.ts"]
-    CBM["Optional L1 Pinned Sidecar (Out-of-Workspace Short Path) — DeusData/codebase-memory-mcp@0.12.1 (SHA-256 + --ui=false)"]
+    CBM["Optional L1 Pinned Sidecar (Out-of-Workspace Short Path) — DeusData/codebase-memory-mcp@0.13.0 (SHA-256 + --ui=false)"]
     TPL["Scaffold Distribution Mirror (one-way) — templates/playwright-qa/support/ (@generated + sha256 stamp)"]
 
     L4 --> L3 --> L2 --> L1

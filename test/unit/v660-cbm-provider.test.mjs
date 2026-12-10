@@ -50,6 +50,9 @@ import {
 } from '../../src/codemap/providers/registry.mjs';
 import { buildSafeChildEnv } from '../../src/jobs/workspace-lock.mjs';
 
+// These fixtures exercise Unix sockets and the temp-repository discovery guard together.
+if (process.platform === 'darwin') process.env.TMPDIR = '/private/tmp';
+
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
@@ -110,7 +113,7 @@ function writeMockCbmScript(scriptPath) {
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 if (args.includes('--version')) {
-  process.stdout.write('codebase-memory-mcp 0.12.1\\n');
+  process.stdout.write('codebase-memory-mcp 0.13.0\\n');
   process.exit(0);
 }
 if (args.includes('--sleep')) {
@@ -244,7 +247,7 @@ if (args.includes('--sleep')) {
   fs.writeFileSync(scriptPath, code, 'utf8');
 }
 
-test('engine-manifest: embeds verified v0.12.1 SHA-256 hashes for all 6 platforms and enforces cross-platform runtime safety', () => {
+test('engine-manifest: embeds verified v0.13.0 SHA-256 hashes for all 6 platforms and enforces cross-platform runtime safety', () => {
   const manifest = getPinnedEngineManifest('codebase-memory-mcp');
   assert.ok(manifest);
   assert.equal(manifest.pinnedVersion, PINNED_CBM_VERSION);
@@ -252,19 +255,19 @@ test('engine-manifest: embeds verified v0.12.1 SHA-256 hashes for all 6 platform
   assert.ok(ENGINE_MANIFESTS['codebase-memory-mcp']);
 
   const expectedHashes = {
-    'win32-x64': '4e4e0f16b45233af5c757a1fcbe3c3b16e9056375b1fbe2ce020b6de75dedcc0',
-    'win32-arm64': '934ab6bd67a76c6ebd9e110d87b7090ffd629919bedaeddabe5a19175038b063',
-    'darwin-arm64': '9bfcbe38414b47969a3e1d1c1999f5357409387c86fa3d24221b5458267660d2',
-    'darwin-x64': 'ca6e64397a8ae80cec898a8205a6aa16750ac798acc05a0c3ed983837944a581',
-    'linux-x64': '8c3d0341064301e78ecc84cf7348d4e2c6562a0f57448243ea560aaa34de36c1',
-    'linux-arm64': 'ed0f1f548cd79b121c401c2e9f7841c189a001af26d3768368088c24f6a53533',
+    'win32-x64': '8b73424bf60e94f74ab8a87476d69f999c6285400ef9e3e42cf391e7ad5f5f1e',
+    'win32-arm64': '5408391ec265530c1bd7c6f50a7f913ab9db9aafdc69ad8a2968c65d20377a27',
+    'darwin-arm64': 'c4ec889c02b6d002173090ac12edd4e4070186b09375650bdf42336be63093ba',
+    'darwin-x64': 'b09ecd25a5c48c2488372cb499ede085375eb3fd5832b6eb4560051234eab2ca',
+    'linux-x64': '1d5faa15a19db9237fc5ccba5820f9c8c097b9e5001e28e99df7af98614c7681',
+    'linux-arm64': '499af48ba7988bb32c5a416bb7eadf1d199224fa9f0f05133d83bb6da300e558',
   };
   for (const [key, hash] of Object.entries(expectedHashes)) {
     const [plat, arch] = key.split('-');
     const asset = resolvePlatformAsset('codebase-memory-mcp', plat, arch);
     assert.ok(asset, `Missing asset for ${key}`);
     assert.equal(asset.sha256, hash, `Hash mismatch for ${key}`);
-    assert.match(asset.downloadUrl, /\/releases\/download\/v0\.12\.1\//);
+    assert.match(asset.downloadUrl, /\/releases\/download\/v0\.13\.0\//);
   }
 
   // Isolated short paths across Windows / macOS / Linux
@@ -437,10 +440,10 @@ test('engine-installer: SHA-256 verification, zip-slip blocking, offline --from-
       runtimeDir,
       cacheDir,
       env: {},
-      runProcessImpl: async () => ({ code: 0, signal: null, timedOut: false, cancelled: false, stdout: 'codebase-memory-mcp 0.12.1\n', stderr: '' }),
+      runProcessImpl: async () => ({ code: 0, signal: null, timedOut: false, cancelled: false, stdout: 'codebase-memory-mcp 0.13.0\n', stderr: '' }),
     });
     assert.equal(healthyProbe.ok, true);
-    assert.equal(healthyProbe.installedVersion, '0.12.1');
+    assert.equal(healthyProbe.installedVersion, '0.13.0');
 
     // Defender quarantine diagnostic when previously recorded binary vanishes on Windows
     fs.rmSync(installed.binaryPath, { force: true });
@@ -522,7 +525,7 @@ test('cbm-client: env scrubbing, Chinese UTF-8 stdin, timeout + killProcessTree,
 
     const ver = await client.getVersion();
     assert.equal(ver.ok, true);
-    assert.equal(ver.version, '0.12.1');
+    assert.equal(ver.version, '0.13.0');
 
     const cjkRepo = path.join(tmp, '后端-spring-cloud');
     fs.mkdirSync(cjkRepo, { recursive: true });
@@ -636,7 +639,7 @@ test('cbm-adapter, registry & conformance runner: end-to-end syncRepos, queryCom
       runtimeDir,
       cacheDir,
       strictChecksum: false,
-      runProcessImpl: async () => ({ code: 0, signal: null, timedOut: false, cancelled: false, stdout: 'codebase-memory-mcp 0.12.1\n', stderr: '' }),
+      runProcessImpl: async () => ({ code: 0, signal: null, timedOut: false, cancelled: false, stdout: 'codebase-memory-mcp 0.13.0\n', stderr: '' }),
       clientFactory: (opts) =>
         createCbmClient({
           ...opts,
@@ -649,7 +652,7 @@ test('cbm-adapter, registry & conformance runner: end-to-end syncRepos, queryCom
       ctx: providerCtx,
     });
     assert.equal(enriched.meta.mode, 'enriched');
-    assert.equal(enriched.meta.version, '0.12.1');
+    assert.equal(enriched.meta.version, '0.13.0');
     assert.equal(enriched.controllerChains.length, 1);
     assert.ok(enriched.controllerChains[0].crossServiceTargets.includes('com.demo.feign.PayFeignClient.createPayment'));
 

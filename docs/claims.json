@@ -199,7 +199,7 @@
       "claim": "v6.6.0 Decoupled Pinned Sidecar Graph Provider (DeusData/codebase-memory-mcp@0.12.1) embeds verified 6-platform SHA-256 manifests, enforces cross-platform short-path cohort isolation (Windows MAX_PATH/NTFS ACL fallback, macOS <=60B AF_UNIX, Linux/WSL2 DrvFs ban), offline --from-file/--mirror-url installs with N-1 retention, env scrubbing & prompt-poisoning sanitization, and live 8/8 conformance suite",
       "corpusType": "graph-engine-sidecar",
       "testFile": "test/unit/v660-cbm-provider.test.mjs",
-      "testTitleSubstring": "engine-manifest: embeds verified v0.12.1 SHA-256 hashes"
+      "testTitleSubstring": "engine-manifest: embeds verified v0.13.0 SHA-256 hashes"
     },
     {
       "id": "CLAIM-31-v660-l0-fullstack-extractors",

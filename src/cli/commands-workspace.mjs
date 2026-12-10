@@ -5,6 +5,7 @@ import { runBootstrapCommand } from '../bootstrap.mjs';
 import { runMapCommand } from '../codemap.mjs';
 import { runDoctor } from '../doctor.mjs';
 import { runExploreCommand } from '../explore.mjs';
+import { runSetup } from '../setup.mjs';
 import { runInit } from '../init.mjs';
 import { runMcpCommand } from '../mcp-hub.mjs';
 import { runMcpServeCommand } from '../mcp-server.mjs';
@@ -17,6 +18,11 @@ import { BOOL, STR, STR_MULTI, TARGET_OPTS, WORKSPACE_MUTATION_OPTS, makeCommon,
  * Workspace initialization, discovery, exploration, and setup CLI commands (`WU-04`).
  */
 export const WORKSPACE_CLI_COMMANDS = {
+  setup: {
+    options: { ...TARGET_OPTS, 'dry-run': BOOL, 'with-deps': BOOL, 'from-file': STR },
+    run: (/** @type {Record<string, any>} */ v, /** @type {string[]} */ _pos, /** @type {'zh' | 'en'} */ lang) =>
+      runSetup({ ...makeCommon(v, lang), withDeps: Boolean(v['with-deps']), fromFile: v['from-file'] }),
+  },
   doctor: {
     options: { ...TARGET_OPTS },
     run: (/** @type {Record<string, any>} */ v, /** @type {string[]} */ _pos, /** @type {'zh' | 'en'} */ lang) =>

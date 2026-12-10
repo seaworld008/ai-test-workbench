@@ -410,11 +410,11 @@ test('v6.7.0 global mcp engine-status (no --target / uninitialized --target) and
     assert.equal(emptyGlobal.globalBinaryInstalled, false);
     assert.equal(emptyGlobal.globalBinarySha256, null);
     assert.equal(emptyGlobal.globalChecksumVerified, null);
-    assert.ok(emptyGlobal.globalBinaryPath.includes('0.12.1'));
+    assert.ok(emptyGlobal.globalBinaryPath.includes('0.13.0'));
 
     const binName = process.platform === 'win32' ? 'codebase-memory-mcp.exe' : 'codebase-memory-mcp';
-    const installedBin = path.join(binBaseDir, '0.12.1', binName);
-    writeFile(installedBin, 'synthetic-cbm-binary-v0.12.1');
+    const installedBin = path.join(binBaseDir, '0.13.0', binName);
+    writeFile(installedBin, 'synthetic-cbm-binary-v0.13.0');
     const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(installedBin)).digest('hex');
 
     const presentGlobal = inspectGlobalGraphEngineStatus({

@@ -42,6 +42,7 @@ function printHelp(lang) {
   console.log(`\n${t(lang, 'appTitle')}\n`);
   console.log(`${t(lang, 'usageHeader')}:`);
   console.log(`  npx ai-test-workbench@${WORKBENCH_VERSION} <command> [options]`);
+  console.log(`  npx --yes ai-test-workbench@${WORKBENCH_VERSION} setup --target .`);
   console.log('  aitw <command> [options]                  # after global install');
   console.log('  node tools/aitest.mjs <command> [options] # local repository checkout\n');
   console.log(`${t(lang, 'commandsHeader')}:`);

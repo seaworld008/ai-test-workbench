@@ -1,6 +1,6 @@
-# 版本与兼容性矩阵 (v6.9.8)
+# 版本与兼容性矩阵 (v6.9.9)
 
-> [English Version](./VERSION.en.md) · [简体中文主文档](./README.md) · **工作台与门禁内核版本**：`6.9.8`（单一真源：`src/core/version.mjs`） · **核验日期**：`2026-12-10`
+> [English Version](./VERSION.en.md) · [简体中文主文档](./README.md) · **工作台与门禁内核版本**：`6.9.9`（单一真源：`src/core/version.mjs`） · **核验日期**：`2026-12-10`
 
 ## 1. 运行时与工具链要求
 
@@ -10,7 +10,7 @@
 | **npm** | `>= 10.0.0` | `>= 11.0.0` | `11.20.0` |
 | **Git** | `>= 2.35` | `>= 2.45` | `2.51.1.windows.1` |
 | **MCP 协议** | `2024-11-05` | `2025-11-25`（Streamable HTTP / stdio / Legacy SSE） | `2024-11-05`..`2025-11-25` 全通过 |
-| **Graph Sidecar (`codebase-memory-mcp`)** *(可选)* | `0.12.1`（精确锁版 + SHA-256） | `0.12.1`（`--ui=false` + 短路径隔离） | `0.12.1`（Live `8/8` 通过） |
+| **Graph Sidecar (`codebase-memory-mcp`)** *(可选)* | `0.13.0`（精确锁版 + SHA-256） | `0.13.0`（`--ui=false` + 短路径隔离） | `0.13.0`（Live `8/8` 通过） |
 | **Codex CLI** *(可选)* | `>= 0.150.0` | 最新稳定版 | `0.171.0` |
 | **Claude Code** *(可选)* | `>= 2.0.0` | 最新稳定版 | `2.1.322` |
 
@@ -18,8 +18,8 @@
 
 | 工件类型 | 当前 Schema 版本 | 对应模块 |
 |---|---|---|
-| **Gate Kernel** | `6.9.8` | 权威源码 `src/kernel/gate-kernel.mjs`（18 条可插拔规则 `AITEST-G101..G118` + 经治理锁校验的声明式 `qa/support/project-rules.json`，治理锁同步封签 `.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`，单向同步镜像 `templates/playwright-qa/support/gate-kernel.mjs`，`doctor` 与 `check:vendor` 双重校验漂移） |
-| **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`、`src/codemap/providers/`（PHP ThinkPHP/FastAdmin/Laravel 全栈提取 + Vue 3/TS 泛型 HTTP + Python 多框架 + Spring/MyBatis L0 提取 + 大仓扫描预算 `32000`/仓 + `MAX_SERVICE_CHAINS=2000` + L1 解耦 `codebase-memory-mcp@0.12.1` 侧车 + L2 反腐败融合） |
+| **Gate Kernel** | `6.9.9` | 权威源码 `src/kernel/gate-kernel.mjs`（18 条可插拔规则 `AITEST-G101..G118` + 经治理锁校验的声明式 `qa/support/project-rules.json`，治理锁同步封签 `.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`，单向同步镜像 `templates/playwright-qa/support/gate-kernel.mjs`，`doctor` 与 `check:vendor` 双重校验漂移） |
+| **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`、`src/codemap/providers/`（PHP ThinkPHP/FastAdmin/Laravel 全栈提取 + Vue 3/TS 泛型 HTTP + Python 多框架 + Spring/MyBatis L0 提取 + 大仓扫描预算 `32000`/仓 + `MAX_SERVICE_CHAINS=2000` + L1 解耦 `codebase-memory-mcp@0.13.0` 侧车 + L2 反腐败融合） |
 | **Living Data & Semantic Atlas** | `v1` (`schemaVersion: 1`) | `src/codemap/{data-extractor,schema-ingest,data-atlas,atlas-viewer,query}.mjs`（Java/PHP/SQL/Prisma/Python 实体/字段注释/外键/枚举字典、`@Scheduled`/`@XxlJob` 写表关联、反转状态陷阱检测 `INVERTED_STATUS_TRAP`、五类表角色分类、`information_schema`/DDL 快照漂移检测、`semantic-rules.json` 指标口径与离线零 CDN `atlas-viewer.html`） |
 | **Feature Map / Metrics Cookbook / Map Evolution** | `v1` (`schemaVersion: 1`) | `src/codemap/{feature-map,metric-sql,metric-cookbook,metric-ask,blast-radius,evolution,onboarding}.mjs`（Java `@Tag`/`@Operation` 与 PHP DocBlock 功能提取 + P0–P3 回归分层、42 条只读 SELECT 指标菜谱与 `--ask` 自然语言问数 + `isReadOnlySelectSql` 守卫 + 索引首列 PERF 预警 + 实付金额/完成态口径推导、`--blast` 爆炸半径与只读 `sanitySql`、图谱快照 diff 与 `fresh`/`stale` 新鲜度、`ONBOARDING.md`） |
 | **Graph Impact Index** | `v1` (`pipe-sharded-v1` / Diff-Impact v3.1) | `src/impact/graph-index.mjs`、`src/impact/graph-index-codec.mjs`、`src/impact/global-infra-guard.mjs`、`src/impact/scanner.mjs`、`src/impact/graph.mjs`（共享 `.git` Monorepo 差异重映射 + Python `.py` 反向导入图 + `knowledge/graph-impact-index.json` 16 分片 `<20ms` 延迟水合 + `>65` 高扇入 Fail-Closed 哨兵 + Global Infra Guard） |

@@ -276,8 +276,18 @@ export function runMcpDoctorReadOnly(qaDir, options = {}) {
   }
   const tomlText = fs.existsSync(codexTomlPath) ? fs.readFileSync(codexTomlPath, 'utf8') : '';
   let lockedHashes = null;
+  let lockError = '';
   if (!options.ignoreLock && fs.existsSync(mcpLockPath)) {
-    try { lockedHashes = JSON.parse(fs.readFileSync(mcpLockPath, 'utf8')).hashes || null; } catch { lockedHashes = null; }
+    try {
+      const lock = JSON.parse(fs.readFileSync(mcpLockPath, 'utf8'));
+      if (lock.schemaVersion !== 1 || !lock.hashes || typeof lock.hashes !== 'object' || Array.isArray(lock.hashes) ||
+          !Object.values(lock.hashes).every(hash => typeof hash === 'string' && /^sha256:[a-f0-9]{64}$/.test(hash))) {
+        throw new Error('Invalid descriptor hash manifest');
+      }
+      lockedHashes = lock.hashes;
+    } catch {
+      lockError = '[MCP Lock Drift] Invalid .aitest/mcp.lock. Restore or review the lock before running MCP doctor.';
+    }
   }
   const cfgRes = loadAndValidateAitestConfigFile(qaDir);
   const engineManifestPath = path.join(qaDir, '.aitest', 'engine-manifest.json');
@@ -290,7 +300,11 @@ export function runMcpDoctorReadOnly(qaDir, options = {}) {
     catch (err) { manifestParseError = `[MCP Supply Chain] Malformed JSON in .aitest/engine-manifest.json: ${err instanceof Error ? err.message : String(err)}`; }
   }
   const audit = auditMcpSafety(mcpObj, tomlText, { lockedHashes, codeMapConfig: cfgRes.config.codeMap || null, engineManifest });
-  if (manifestParseError) { audit.issues.push(manifestParseError); audit.ok = false; }
+  if (manifestParseError || lockError) {
+    if (manifestParseError) audit.issues.push(manifestParseError);
+    if (lockError) audit.issues.push(lockError);
+    audit.ok = false;
+  }
   return {
     ok: audit.ok, exitCode: audit.ok ? 0 : 2, outcome: /** @type {'pass' | 'blocked'} */ (audit.ok ? 'pass' : 'blocked'),
     error: null, audit, mcpLockPath: fs.existsSync(mcpLockPath) ? mcpLockPath : null,
@@ -390,7 +404,7 @@ export function inspectGraphEngineStatus(qaDir) {
  */
 export function inspectGlobalGraphEngineStatus(options = {}) {
   const engineId = String(options.engine || DEFAULT_GRAPH_ENGINE_ID).trim() || DEFAULT_GRAPH_ENGINE_ID;
-  const presetVersion = (PRESETS_BY_NAME[engineId] || MCP_PRESETS['codebase-memory-mcp'])?.pinnedVersion || '0.12.1';
+  const presetVersion = (PRESETS_BY_NAME[engineId] || MCP_PRESETS['codebase-memory-mcp'])?.pinnedVersion || '0.13.0';
   const dirs = resolveIsolatedEngineDirs(engineId, presetVersion, { env: options.env, binBaseDir: options.binBaseDir });
   const resolved = resolveInstalledEngineBinary(engineId, { pinnedVersion: presetVersion, env: options.env, binBaseDir: options.binBaseDir });
   return buildGraphEngineStatusReport({

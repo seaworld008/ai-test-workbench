@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto';
 import http from 'node:http';
-import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_PORT = 5899;
@@ -350,7 +350,7 @@ export function startDemoServer({ port = DEFAULT_PORT, host = '127.0.0.1' } = {}
 }
 
 const isMain =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
   let requestedPort = Number(process.env.DEMO_PORT ?? DEFAULT_PORT);

@@ -2,7 +2,7 @@
 
 > [English Version](./README.en.md)
 
-本独立 CI 一致性套件用于验证锁版本的 `DeusData/codebase-memory-mcp` 发行版二进制（`v0.12.1`）在紧凑多仓黄金夹具上的真实表现，夹具涵盖：
+本独立 CI 一致性套件用于验证锁版本的 `DeusData/codebase-memory-mcp` 发行版二进制（`v0.13.0`）在紧凑多仓黄金夹具上的真实表现，夹具涵盖：
 
 - **中文目录与文件路径**（`后端-spring-cloud/`、`前端-vue-admin/`、`订单管理/OrderList.vue`）
 - **Spring Boot + Spring Cloud**（`OrderController -> OrderService -> OrderServiceImpl -> OrderMapper` 以及 `@FeignClient PayFeignClient`）
@@ -24,11 +24,11 @@
 ## 使用方式
 
 ```bash
-# 针对已安装或显式指定的 CBM v0.12.1 二进制运行
+# 针对已安装或显式指定的 CBM v0.13.0 二进制运行
 node conformance/graph-engine/run-conformance.mjs --binary /path/to/codebase-memory-mcp --json
 
 # 针对 AITEST_CBM_BIN 或工作台隔离缓存目录，强制校验二进制 SHA-256
-AITEST_CBM_BIN="%LOCALAPPDATA%\aitw\bin\cbm\0.12.1\codebase-memory-mcp.exe" \
+AITEST_CBM_BIN="%LOCALAPPDATA%\aitw\bin\cbm\0.13.0\codebase-memory-mcp.exe" \
   node conformance/graph-engine/run-conformance.mjs --strict-sha256 <64-hex-sha256> --json
 
 # 本地开发可选安装场景下的离线 CI 冒烟检查

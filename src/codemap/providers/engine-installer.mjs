@@ -69,7 +69,7 @@ export function readEngineManifestRecord(qaDir) {
  * @param {{ qaDir?: string; binaryPath?: string; pinnedVersion?: string; binarySha256?: string; runtimeDir?: string; cacheDir?: string; binBaseDir?: string; env?: NodeJS.ProcessEnv; platform?: string }} [config]
  */
 export function resolveInstalledEngineBinary(id = DEFAULT_GRAPH_ENGINE_ID, config = {}) {
-  const version = String(config.pinnedVersion || getPinnedEngineManifest(id)?.pinnedVersion || '0.12.1').replace(/^v/i, '');
+  const version = String(config.pinnedVersion || getPinnedEngineManifest(id)?.pinnedVersion || '0.13.0').replace(/^v/i, '');
   const env = config.env || process.env;
   const dirs = resolveIsolatedEngineDirs(id, version, { platform: config.platform, env, runtimeDir: config.runtimeDir, cacheDir: config.cacheDir, binBaseDir: config.binBaseDir });
   const manifestRecord = readEngineManifestRecord(config.qaDir);
@@ -277,7 +277,7 @@ function retainCurrentAndPreviousVersions(binBaseDir, currentVersion) {
   if (!fs.existsSync(binBaseDir)) return [];
   const older = fs
     .readdirSync(binBaseDir, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && e.name !== currentVersion && !e.name.startsWith('.staging-'))
+    .filter((e) => e.isDirectory() && e.name !== currentVersion && /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(e.name))
     .map((e) => ({ name: e.name, full: path.join(binBaseDir, e.name), mtimeMs: fs.statSync(path.join(binBaseDir, e.name)).mtimeMs }))
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
   /** @type {string[]} */
@@ -363,6 +363,8 @@ export async function installGraphEngine(opts = {}) {
     fs.copyFileSync(stagedBinaryPath, tempBin);
     if (platform !== 'win32') fs.chmodSync(tempBin, 0o755);
 
+    const binarySha256 = computeFileSha256(tempBin);
+    fs.writeFileSync(path.join(tempDir, 'receipt.json'), JSON.stringify({ archiveSha256, binarySha256 }) + '\n', 'utf8');
     const backupDir = `${dirs.binDir}.bak-${Date.now()}`;
     const hadExisting = fs.existsSync(dirs.binDir);
     if (hadExisting) fs.renameSync(dirs.binDir, backupDir);
@@ -377,7 +379,7 @@ export async function installGraphEngine(opts = {}) {
     const prunedVersions = retainCurrentAndPreviousVersions(dirs.binBaseDir, version);
     const manifestRecord = {
       schemaVersion: 1, engine: id, pinnedVersion: asset.version, installedVersion: version, sourceMode,
-      archiveSha256, binarySha256: computeFileSha256(dirs.binaryPath), binaryPath: dirs.binaryPath,
+      archiveSha256, binarySha256, binaryPath: dirs.binaryPath,
       platform: asset.platformKey, installedAt: new Date().toISOString(),
     };
     /** @type {string | null} */

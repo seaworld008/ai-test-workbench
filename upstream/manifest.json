@@ -157,7 +157,7 @@
     {
       "id": "codebase-memory-mcp",
       "kind": "github",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "source": "DeusData/codebase-memory-mcp",
       "policy": "review-before-adoption",
       "pins": [
@@ -210,12 +210,19 @@
     {
       "id": "chrome-devtools-mcp",
       "kind": "npm",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "policy": "review-before-adoption",
       "pins": [
         {
           "path": "src/mcp-hub/catalog.mjs",
           "match": "'chrome-devtools-mcp@{version}'"
+        },
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "chrome-devtools-mcp"
+          ]
         }
       ]
     },
@@ -447,6 +454,21 @@
         {
           "path": ".github/workflows/aitest-verify.yml",
           "match": "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v{version}"
+        }
+      ]
+    },
+    {
+      "id": "smol-toml",
+      "kind": "npm",
+      "version": "1.9.1",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "templates/playwright-qa/package.json",
+          "keys": [
+            "devDependencies",
+            "smol-toml"
+          ]
         }
       ]
     }

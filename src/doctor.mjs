@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspectBrowserCache } from './core/browser-cache.mjs';
+export { getBrowserCacheCandidates, inspectBrowserCache } from './core/browser-cache.mjs';
 import { probeEngineHealth } from './codemap/providers/engine-installer.mjs';
 import { loadAndValidateAitestConfigFile } from './core/config.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
@@ -32,35 +34,6 @@ function isSupportedNodeVersion(versionStr) {
   if (maj > 22) return true;
   if (maj === 22 && min >= 12) return true;
   return false;
-}
-
-export function getBrowserCacheCandidates() {
-  const dirs = [];
-  if (process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0') {
-    dirs.push(process.env.PLAYWRIGHT_BROWSERS_PATH);
-  }
-  if (process.platform === 'win32') {
-    if (process.env.LOCALAPPDATA) {
-      dirs.push(path.join(process.env.LOCALAPPDATA, 'ms-playwright'));
-    }
-  } else if (process.platform === 'darwin') {
-    dirs.push(path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright'));
-  } else {
-    dirs.push(path.join(os.homedir(), '.cache', 'ms-playwright'));
-  }
-  return [...new Set(dirs)];
-}
-
-export function inspectBrowserCache() {
-  const candidates = getBrowserCacheCandidates();
-  for (const dir of candidates) {
-    if (fs.existsSync(dir)) {
-      const entries = fs.readdirSync(dir, { withFileTypes: true }).map((e) => e.name);
-      const chromiumEntries = entries.filter((n) => n.startsWith('chromium'));
-      return { exists: true, dir, entries, chromiumEntries };
-    }
-  }
-  return { exists: false, dir: candidates[0] || '', entries: [], chromiumEntries: [] };
 }
 
 /**
@@ -199,7 +172,7 @@ export async function collectDoctorReport(options = {}) {
   const templateQaDir = path.join(WORKBENCH_ROOT, 'templates', 'playwright-qa');
   const templatePwCli = resolvePlaywrightCli(templateQaDir);
   const candidateQa = targetDir
-    ? (fs.existsSync(path.join(targetDir, 'playwright.config.ts')) ? targetDir : path.join(targetDir, 'qa'))
+    ? (fs.existsSync(path.join(targetDir, 'playwright.config.ts')) ? targetDir : path.resolve(targetDir, options.qaDir || 'qa'))
     : null;
   const engineProbeConfig =
     candidateQa && fs.existsSync(candidateQa)
@@ -289,13 +262,14 @@ export async function collectDoctorReport(options = {}) {
 
   // 6. Disk & write permission
   try {
-    const statFs = fs.statfsSync(WORKBENCH_ROOT);
+    const workspace = targetDir || process.cwd();
+    const statFs = fs.statfsSync(workspace);
     const freeBytes = Number(statFs.bavail) * Number(statFs.bsize);
-    fs.accessSync(WORKBENCH_ROOT, fs.constants.W_OK);
+    fs.accessSync(workspace, fs.constants.W_OK);
     add(
       freeBytes > 2 * 1024 ** 3 ? 'OK' : 'WARN',
       lang === 'zh' ? '磁盘空间与写入权限' : 'Disk & Write Access',
-      `${formatGb(freeBytes)} free, writable (${WORKBENCH_ROOT})`
+      `${formatGb(freeBytes)} free, writable (${workspace})`
     );
   } catch (err) {
     add('FAIL', lang === 'zh' ? '磁盘空间与写入权限' : 'Disk & Write Access', err instanceof Error ? err.message : String(err));
@@ -308,19 +282,19 @@ export async function collectDoctorReport(options = {}) {
       'Template @playwright/test',
       `${templatePwRes.stdout.trim()} (${templateQaDir})`
     );
-  } else {
+  } else if (!candidateQa || !resolvePlaywrightCli(candidateQa)) {
     add(
       'WARN',
       'Template @playwright/test',
       lang === 'zh'
-        ? `模板依赖尚未安装（可在 ${templateQaDir} 执行 npm install）`
-        : `Template dependencies not installed yet in ${templateQaDir}`
+        ? `请在业务仓库运行 aitw setup 准备 QA 依赖`
+        : `Run aitw setup in the application repository to install QA dependencies`
     );
   }
 
   // 8. Browser cache
-  const browserCache = inspectBrowserCache();
-  if (browserCache.exists && browserCache.chromiumEntries.length > 0) {
+  const browserCache = inspectBrowserCache(candidateQa || templateQaDir);
+  if (browserCache.ready) {
     add(
       'OK',
       lang === 'zh' ? 'Playwright 浏览器缓存' : 'Playwright Browser Cache',
@@ -331,8 +305,8 @@ export async function collectDoctorReport(options = {}) {
       'WARN',
       lang === 'zh' ? 'Playwright 浏览器缓存' : 'Playwright Browser Cache',
       lang === 'zh'
-        ? `未发现 Chromium 缓存 (${browserCache.dir})，请执行 npx playwright install chromium`
-        : `No Chromium cache found in ${browserCache.dir}; run npx playwright install chromium`
+        ? `缺少匹配的 Chromium 缓存 (${browserCache.dir})，请执行 npx playwright install chromium`
+        : `Matching Chromium cache missing in ${browserCache.dir}; run npx playwright install chromium`
     );
   }
 
