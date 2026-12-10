@@ -64,7 +64,27 @@ export async function prepareBrowser(qaDir, withDeps) {
     const page = await browser.newPage();
     await page.setContent('<title>QA ready</title>');
     if (await page.title() !== 'QA ready') throw new Error('Chromium page check failed');
-    return { executable, version: browser.version() };
+    const version = browser.version();
+    if (process.platform !== 'linux') return { executable, version, devtoolsExecutable: executable, devtoolsVersion: version };
+    // Some distributions only grant Chrome a user namespace at the system package's installation path.
+    // Check a real sandboxed page with the selected binary before registering it with DevTools.
+    const candidates = [executable, '/opt/google/chrome/chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+    const failures = [];
+    for (const candidate of candidates.filter(file => fs.existsSync(file))) {
+      try {
+        const sandboxed = await chromium.launch({ executablePath: candidate, chromiumSandbox: true, timeout: 15000 });
+        try {
+          const tab = await sandboxed.newPage();
+          await tab.goto('about:blank');
+          return { executable, version, devtoolsExecutable: candidate, devtoolsVersion: sandboxed.version() };
+        } finally {
+          await sandboxed.close();
+        }
+      } catch (err) {
+        failures.push(candidate + ': ' + (err instanceof Error ? err.message : String(err)).slice(0, 240));
+      }
+    }
+    throw new Error('Chrome DevTools needs a sandbox-enabled Chrome or Chromium. Install the distribution-supported browser and rerun setup. ' + failures.join(' | '));
   } finally {
     await browser.close();
   }

@@ -19,7 +19,7 @@ npx --yes ai-test-workbench@6.9.9 run --target . --suite smoke --audit
 
 `setup` 会安装 QA 依赖，启动 Chromium 检查页面，生成 Codex 的 Playwright Planner、Generator、Healer，安装工作台技能，并校验和启动图谱引擎。四个本地 MCP 服务写入 `qa/.codex/config.toml` 和 `qa/.mcp.json`。在 `qa/` 启动 Codex 并按客户端提示信任项目即可使用。CLI 可以独立执行 UI 测试。冒烟测试验证本机工作台，业务验收需要配置测试环境并运行业务用例。
 
-Linux 首次安装可加 `--with-deps` 准备 Chromium 系统库，系统包管理器可能需要管理员权限。图谱引擎可通过 `--from-file <官方发行归档>` 离线安装。先看计划用 `--dry-run`。工作台有新发行版时，用新版本号重跑 `setup`，即可更新项目的工具与 Agent。自定义同名 MCP 配置冲突会列出文件和条目。数据库、Grafana 等外部集成按项目选择 `mcp add --profile <profile>`，再提供相应的只读凭据。
+Linux 首次安装可加 `--with-deps` 准备 Chromium 系统库，系统包管理器可能需要管理员权限。Linux 上会实际检查 DevTools 浏览器沙箱；发行版限制下载的 Chromium 时，安装器会选择本机可启动沙箱的系统 Chrome 或 Chromium。图谱引擎可通过 `--from-file <官方发行归档>` 离线安装。先看计划用 `--dry-run`。工作台有新发行版时，用新版本号重跑 `setup`，即可更新项目的工具与 Agent。自定义同名 MCP 配置冲突会列出文件和条目。数据库、Grafana 等外部集成按项目选择 `mcp add --profile <profile>`，再提供相应的只读凭据。
 
 ---
 

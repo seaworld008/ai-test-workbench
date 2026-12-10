@@ -76,7 +76,7 @@ export async function runSetup(options) {
         data.agents = agents.results.flatMap(result => result.actions.filter(action => action.file.startsWith('.codex/agents/')).map(action => action.file));
         start('graph-engine');
         data.engine = await prepareGraphEngine(options.fromFile);
-        writeChanged(path.join(tools.dir, 'runtime.json'), JSON.stringify({ chromium: data.browser.executable, engine: data.engine }, null, 2) + '\n');
+        writeChanged(path.join(tools.dir, 'runtime.json'), JSON.stringify({ chromium: data.browser.devtoolsExecutable, engine: data.engine }, null, 2) + '\n');
         start('clients');
         data.skill = linkSkill(qaDir, tools.dir);
         data.clients = configureLocalClients(qaDir);

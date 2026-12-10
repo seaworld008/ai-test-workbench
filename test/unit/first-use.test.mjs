@@ -83,3 +83,13 @@ test('doctor requires browser installation markers for the workspace version and
     assert.equal(runMcpDoctorReadOnly(qa).ok, false);
   }
 });
+
+test('bootstrap respects an explicit QA subdirectory beside an existing root Playwright project', async t => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-root-pw-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(repo, 'playwright.config.ts'), 'export default {};');
+  const res = await runProcess(process.execPath, [cli, 'bootstrap', '--target', repo, '--qa-dir', 'checks', '--skip-install', '--json']);
+  assert.equal(res.code, 0, res.stdout);
+  assert.equal(JSON.parse(res.stdout).data.qaDir, path.join(repo, 'checks'));
+  assert.equal(fs.existsSync(path.join(repo, 'aitest.runtime.json')), false);
+});

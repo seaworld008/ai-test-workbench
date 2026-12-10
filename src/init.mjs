@@ -333,7 +333,7 @@ export async function runInit(options = {}) {
   const hasNodeModules = fs.existsSync(path.join(qaDir, 'node_modules', '@playwright', 'test', 'cli.js'));
 
   if (!skipInstall && !hasNodeModules) {
-    const npmArgs = hasLock ? ['ci', '--no-audit', '--no-fund'] : ['install', '--no-audit', '--no-fund'];
+    const npmArgs = hasLock ? ['ci', '--include=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--no-audit', '--no-fund'];
     if (!asJson) {
       console.log(`\n${lang === 'zh' ? '正在独立安装 QA 依赖' : 'Installing isolated QA dependencies'}: npm ${npmArgs.join(' ')} ...`);
     }
@@ -350,6 +350,8 @@ export async function runInit(options = {}) {
   }
 
   const pwReady = fs.existsSync(path.join(qaDir, 'node_modules', '@playwright', 'test', 'cli.js'));
+
+  if (!pwReady && !skipInstall) return emitJsonError(2, 'Missing @playwright/test after QA dependency installation.');
 
   if (pwReady && !skipInstall && !skipBrowser) {
     const cacheInfo = inspectBrowserCache(qaDir);

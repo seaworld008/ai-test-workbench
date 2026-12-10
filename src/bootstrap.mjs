@@ -1,7 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveQaDirectory } from './agents.mjs';
+import { resolveQaDirectory, syncOfficialAgents } from './agents.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { isLoopbackHttpUrl, loadRuntimeConfig, validateRuntimeConfig } from './core/runtime-config.mjs';
 import { resolvePlaywrightCli } from './core/playwright-resolve.mjs';
@@ -101,10 +101,12 @@ export async function bootstrapWorkspaceCore(options = {}) {
       recoverable: true, recoverySteps: ['Use a loopback base URL.'], summary: 'Bootstrap requires a loopback base URL.', data: { target } };
   }
   let qaDir = resolveQaDirectory(target, options.qaDir);
+  // A requested new QA subdirectory takes precedence over a host Playwright config at the root.
+  if (options.qaDir && qaDir === target && path.resolve(target, options.qaDir) !== target) qaDir = null;
   if (options.dryRun) {
     const qa = qaDir || path.resolve(target, options.qaDir || 'qa');
     const existing = loadRuntimeConfig(qa);
-    const inferred = existing.exists && !options.force ? existing.config : inferRuntimeConfigForRepo(target, options);
+    const inferred = existing.exists && !options.force ? existing.config : inferRuntimeConfigForRepo(qaDir === target ? path.dirname(target) : target, options);
     const errors = existing.exists && !existing.ok ? existing.errors : validateRuntimeConfig(inferred).errors;
     return { ok: !errors.length, exitCode: errors.length ? 2 : 0, outcome: /** @type {'pass'|'blocked'} */ (errors.length ? 'blocked' : 'pass'),
       blockerKind: errors.length ? 'INVALID_RUNTIME_CONFIG' : null, recoverable: true, recoverySteps: errors,
@@ -117,7 +119,7 @@ export async function bootstrapWorkspaceCore(options = {}) {
       preset: options.preset || 'generic',
       skipInstall: true,
       skipBrowser: true,
-      loop: options.loop || 'none',
+      loop: 'none',
       lang,
       json: true,
       nested: true,
@@ -182,7 +184,7 @@ export async function bootstrapWorkspaceCore(options = {}) {
   if (!depsReady && !options.skipInstall) {
     const hasLock = fs.existsSync(path.join(qaDir, 'package-lock.json'));
     const npmRes = await runNpm(
-      hasLock ? ['ci', '--no-audit', '--no-fund'] : ['install', '--no-audit', '--no-fund'],
+      hasLock ? ['ci', '--include=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--no-audit', '--no-fund'],
       { cwd: qaDir, inheritStdio: false }
     );
     if (npmRes.code !== 0) {
@@ -215,6 +217,10 @@ export async function bootstrapWorkspaceCore(options = {}) {
       };
     }
   }
+
+  const loops = String(options.loop || 'none').split(',').map(loop => loop.trim().toLowerCase()).filter(loop => loop && loop !== 'none');
+  const agents = depsReady && !options.skipInstall && loops.length
+    ? await syncOfficialAgents(qaDir, { loops, lang, preserveSeed: true }) : null;
 
   // Record HMAC-signed .aitest/baseline-ref if missing in a git repository
   const baselineRefPath = path.join(qaDir, '.aitest', 'baseline-ref');
@@ -274,6 +280,7 @@ export async function bootstrapWorkspaceCore(options = {}) {
       runtimeConfigPath: existingRuntime.path,
       runtimeConfig,
       dependenciesReady: depsReady,
+      agentsSynced: agents?.results || [],
       serverReachable,
       canAutoBootWebServer,
       baselineRef,
