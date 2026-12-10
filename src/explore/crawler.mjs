@@ -413,5 +413,8 @@ export async function executeExploreCrawl({
           },
         ];
 
-  return { ...topology, browserProperties: observers.properties.finish(topology.pages.length) };
+  return {
+    ...topology, browserProperties: observers.properties.finish(topology.pages.length),
+    failureTrace: observers.properties.failureTrace(snapshotId),
+  };
 }

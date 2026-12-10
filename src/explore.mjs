@@ -10,6 +10,8 @@ import { resolvePlaywrightPackage } from './core/playwright-resolve.mjs';
 import { loadRuntimeConfig } from './core/runtime-config.mjs';
 import { buildCrossTenantDiff } from './explore/cross-tenant-diff.mjs';
 import { executeExploreCrawl } from './explore/crawler.mjs';
+import { runTraceReplay } from './explore/trace-command.mjs';
+import { saveTrace } from './explore/trace-store.mjs';
 import { loadImportedTopology } from './explore/import-topology.mjs';
 import { reconcileExploreWithCodeMap } from './explore/reconcile.mjs';
 import {
@@ -77,6 +79,8 @@ export async function runExploreCommand(options = {}) {
 
   const qaDir = resolveQaDirectory(options.target, options.qaDir);
   if (!qaDir) return failExplore(1, lang === 'zh' ? `未找到 QA 目录: ${options.target}` : `QA directory not found: ${options.target}`);
+
+  if (options.replayTrace !== undefined || options.minimizeProperty !== undefined) return runTraceReplay(qaDir, options);
 
   const wbCfg = loadWorkbenchConfig({ qaDir });
   if (!wbCfg.ok) return failExplore(2, `[Config Blocked] ${wbCfg.errors.join('; ') || 'Invalid workbench config.'}`);
@@ -177,9 +181,14 @@ export async function runExploreCommand(options = {}) {
   const overviewPath = path.join(specsDir, 'system-overview.md');
   const defectsReportPath = path.join(defectsDir, `explore-findings-${topology.snapshotId}.md`);
   const schemaOut = writeInferredApiSchemas(qaDir, topology.jsonCaptures || [], topology);
-  const { jsonCaptures: _omitCaptures, ...restTopology } = topology;
+  const { jsonCaptures: _omitCaptures, failureTrace, ...restTopology } = topology;
+  const failureTracePath = failureTrace ? saveTrace(qaDir, failureTrace) : undefined;
   /** @type {Record<string, any>} */
   const persistedTopology = restTopology;
+  if (failureTrace) persistedTopology.failureTraceInfo = {
+    id: topology.snapshotId, storedEvents: failureTrace.events.length, observedEvents: failureTrace.observedEvents,
+    complete: failureTrace.events.length === failureTrace.observedEvents,
+  };
   fs.writeFileSync(topologyPath, JSON.stringify(persistedTopology, null, 2) + '\n', 'utf8');
 
   const codeMapSync = await syncLivingCodeMap(qaDir, { lang, syncImpact: !options.noSyncImpact });
@@ -204,6 +213,7 @@ export async function runExploreCommand(options = {}) {
     ...buildExploreCliSummary(persistedTopology, {
       entryPath, topologyPath, overviewPath, pagesSpecDir, codeMapSync, defectsReportPath, ...(smokeDraftPath ? { smokeDraftPath } : {}),
     }),
+    failureTracePath,
     apiSchemasPath: schemaOut.outPath,
     apiSchemasCount: schemaOut.count,
   };

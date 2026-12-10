@@ -1,4 +1,6 @@
 // @ts-check
+import { TRACE_EVENT_LIMIT, violatedProperty } from './trace-model.mjs';
+/** @import { FailureTrace, Observation } from './trace-model.mjs' */
 import { sanitizeUntrustedDomText } from './safety.mjs';
 
 /** @typedef {{ event: number, path: string | null, httpStatus?: number }} Witness */
@@ -28,21 +30,51 @@ export function createBrowserPropertyMonitor(source) {
   let documentResponses = 0;
   let failedNavigations = 0;
 
+  /** @type {Observation[]} */
+  const events = [];
+  /** @type {Map<string, number>} */
+  const routes = new Map();
+  /** @param {string | null} path */
+  function routeRef(path) {
+    if (path === null) return null;
+    let id = routes.get(path);
+    if (id === undefined) {
+      id = routes.size + 1;
+      routes.set(path, id);
+    }
+    return id;
+  }
+
   return {
     /** @param {string} url @param {number} status */
     documentResponse(url, status) {
       event++;
       documentResponses++;
-      if (status >= 400) {
+      const path = event <= TRACE_EVENT_LIMIT || (status >= 400 && !http.firstViolation) ? documentPath(url) : null;
+      if (event <= TRACE_EVENT_LIMIT) events.push({ event, kind: 'document', route: routeRef(path), httpStatus: status });
+      if (violatedProperty('document', status)) {
         http.violations++;
-        http.firstViolation ??= { event, path: documentPath(url), httpStatus: status };
+        http.firstViolation ??= { event, path, httpStatus: status };
       }
     },
     /** @param {string} url */
     pageError(url) {
       event++;
+      const path = event <= TRACE_EVENT_LIMIT || !js.firstViolation ? documentPath(url) : null;
+      if (event <= TRACE_EVENT_LIMIT) events.push({ event, kind: 'page-error', route: routeRef(path) });
       js.violations++;
-      js.firstViolation ??= { event, path: documentPath(url) };
+      js.firstViolation ??= { event, path };
+    },
+    /** @param {string} snapshotId @returns {FailureTrace | null} */
+    failureTrace(snapshotId) {
+      if (source !== 'live' || !(http.violations || js.violations)) return null;
+      return {
+        schemaVersion: 1, snapshotId, property: null, observedEvents: event, events: [...events],
+        expected: {
+          noDocumentHttpErrors: { count: http.violations, firstEvent: http.firstViolation?.event ?? null },
+          noUncaughtPageErrors: { count: js.violations, firstEvent: js.firstViolation?.event ?? null },
+        },
+      };
     },
     navigationFailed() {
       failedNavigations++;

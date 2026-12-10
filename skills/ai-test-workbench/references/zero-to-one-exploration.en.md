@@ -5,9 +5,9 @@
 Follow this 4-stage workflow whenever onboarding a complex or multi-tenant web/SaaS application:
 
 ## Stage 1: Authenticate Safely (`auth-login` or Dedicated QA Credentials)
-- Never bypass CAPTCHAs or SMS gates; use `npx ai-test-workbench@6.9.7 auth-login` to persist `playwright/.auth/user.json` and `session.json`.
+- Never bypass CAPTCHAs or SMS gates; use `npx ai-test-workbench@6.9.8 auth-login` to persist `playwright/.auth/user.json` and `session.json`.
 
-## Stage 2: Read-Only 0 → 1 Exploration (`npx ai-test-workbench@6.9.7 explore` / `aitest_explore`)
+## Stage 2: Read-Only 0 → 1 Exploration (`npx ai-test-workbench@6.9.8 explore` / `aitest_explore`)
 
 The live crawl records `browserProperties` in CLI/MCP results and in `reports/system-topology.json`. For each property, the findings report shows the violation count and first observed event, with a bounded pathname and the HTTP status when applicable. HTTP checks cover main-frame document responses. JavaScript checks cover uncaught page errors throughout the observed session. The default command reports findings and exits normally. Set `--check-properties` (MCP `checkProperties: true`) for exit 0 on a clean observed sample, 1 on a witnessed violation, or 2 when live evidence is insufficient. Imported snapshots, empty samples and failed navigations cannot yield a clean check. The check follows the existing read-only interactions. Property design draws on [Bombadil](https://github.com/antithesishq/bombadil/blob/447f5c0cd0edaa4ec8a05aaee0fb8206a203c6b9/lib/bombadil/src/specification/browser/defaults/properties.ts).
 
@@ -15,8 +15,20 @@ The live crawl records `browserProperties` in CLI/MCP results and in `reports/sy
 - Triggers only read-only UI controls; inspects navbars/drawers/store state for **Tenant / Organization / Workspace switchers** (`Platform` vs `Tenant/Workspace`).
 - Redacts tokens/PII query params and generates `reports/system-topology.json`, `specs/system-overview.md`, and Living Code Map `knowledge/SYSTEM_MAP.md`.
 
+### Replay and minimize recorded failures
+
+A completed live crawl with a property violation saves a trace in `qa/reports/explore-traces/`. Use the ID from the findings report or `failureTraceInfo.id`. Replay compares the original counts and first failure events against a fresh evaluation of the recorded observations. The trace contains event numbers, per-run route numbers, event kinds and HTTP status codes. Match an event number against the original report for its pathname.
+
+```sh
+aitw explore --target <repo> --replay-trace <snapshotId> --json
+aitw explore --target <repo> --replay-trace <snapshotId> --minimize-property noUncaughtPageErrors --json
+aitw explore --target <repo> --replay-trace <snapshotId>.noUncaughtPageErrors --json
+```
+
+MCP `aitest_explore` accepts `replayTrace` and `minimizeProperty`. Choose `noDocumentHttpErrors` or `noUncaughtPageErrors`. Both are single-event properties. The reduced file contains the first matching original event and is saved alongside the full trace. Use `--dry-run` to preview it. Exit 0 confirms a consistent offline replay. A new live run with `--check-properties` supplies a current browser verdict. An absent, corrupt or incomplete trace returns 2. Capture retains up to 512 events. Older snapshots and topology imports have no recorded failure trace. The design follows Bombadil’s selection of a named property and confirmation of reduced candidates. [Bombadil shrink](https://github.com/antithesishq/bombadil/blob/14751cd21ef3a3b545bba17e5db609db05bdda2a/lib/bombadil/src/shrink/mod.rs)
+
 ## Stage 3: Deep Functional Plan (`specs/*.md`)
 - Cover search + 0-row empty boundaries + reset, pagination consistency, multi-tab business views, read-only detail navigation, and cross-tenant isolation.
 
 ## Stage 4: Deterministic Generation & 4-Layer Anti-Fake-Green Audit
-- Keep loop helpers inside `tests/fixtures/` so specs comply with `no-conditional-in-test`; run `npx ai-test-workbench@6.9.7 run --suite all --audit` and `npx ai-test-workbench@6.9.7 audit --check-specs --require-e2e`.
+- Keep loop helpers inside `tests/fixtures/` so specs comply with `no-conditional-in-test`; run `npx ai-test-workbench@6.9.8 run --suite all --audit` and `npx ai-test-workbench@6.9.8 audit --check-specs --require-e2e`.
