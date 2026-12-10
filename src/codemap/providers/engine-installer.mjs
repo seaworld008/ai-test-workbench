@@ -242,15 +242,20 @@ async function extractVerifiedArchive(archivePath, archiveType, destDir) {
   if (archiveType === 'zip') {
     const check = validateArchiveMemberPaths(listZipEntryNames(archivePath));
     if (!check.ok) throw new Error(check.reason || 'Unsafe ZIP archive.');
-    if (process.platform === 'win32') {
-      const pwsh = (await findExecutable('pwsh')) || (await findExecutable('powershell'));
-      if (!pwsh) throw new Error('PowerShell executable not found to extract ZIP archive.');
-      const res = await runProcess(pwsh.path, ['-NoProfile', '-NonInteractive', '-Command', '& { param($s,$d) Expand-Archive -LiteralPath $s -DestinationPath $d -Force } @args', archivePath, destDir], { timeoutMs: 60_000, windowsHide: true });
-      if (res.code !== 0) throw new Error(`Expand-Archive failed: ${(res.stderr || res.stdout).trim()}`);
-      return;
+    const tar = process.platform === 'win32' ? await findExecutable('tar.exe') : { path: 'tar' };
+    if (tar) {
+      const res = await runProcess(tar.path, ['-xf', archivePath, '-C', destDir], { timeoutMs: 60000, windowsHide: true });
+      if (res.code !== 0) throw new Error('ZIP extraction failed: ' + (res.stderr || res.stdout).trim());
+    } else {
+      const ps = (await findExecutable('pwsh')) || (await findExecutable('powershell'));
+      if (!ps) throw new Error('ZIP extraction requires tar.exe or PowerShell.');
+      const script = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+        '[System.IO.Compression.ZipFile]::ExtractToDirectory($env:AITW_ZIP_SOURCE, $env:AITW_ZIP_DEST)';
+      const res = await runProcess(ps.path, ['-NoProfile', '-NonInteractive', '-Command', script], {
+        timeoutMs: 60000, windowsHide: true, env: { ...process.env, AITW_ZIP_SOURCE: archivePath, AITW_ZIP_DEST: destDir },
+      });
+      if (res.code !== 0) throw new Error('PowerShell ZIP extraction failed: ' + (res.stderr || res.stdout).trim());
     }
-    const res = await runProcess('tar', ['-xf', archivePath, '-C', destDir], { timeoutMs: 60_000 });
-    if (res.code !== 0) throw new Error(`tar zip extraction failed: ${(res.stderr || res.stdout).trim()}`);
     return;
   }
   const listRes = await runProcess('tar', ['-tzf', archivePath], { timeoutMs: 30_000, windowsHide: true });
