@@ -42,6 +42,13 @@ async function request(source) {
 
 async function latestRelease(entry) {
   const name = entry.source || entry.id;
+  if (entry.kind === 'node-lts') {
+    const releases = await (await request('https://nodejs.org/dist/index.json')).json();
+    const major = entry.version.split('.')[0];
+    const newest = releases.find(release => release.lts && release.version.startsWith('v' + major + '.'));
+    if (!newest) throw new Error('No matching Node LTS release');
+    return newest.version.slice(1);
+  }
   if (entry.kind === 'spec') {
     const res = await request(name);
     await res.body?.cancel();

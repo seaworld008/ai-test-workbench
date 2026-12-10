@@ -8,25 +8,12 @@ import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { redactSecrets } from './core/redact.mjs';
 import { REPO_ROOT } from './core/version.mjs';
 import { withWorkspaceWriteLock } from './jobs/workspace-lock.mjs';
-import { configureLocalClients, LOCAL_SERVERS, writeChanged } from './setup/client-config.mjs';
+import { configureLocalClients, LOCAL_SERVERS, projectServers, writeChanged } from './setup/client-config.mjs';
+import { bindAgent, configureProjectAgents, linkSkill } from './setup/project-agents.mjs';
+import { checkDestination } from './setup/paths.mjs';
 import { prepareBrowser, prepareDependencies, prepareGraphEngine } from './setup/runtime.mjs';
 
-/** @param {string} qaDir @param {string} toolDir */
-function linkSkill(qaDir, toolDir) {
-  const dest = path.join(qaDir, '.agents/skills/ai-test-workbench');
-  const source = path.join(toolDir, 'node_modules/ai-test-workbench/skills/ai-test-workbench');
-  const existing = fs.lstatSync(dest, { throwIfNoEntry: false });
-  if (existing) {
-    if (!fs.existsSync(path.join(dest, 'SKILL.md'))) throw new Error('Incomplete skill at ' + dest);
-    return fs.realpathSync(dest) === fs.realpathSync(source) ? 'linked' : 'preserved';
-  }
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.symlinkSync(process.platform === 'win32' ? source : path.relative(path.dirname(dest), source), dest,
-    process.platform === 'win32' ? 'junction' : 'dir');
-  return 'linked';
-}
-
-/** @param {{ target?: string, qaDir?: string, lang?: string, json?: boolean, dryRun?: boolean, withDeps?: boolean, fromFile?: string }} options */
+/** @param {{ target?: string, qaDir?: string, lang?: string, json?: boolean, dryRun?: boolean, withDeps?: boolean, fromFile?: string, mirrorUrl?: string }} options */
 export async function runSetup(options) {
   const target = path.resolve(options.target || '.');
   const folder = options.qaDir || 'qa';
@@ -46,7 +33,7 @@ export async function runSetup(options) {
   };
   try {
     if (path.isAbsolute(folder) || path.dirname(qaDir) !== target || qaDir === target ||
-        folder.startsWith('.') || fs.lstatSync(qaDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        path.basename(qaDir).startsWith('.') || fs.lstatSync(qaDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error('Choose a direct QA subdirectory of the target repository.');
     }
     if (!resolvePlatformAsset()) throw new Error('Unsupported graph engine platform: ' + process.platform + '-' + process.arch);
@@ -56,6 +43,11 @@ export async function runSetup(options) {
           !fs.existsSync(path.join(qaDir, '.aitest/governance.lock'))) {
         throw new Error('Existing QA directory is not a managed workspace. Choose another --qa-dir.');
       }
+      for (const dir of [qaDir, target]) {
+        for (const rel of ['.codex/config.toml', '.codex/agents', '.agents/skills']) checkDestination(dir, path.join(dir, rel));
+      }
+      checkDestination(qaDir, path.join(qaDir, '.mcp.json'));
+      checkDestination(qaDir, path.join(qaDir, '.aitest/toolchain'));
       fs.mkdirSync(qaDir, { recursive: true });
       await withWorkspaceWriteLock(qaDir, async () => {
         start('workspace');
@@ -74,26 +66,35 @@ export async function runSetup(options) {
         start('chromium');
         data.browser = await prepareBrowser(qaDir, Boolean(options.withDeps));
         start('playwright-agents');
-        const agents = await syncOfficialAgents(qaDir, { loops: ['codex'], lang });
-        if (agents.conflictCount) throw new Error('Review generated Playwright Agent .aitest-new files before retrying setup.');
+        const agents = await syncOfficialAgents(qaDir, { loops: ['codex'], lang,
+          renderCodexAgent: source => bindAgent(source, projectServers('.', process.env.AITW_PORTABLE_NODE === '1' ? process.execPath : 'node')['playwright-test'], qaDir) });
+        const actions = agents.results.flatMap(result => result.actions);
+        data.preservedAgents = actions.filter(action => action.status === 'CONFLICT').map(action => path.join(qaDir, action.file));
         data.agents = agents.results.flatMap(result => result.actions.filter(action => action.file.startsWith('.codex/agents/')).map(action => action.file));
         start('graph-engine');
-        data.engine = await prepareGraphEngine(options.fromFile);
-        writeChanged(path.join(tools.dir, 'runtime.json'), JSON.stringify({ chromium: data.browser.devtoolsExecutable, engine: data.engine }, null, 2) + '\n');
+        data.engine = await prepareGraphEngine(options.fromFile, options.mirrorUrl);
+        writeChanged(path.join(tools.dir, 'runtime.json'), JSON.stringify({ chromium: data.browser.devtoolsExecutable, engine: data.engine,
+          browserCache: process.env.PLAYWRIGHT_BROWSERS_PATH === '0' ? '0' : process.env.PLAYWRIGHT_BROWSERS_PATH ? path.resolve(process.env.INIT_CWD || qaDir, process.env.PLAYWRIGHT_BROWSERS_PATH) : undefined,
+          dataDir: process.env.AITEST_DATA_DIR ? path.resolve(process.env.AITEST_DATA_DIR) : undefined }, null, 2) + '\n');
         start('clients');
         data.skill = linkSkill(qaDir, tools.dir);
-        data.clients = configureLocalClients(qaDir);
+        data.clients = configureLocalClients(qaDir, target);
+        data.projectSkill = linkSkill(target, tools.dir);
+        data.preservedAgents.push(...configureProjectAgents(qaDir, actions));
+        if (!options.json) {
+          for (const entry of [...data.clients.preserved, ...data.preservedAgents]) console.log('[setup] Preserved: ' + entry);
+        }
       });
     }
     const summary = options.dryRun ? 'Setup preview: ' + components.join(', ') :
-      (lang === 'zh' ? '工具已就绪。在此目录启动 Codex' : 'Tools ready. Start Codex in') + ' ' + qaDir;
+      (lang === 'zh' ? '工具已就绪。在此目录启动 Codex' : 'Tools ready. Start Codex in') + ' ' + target;
     if (!options.json) console.log(summary);
     return emitCommandResult(buildCommandResult({ tool: 'setup', outcome: 'pass', ok: true, exitCode: 0, summary, data }), { asJson: options.json });
   } catch (error) {
     const summary = redactSecrets(error instanceof Error ? error.message : String(error));
     const recoverySteps = step === 'chromium' && process.platform === 'linux'
       ? ['Rerun setup with --with-deps to install the system libraries required by Chromium.']
-      : step === 'graph-engine' ? ['Retry setup or pass --from-file <official release archive> for an offline graph engine installation.']
+      : step === 'graph-engine' ? ['Check HTTPS_PROXY / NO_PROXY, use --mirror-url <HTTPS directory>, or pass --from-file <official release archive> for an offline graph engine installation.']
       : ['Resolve the reported issue and rerun setup with the same target.'];
     if (!options.json) console.error('[setup] ' + summary + '\n' + recoverySteps.join('\n'));
     return emitCommandResult(buildCommandResult({ tool: 'setup', outcome: 'blocked', ok: false, exitCode: 2, summary,

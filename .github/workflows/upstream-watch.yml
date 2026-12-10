@@ -30,3 +30,6 @@ jobs:
             printf '\n```\n'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+      - name: Audit pinned dependencies for new advisories
+        if: always()
+        run: npm run audit:locks

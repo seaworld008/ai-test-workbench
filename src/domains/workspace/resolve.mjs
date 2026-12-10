@@ -25,28 +25,20 @@ export function canonicalizeWorkspacePath(targetPath) {
  */
 export function resolveQaDirectory(targetPath, explicitQaDir) {
   const abs = path.resolve(targetPath);
+  /** @param {string} dir */
+  const hasConfig = dir => ['playwright.config.ts', 'playwright.config.js'].some(file => fs.existsSync(path.join(dir, file)));
+  /** @param {string} dir */
+  const isQa = dir => hasConfig(dir) || fs.existsSync(path.join(dir, 'package.json'));
   if (explicitQaDir) {
-    const explicitResolved = path.resolve(abs, explicitQaDir);
-    if (
-      fs.existsSync(path.join(explicitResolved, 'playwright.config.ts')) ||
-      fs.existsSync(path.join(explicitResolved, 'playwright.config.js')) ||
-      fs.existsSync(path.join(explicitResolved, 'package.json'))
-    ) {
-      return explicitResolved;
-    }
+    const selected = path.resolve(abs, explicitQaDir);
+    if (isQa(selected)) return selected;
+    return path.basename(abs) === explicitQaDir && hasConfig(abs) ? abs : null;
   }
-  if (fs.existsSync(path.join(abs, 'playwright.config.ts')) || fs.existsSync(path.join(abs, 'playwright.config.js'))) {
-    return abs;
-  }
-  const sub = path.resolve(abs, explicitQaDir || 'qa');
-  if (
-    fs.existsSync(path.join(sub, 'playwright.config.ts')) ||
-    fs.existsSync(path.join(sub, 'playwright.config.js')) ||
-    fs.existsSync(path.join(sub, 'package.json'))
-  ) {
-    return sub;
-  }
-  return null;
+  const sub = path.join(abs, 'qa');
+  if (hasConfig(abs) && fs.existsSync(path.join(abs, '.aitest/governance.lock'))) return abs;
+  if (hasConfig(sub) && fs.existsSync(path.join(sub, '.aitest/governance.lock'))) return sub;
+  if (hasConfig(abs)) return abs;
+  return isQa(sub) ? sub : null;
 }
 
 /**

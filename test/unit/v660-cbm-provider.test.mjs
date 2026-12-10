@@ -419,7 +419,7 @@ test('engine-installer: SHA-256 verification, zip-slip blocking, offline --from-
       cacheDir,
       fetchImpl: async (url) => {
         assert.match(String(url), /^https:\/\/mirror\.corp\.internal\/cbm\/codebase-memory-mcp-/);
-        return /** @type {any} */ ({ ok: true, status: 200, statusText: 'OK', arrayBuffer: async () => goodZipBuf });
+        return new Response(goodZipBuf);
       },
       extractImpl: async (_archive, _type, dest) => {
         fs.mkdirSync(dest, { recursive: true });

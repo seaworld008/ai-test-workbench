@@ -19,9 +19,9 @@ import { BOOL, STR, STR_MULTI, TARGET_OPTS, WORKSPACE_MUTATION_OPTS, makeCommon,
  */
 export const WORKSPACE_CLI_COMMANDS = {
   setup: {
-    options: { ...TARGET_OPTS, 'dry-run': BOOL, 'with-deps': BOOL, 'from-file': STR },
+    options: { ...TARGET_OPTS, 'dry-run': BOOL, 'with-deps': BOOL, 'from-file': STR, 'mirror-url': STR },
     run: (/** @type {Record<string, any>} */ v, /** @type {string[]} */ _pos, /** @type {'zh' | 'en'} */ lang) =>
-      runSetup({ ...makeCommon(v, lang), withDeps: Boolean(v['with-deps']), fromFile: v['from-file'] }),
+      runSetup({ ...makeCommon(v, lang), withDeps: Boolean(v['with-deps']), fromFile: v['from-file'], mirrorUrl: v['mirror-url'] }),
   },
   doctor: {
     options: { ...TARGET_OPTS },

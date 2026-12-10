@@ -35,6 +35,7 @@ export const SUPPORTED_LOOPS = ['claude', 'codex', 'copilot', 'opencode', 'vscod
  *   force?: boolean,
  *   lang?: 'zh' | 'en' | string,
  *   preserveSeed?: boolean,
+ *   renderCodexAgent?: (source:string) => string,
  * }} [options]
  */
 export async function syncOfficialAgents(qaDir, options = {}) {
@@ -111,7 +112,9 @@ export async function syncOfficialAgents(qaDir, options = {}) {
       for (const [rel, rawContent] of afterStage.entries()) {
         if (!beforeStage.has(rel) || beforeStage.get(rel) !== rawContent) {
           const sanitized = sanitizeStagedContent(rawContent, tempDir, qaDir);
-          generatedFiles.push({ rel, content: sanitized });
+          const content = loop === 'codex' && rel.startsWith('.codex/agents/') && options.renderCodexAgent
+            ? options.renderCodexAgent(sanitized) : sanitized;
+          generatedFiles.push({ rel, content });
         }
       }
 

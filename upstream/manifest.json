@@ -471,6 +471,36 @@
           ]
         }
       ]
+    },
+    {
+      "id": "Node.js portable LTS",
+      "kind": "node-lts",
+      "version": "24.24.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "installers/install.sh",
+          "match": "node_version={version}"
+        },
+        {
+          "path": "installers/install.ps1",
+          "match": "$nodeVersion = '{version}'"
+        }
+      ],
+      "notes": "Review the Node 24 LTS release and verify the six official platform archive checksums before adoption."
+    },
+    {
+      "id": "@openai/codex",
+      "kind": "npm",
+      "version": "0.175.0",
+      "policy": "review-before-adoption",
+      "pins": [
+        {
+          "path": "conformance/native-onboarding.mjs",
+          "match": "'@openai/codex@{version}'"
+        }
+      ],
+      "notes": "Pinned acceptance client for reading effective settings from the trusted project root."
     }
   ]
 }
