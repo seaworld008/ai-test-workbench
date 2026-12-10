@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveQaDirectory } from './agents.mjs';
-import { syncLivingCodeMap } from './codemap.mjs';
 import { loadWorkbenchConfig } from './core/config.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { resolvePlaywrightPackage } from './core/playwright-resolve.mjs';
@@ -11,7 +10,7 @@ import { loadRuntimeConfig } from './core/runtime-config.mjs';
 import { buildCrossTenantDiff } from './explore/cross-tenant-diff.mjs';
 import { executeExploreCrawl } from './explore/crawler.mjs';
 import { runTraceReplay } from './explore/trace-command.mjs';
-import { saveTrace } from './explore/trace-store.mjs';
+import { persistExploreRun } from './explore/persist.mjs';
 import { loadImportedTopology } from './explore/import-topology.mjs';
 import { reconcileExploreWithCodeMap } from './explore/reconcile.mjs';
 import {
@@ -21,11 +20,10 @@ import {
   generateSystemOverviewMarkdown,
   resolveExploreEntryPath,
 } from './explore/reporter.mjs';
-import { writeInferredApiSchemas } from './explore/schema-inferrer.mjs';
 import {
   DEFAULT_EXPLORE_PAGES, MAX_EXPLORE_PAGES, MAX_EXPLORE_PORTALS, classifyActionSafety, createStratifiedRouteQueue,
   detectEnvelopeBusinessError, detectPageArchetype, detectUrlQueryAnomalies, evaluateExploreRequestSafety,
-  extractVueDynamicRoutes, isSafeReadonlyDialogTrigger, redactEndpointUrl, routeToSafeSlug, sanitizeUntrustedDomText,
+  extractVueDynamicRoutes, isSafeReadonlyDialogTrigger, redactEndpointUrl, sanitizeUntrustedDomText,
 } from './explore/safety.mjs';
 import { generateExploreSmokeDraft } from './explore/smoke-draft.mjs';
 import { buildExploreDefectSummary, classifyConsoleError, generateExploreDefectsMarkdown } from './explore/triage.mjs';
@@ -170,44 +168,10 @@ export async function runExploreCommand(options = {}) {
       `Dry-run explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s))`, resultOptions);
   }
 
-  const reportsDir = path.join(qaDir, 'reports');
-  const defectsDir = path.join(reportsDir, 'defects');
-  const specsDir = path.join(qaDir, 'specs');
-  const pagesSpecDir = path.join(specsDir, 'pages');
-  fs.mkdirSync(defectsDir, { recursive: true });
-  fs.mkdirSync(pagesSpecDir, { recursive: true });
-
-  const topologyPath = path.join(reportsDir, 'system-topology.json');
-  const overviewPath = path.join(specsDir, 'system-overview.md');
-  const defectsReportPath = path.join(defectsDir, `explore-findings-${topology.snapshotId}.md`);
-  const schemaOut = writeInferredApiSchemas(qaDir, topology.jsonCaptures || [], topology);
-  const { jsonCaptures: _omitCaptures, failureTrace, ...restTopology } = topology;
-  const failureTracePath = failureTrace ? saveTrace(qaDir, failureTrace) : undefined;
-  /** @type {Record<string, any>} */
-  const persistedTopology = restTopology;
-  if (failureTrace) persistedTopology.failureTraceInfo = {
-    id: topology.snapshotId, storedEvents: failureTrace.events.length, observedEvents: failureTrace.observedEvents,
-    complete: failureTrace.events.length === failureTrace.observedEvents,
-  };
-  fs.writeFileSync(topologyPath, JSON.stringify(persistedTopology, null, 2) + '\n', 'utf8');
-
-  const codeMapSync = await syncLivingCodeMap(qaDir, { lang, syncImpact: !options.noSyncImpact });
-  const loadedMap = loadJsonIfValid(codeMapSync.codeMapPath);
-  persistedTopology.reconciliation = reconcileExploreWithCodeMap(persistedTopology, loadedMap);
-  if (persistedTopology.reconciliation) {
-    fs.writeFileSync(topologyPath, JSON.stringify(persistedTopology, null, 2) + '\n', 'utf8');
-  }
-  fs.writeFileSync(overviewPath, generateSystemOverviewMarkdown(persistedTopology, lang), 'utf8');
-  fs.writeFileSync(defectsReportPath, generateExploreDefectsMarkdown(persistedTopology, lang), 'utf8');
-
-  for (const p of topology.pages) {
-    fs.writeFileSync(path.join(pagesSpecDir, `${routeToSafeSlug(p.route)}.md`), generatePageAriaSpecMarkdown(p, lang), 'utf8');
-  }
-  let smokeDraftPath = null;
-  if (options.emitSmokeDraft) {
-    smokeDraftPath = path.join(specsDir, 'generated-explore-smoke.spec.ts.draft');
-    fs.writeFileSync(smokeDraftPath, generateExploreSmokeDraft(persistedTopology, { lang }), 'utf8');
-  }
+  const {
+    persistedTopology, topologyPath, overviewPath, pagesSpecDir, defectsReportPath, smokeDraftPath,
+    failureTracePath, schemaOut, codeMapSync, artifactErrors,
+  } = await persistExploreRun(qaDir, topology, { lang, emitSmokeDraft: options.emitSmokeDraft, noSyncImpact: options.noSyncImpact });
 
   const summary = {
     ...buildExploreCliSummary(persistedTopology, {
@@ -216,8 +180,12 @@ export async function runExploreCommand(options = {}) {
     failureTracePath,
     apiSchemasPath: schemaOut.outPath,
     apiSchemasCount: schemaOut.count,
+    ...(artifactErrors.length > 0 ? { artifactErrors } : {}),
   };
   const nextActions = [];
+  for (const e of artifactErrors) {
+    nextActions.push(`Fix the ${e.artifact} write error (${e.error}) and re-run explore; the reports were written without it.`);
+  }
   if (summary.blockedAuthExchangeEndpoints.length > 0) {
     nextActions.push(`Review read-only safety of ${summary.blockedAuthExchangeEndpoints.join(', ')} and add to EXPLORE_SAFE_POST_PATHS to enable multi-tenant crawling.`);
   }
@@ -228,8 +196,8 @@ export async function runExploreCommand(options = {}) {
   if (!asJson) {
     console.log(
       lang === 'zh'
-        ? `\n[Explore] 从 0 到 1 只读探索完成 (snapshot=${topology.snapshotId})：覆盖 ${topology.portals.length} 个门户上下文、${topology.pages.length} 个路由（Tab ${summary.tabsExploredCount} 次 / 只读弹窗 ${summary.dialogsExploredCount} 次 / 断链 ${topology.brokenRoutes.length} 个）、${topology.endpoints.length} 个脱敏 API 端点（包裹异常 ${topology.envelopeErrors.length} 次，拦截写请求 ${topology.blockedWriteRequests.length} 次），同步活体知识图谱 (Revision #${codeMapSync.revision})。`
-        : `\n[Explore] Zero-to-one read-only exploration complete (snapshot=${topology.snapshotId}): ${topology.portals.length} portal(s), ${topology.pages.length} route(s) (tabs=${summary.tabsExploredCount}, readonly dialogs=${summary.dialogsExploredCount}, broken=${topology.brokenRoutes.length}), ${topology.endpoints.length} redacted API endpoint(s) (envelopeErrors=${topology.envelopeErrors.length}, blockedWrites=${topology.blockedWriteRequests.length}), synced Living Code Map (Revision #${codeMapSync.revision}).`
+        ? `\n[Explore] 从 0 到 1 只读探索完成 (snapshot=${topology.snapshotId})：覆盖 ${topology.portals.length} 个门户上下文、${topology.pages.length} 个路由（Tab ${summary.tabsExploredCount} 次 / 只读弹窗 ${summary.dialogsExploredCount} 次 / 断链 ${topology.brokenRoutes.length} 个）、${topology.endpoints.length} 个脱敏 API 端点（包裹异常 ${topology.envelopeErrors.length} 次，拦截写请求 ${topology.blockedWriteRequests.length} 次），同步活体知识图谱 (Revision #${codeMapSync?.revision ?? '-'})。`
+        : `\n[Explore] Zero-to-one read-only exploration complete (snapshot=${topology.snapshotId}): ${topology.portals.length} portal(s), ${topology.pages.length} route(s) (tabs=${summary.tabsExploredCount}, readonly dialogs=${summary.dialogsExploredCount}, broken=${topology.brokenRoutes.length}), ${topology.endpoints.length} redacted API endpoint(s) (envelopeErrors=${topology.envelopeErrors.length}, blockedWrites=${topology.blockedWriteRequests.length}), synced Living Code Map (Revision #${codeMapSync?.revision ?? '-'}).`
     );
     if (topology.authRequired) {
       console.warn(
@@ -245,10 +213,10 @@ export async function runExploreCommand(options = {}) {
           : `  [Hint] Blocked cross-origin API host(s): ${topology.blockedApiHosts.join(', ')} (add to TEST_ALLOWED_HOSTS if part of your test gateway)`
       );
     }
-    console.log(`  Topology JSON : ${topologyPath}\n  System Atlas  : ${overviewPath}\n  Page ARIA Dir : ${pagesSpecDir}\n  Code Map MD   : ${codeMapSync.systemMapMdPath}`);
+    console.log(`  Topology JSON : ${topologyPath}\n  System Atlas  : ${overviewPath}\n  Page ARIA Dir : ${pagesSpecDir}\n  Code Map MD   : ${codeMapSync?.systemMapMdPath ?? '-'}`);
   }
 
   return emitExploreResult(summary,
-    `Explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s), map rev #${codeMapSync.revision})`,
+    `Explore complete (${topology.pages.length} route(s), ${topology.endpoints.length} endpoint(s), map rev #${codeMapSync?.revision ?? '-'})`,
     resultOptions, nextActions);
 }

@@ -4,6 +4,15 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en.1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.11] - 2026-12-10
+
+### Fixed
+
+- `explore --import-topology` 将外部 JSON 视为不可信数据：逐字段白名单归一化，非法 `snapshotId`（如 `../../x`）被替换，基址去除凭据与查询，路由限定同源路径，文本经过脱敏、控制字符清理和长度截断，页面与明细行数设上限，文件限 32 MB。缺陷报告文件名经过包含性校验，导入内容无法写出 `qa/reports/` 之外。DOM 文本中的 `<untrusted-data>` 标记会被转义，无法提前闭合隔离区。
+- `--check-properties` 还要求每个采样路由真正到达目标页面。SPA 以 HTTP 200 在客户端改写到 `/login`、`/404` 或 `#/login` 时，结论改为证据不足（退出码 2），并通过 `inconclusiveReasons` 与 `arrival` 说明原因。
+- 失败轨迹、API Schema 或活体图谱同步写入失败时，探索仍保留拓扑、总览与缺陷报告和原有结论，错误记录在 `artifactErrors` 中。
+- `perf --mode browser` 记录每次采样的文档状态码、导航错误和最终地址。导航失败、HTTP ≥ 400 或停在其他页面时预算判为 `[Measurement]` 违规；未安装 Playwright 导致没有测量任何路由时同样不再通过。性能报告写入后的图谱同步失败不再掩盖结论，改为返回 `codeMapSyncError`。
+- Jenkins 示例新增只读浏览器属性检查阶段。
 ## [6.9.10] - 2026-12-10
 
 新增无 Node 的原生安装入口、经 SHA-256 校验的用户级 Node 运行时及根目录 Codex 接入。图谱下载支持代理、镜像和中断重试，工具链升级采用暂存替换并保留自定义 MCP 与 Agent。业务仓库根目录同时有 Playwright 配置时，工作台优先选择已封签的 QA 子工程。三平台首次使用套件新增认证代理、故障注入、真实 Codex 服务发现和公开 v6.9.9 升级验收。

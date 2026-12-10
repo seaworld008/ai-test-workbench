@@ -4,6 +4,8 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { resolvePlaywrightPackage } from '../core/playwright-resolve.mjs';
+import { redactSecrets } from '../core/redact.mjs';
+import { describeNavigationFailure } from '../explore/route-arrival.mjs';
 import {
   detectEnvelopeBusinessError,
   redactEndpointUrl,
@@ -212,6 +214,8 @@ export async function runBrowserPerfProfile(qaDir, baseURL, routes, options = {}
       let lastDuplicateApis = [];
       /** @type {Array<{ endpoint: string, status: number, ms: number }>} */
       let lastSlowestApis = [];
+      /** @type {{ failedSamples: number, httpStatus: number | null, firstFailure: string | null }} */
+      const navigation = { failedSamples: 0, httpStatus: null, firstFailure: null };
 
       for (let sIdx = 0; sIdx < samplesPerRoute; sIdx += 1) {
         /** @type {Map<string, number>} */
@@ -232,10 +236,16 @@ export async function runBrowserPerfProfile(qaDir, baseURL, routes, options = {}
         };
         page.on('response', onRes);
 
+        /** @type {number | null} */
+        let navStatus = null;
+        /** @type {string | null} */
+        let navError = null;
         try {
-          await page.goto(targetUrl, { waitUntil: 'load', timeout: 25_000 });
-        } catch {
-          // evaluate whatever rendered
+          const navRes = await page.goto(targetUrl, { waitUntil: 'load', timeout: 25_000 });
+          navStatus = navRes ? navRes.status() : null;
+        } catch (err) {
+          // Metrics are still collected, but the sample is marked unmeasured below.
+          navError = redactSecrets(String(/** @type {Error} */ (err)?.message || err)).split('\n')[0].slice(0, 160);
         }
 
         try {
@@ -309,6 +319,12 @@ export async function runBrowserPerfProfile(qaDir, baseURL, routes, options = {}
         lastSlowestApis = apiDurations.slice(0, 5);
 
         sampleRuns.push({ ...navMetrics, jsHeapMb });
+        const failure = describeNavigationFailure(targetUrl, page.url(), navStatus, navError);
+        if (failure) {
+          navigation.failedSamples++;
+          navigation.firstFailure ??= failure;
+        }
+        if (navStatus !== null) navigation.httpStatus = navStatus;
       }
 
       const lastSample = sampleRuns[sampleRuns.length - 1];
@@ -329,6 +345,7 @@ export async function runBrowserPerfProfile(qaDir, baseURL, routes, options = {}
         duplicateApisCount: lastDuplicateApis.length,
         duplicateApis: lastDuplicateApis,
         slowestApis: lastSlowestApis,
+        navigation,
       });
     }
   } finally {

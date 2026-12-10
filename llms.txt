@@ -1,4 +1,4 @@
-# AI Test Workbench (`ai-test-workbench` / `aitw` v6.9.10)
+# AI Test Workbench (`ai-test-workbench` / `aitw` v6.9.11)
 
 > AI-driven system exploration, understanding, and trustworthy verification workbench for AI coding agents. It explores source code, UI pages, API calls, and data relationships into a continuously evolving living system map (code map, feature map, data-flow map, impact map), and enforces a 4-layer fail-closed anti-fake-green gate over Playwright E2E/API verification. Ships as a zero-runtime-dependency native multi-protocol MCP server (`stdio`, Streamable HTTP `/mcp`, Legacy HTTP+SSE `/sse`) with 17 canonical tools. Chinese-default docs with paired English `.en.md` docs.
 

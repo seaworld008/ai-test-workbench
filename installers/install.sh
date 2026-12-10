@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install or run the workbench without changing the system Node or shell profile.
 set -eu
-version=6.9.10
+version=6.9.11
 node_version=24.24.0
 data_dir=${AITEST_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/ai-test-workbench}
 

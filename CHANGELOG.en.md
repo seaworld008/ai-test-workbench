@@ -4,6 +4,15 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.11] - 2026-12-10
+
+### Fixed
+
+- `explore --import-topology` now treats external JSON as untrusted data. Every field passes an allowlist; an invalid `snapshotId` such as `../../x` is replaced, base URLs lose credentials and query, routes must be same-origin paths, text is redacted, stripped of control characters and truncated, page and row counts are capped, and files are limited to 32 MB. The findings report path is containment-checked, so imported content cannot write outside `qa/reports/`. `<untrusted-data>` markers in DOM text are escaped and cannot close the isolation wrapper early.
+- `--check-properties` also requires each sampled route to reach its target page. An SPA that rewrites the URL to `/login`, `/404` or `#/login` with HTTP 200 is now inconclusive (exit 2), with `inconclusiveReasons` and `arrival` explaining why.
+- When the failure trace, API schemas or Living Code Map sync cannot be written, explore keeps the topology, overview and findings reports and the original verdict, and records the error in `artifactErrors`.
+- `perf --mode browser` records each sample's document status, navigation error and final URL. A failed navigation, HTTP 400 or higher, or a different landing page is a `[Measurement]` budget violation, and a browser run that measured no route because Playwright is missing no longer passes. A map sync failure after the perf reports are written returns `codeMapSyncError` instead of hiding the verdict.
+- The Jenkins example adds a read-only browser property stage.
 ## [6.9.10] - 2026-12-10
 
 Added native first-use installers, checksum-verified portable Node, project-root Codex registration and isolated toolchain upgrades. Graph archives use bounded retries and honor proxy settings. Setup preserves custom MCP entries and agents. Workspace discovery now prefers the sealed QA subproject alongside a host Playwright config. The first-use suite checks authenticated proxy traffic, interrupted transfers, real Codex discovery and public v6.9.9 upgrades on three operating systems.

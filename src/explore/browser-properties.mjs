@@ -2,6 +2,9 @@
 import { TRACE_EVENT_LIMIT, violatedProperty } from './trace-model.mjs';
 /** @import { FailureTrace, Observation } from './trace-model.mjs' */
 import { sanitizeUntrustedDomText } from './safety.mjs';
+import { evaluateRouteArrival } from './route-arrival.mjs';
+
+export { evaluateRouteArrival };
 
 /** @typedef {{ event: number, path: string | null, httpStatus?: number }} Witness */
 /** @typedef {{ id: string, violations: number, firstViolation: Witness | null }} Property */
@@ -29,6 +32,10 @@ export function createBrowserPropertyMonitor(source) {
   let event = 0;
   let documentResponses = 0;
   let failedNavigations = 0;
+  let visitedRoutes = 0;
+  let unreachedRoutes = 0;
+  /** @type {{ expected: string | null, actual: string | null } | null} */
+  let firstUnreached = null;
 
   /** @type {Observation[]} */
   const events = [];
@@ -79,12 +86,33 @@ export function createBrowserPropertyMonitor(source) {
     navigationFailed() {
       failedNavigations++;
     },
+    /** @param {string} expectedUrl @param {string} actualUrl @param {{ allowRootRedirect?: boolean }} [options] */
+    routeVisited(expectedUrl, actualUrl, options) {
+      const arrival = evaluateRouteArrival(expectedUrl, actualUrl, options);
+      visitedRoutes++;
+      if (!arrival.reached) {
+        unreachedRoutes++;
+        firstUnreached ??= { expected: arrival.expected, actual: arrival.actual };
+      }
+      return arrival.reached;
+    },
     /** @param {number} sampledPages */
     finish(sampledPages) {
       const checks = [http, js].map((p) => ({ ...p }));
-      const covered = source === 'live' && documentResponses > 0 && sampledPages > 0 && failedNavigations === 0;
-      const status = checks.some((p) => p.violations > 0) ? 'violated' : covered ? 'satisfied' : 'inconclusive';
-      return { source, status, documentResponses, sampledPages, failedNavigations, checks };
+      /** @type {string[]} */
+      const gaps = [];
+      if (source !== 'live') gaps.push('imported-snapshot');
+      if (documentResponses === 0) gaps.push('no-document-response');
+      if (sampledPages === 0) gaps.push('no-sampled-pages');
+      if (failedNavigations > 0) gaps.push('navigation-failed');
+      if (unreachedRoutes > 0) gaps.push('target-not-reached');
+      const status = checks.some((p) => p.violations > 0) ? 'violated' : gaps.length === 0 ? 'satisfied' : 'inconclusive';
+      return {
+        source, status, documentResponses, sampledPages, failedNavigations,
+        arrival: { visitedRoutes, unreachedRoutes, firstUnreached: firstUnreached && { ...firstUnreached } },
+        inconclusiveReasons: status === 'inconclusive' ? gaps : [],
+        checks,
+      };
     },
   };
 }

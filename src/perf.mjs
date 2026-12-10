@@ -196,6 +196,10 @@ export async function runPerfCommand(options = {}) {
   const prevSnapshots = existingCm?.perfSnapshots || [];
   const lastBaseline = prevSnapshots.length > 0 ? prevSnapshots[prevSnapshots.length - 1] : null;
   const evalOut = evaluatePerfBudget({ browserMetrics, apiBenchmark, sseBenchmark }, budgetCfg, options.checkRegression ? lastBaseline : null);
+  if ((mode === 'all' || mode === 'browser') && routes.length > 0 && browserMetrics.length === 0) {
+    evalOut.ok = false;
+    evalOut.violations.unshift(`[Measurement] No browser route was measured: the playwright package is not installed in ${qaDir}.`);
+  }
 
   const report = {
     baseURL: safety.baseURL,
@@ -217,8 +221,14 @@ export async function runPerfCommand(options = {}) {
   fs.writeFileSync(jsonPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
   fs.writeFileSync(mdPath, buildPerfMarkdown(report, lang), 'utf8');
 
+  let codeMapSyncError = /** @type {string | null} */ (null);
   if (fs.existsSync(path.join(qaDir, 'knowledge', 'code-map.json'))) {
-    await syncLivingCodeMap(qaDir, { lang, engine: 'builtin', syncImpact: false });
+    try {
+      await syncLivingCodeMap(qaDir, { lang, engine: 'builtin', syncImpact: false });
+    } catch (err) {
+      // The measurement is already persisted; a failed map refresh must not hide its verdict.
+      codeMapSyncError = String(/** @type {Error} */ (err)?.message || err).slice(0, 240);
+    }
   }
 
   if (!options.json) {
@@ -229,6 +239,7 @@ export async function runPerfCommand(options = {}) {
     );
     console.log(`  Perf JSON    : ${jsonPath}\n  Perf Summary : ${mdPath}`);
     for (const v of evalOut.violations) console.warn(`  [PERF WARN] ${v}`);
+    if (codeMapSyncError) console.warn(`  [PERF WARN] Living Code Map sync failed: ${codeMapSyncError}`);
   }
 
   return emitCommandResult(
@@ -238,7 +249,10 @@ export async function runPerfCommand(options = {}) {
       ok: exitCode === 0,
       exitCode,
       summary: `Perf benchmark (routes=${browserMetrics.length}, budgetPassed=${evalOut.ok}, LCP=${browserMetrics[0]?.lcpMs ?? '-'}ms, API P95=${apiBenchmark?.p95Ms ?? '-'}ms)`,
-      data: { ...report, jsonPath, mdPath },
+      data: { ...report, jsonPath, mdPath, ...(codeMapSyncError ? { codeMapSyncError } : {}) },
+      nextRecommendedActions: codeMapSyncError
+        ? [`Repair knowledge/code-map.json or re-run aitest_map_sync; the perf snapshot was not recorded in the map (${codeMapSyncError}).`]
+        : [],
     }),
     { asJson: Boolean(options.json) }
   );

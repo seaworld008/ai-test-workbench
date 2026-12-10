@@ -211,6 +211,8 @@ export const DISCOVERY_TOOLS = [
         properties: {
           source: { type: 'string', enum: ['live', 'import'] },
           status: { type: 'string', enum: ['satisfied', 'violated', 'inconclusive'] },
+          inconclusiveReasons: { type: 'array', items: { type: 'string' } },
+          arrival: { type: 'object' },
           checks: { type: 'array', items: { type: 'object' } },
         },
       },
