@@ -7,6 +7,7 @@ import { createCbmClient } from '../codemap/providers/cbm-client.mjs';
 import { installGraphEngine, probeEngineHealth, verifyBinaryChecksum } from '../codemap/providers/engine-installer.mjs';
 import { runNpm, runPlaywright } from '../core/proc.mjs';
 import { REPO_ROOT, WORKBENCH_VERSION } from '../core/version.mjs';
+import { recoverToolchain, installLocalToolchain } from './toolchain-install.mjs';
 import { withWorkspaceWriteLock } from '../jobs/workspace-lock.mjs';
 
 const template = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'templates/playwright-qa/package.json'), 'utf8'));
@@ -40,14 +41,13 @@ export async function prepareDependencies(qaDir) {
   const dir = path.join(qaDir, '.aitest/toolchain');
   const localPackage = path.join(dir, 'node_modules/ai-test-workbench');
   fs.mkdirSync(dir, { recursive: true });
+  recoverToolchain(dir);
   const addons = ['chrome-devtools-mcp', 'smol-toml'].filter(name =>
     readJson(path.join(qaDir, 'node_modules', name, 'package.json'))?.version !== pins[name]);
   const localMissing = addons.some(name => readJson(path.join(dir, 'node_modules', name, 'package.json'))?.version !== pins[name]);
   if (localMissing || readJson(path.join(localPackage, 'package.json'))?.version !== WORKBENCH_VERSION ||
-      !fs.existsSync(path.join(localPackage, 'tools/qa-mcp.mjs'))) {
-    // npm packs the executing release's files list. The installation remains usable after npx cache eviction.
-    check(await runNpm(['install', '--prefix', dir, '--install-links', '--ignore-scripts', '--no-save',
-      '--no-package-lock', '--no-audit', '--no-fund', REPO_ROOT, ...addons.map(name => name + '@' + pins[name])], { cwd: dir }), 'Local workbench install');
+      !fs.existsSync(path.join(localPackage, 'tools/project-mcp.mjs'))) {
+    await installLocalToolchain(dir, addons, pins);
   }
   const playwright = readJson(path.join(qaDir, 'node_modules/@playwright/test/package.json'))?.version;
   if (!playwright) throw new Error('QA lockfile must include @playwright/test.');
@@ -91,8 +91,8 @@ export async function prepareBrowser(qaDir, withDeps) {
   }
 }
 
-/** @param {string | undefined} fromFile */
-export async function prepareGraphEngine(fromFile) {
+/** @param {string | undefined} fromFile @param {string} [mirrorUrl] */
+export async function prepareGraphEngine(fromFile, mirrorUrl) {
   const asset = resolvePlatformAsset();
   if (!asset) throw new Error('No pinned graph engine available for ' + process.platform + '-' + process.arch);
   const dirs = resolveIsolatedEngineDirs();
@@ -100,9 +100,9 @@ export async function prepareGraphEngine(fromFile) {
   fs.mkdirSync(dirs.binBaseDir, { recursive: true });
   return withWorkspaceWriteLock(dirs.binBaseDir, async () => {
     const receipt = readJson(path.join(dirs.binDir, 'receipt.json'));
-    const verified = receipt?.archiveSha256 === asset.sha256 &&
+    const verified = receipt && [asset.sha256, ...asset.alternateAssets.map(a => a.sha256)].includes(receipt.archiveSha256) &&
       verifyBinaryChecksum(dirs.binaryPath, receipt.binarySha256).ok;
-    const install = !fromFile && verified ? receipt : await installGraphEngine({ fromFile });
+    const install = !fromFile && verified ? receipt : await installGraphEngine({ fromFile, mirrorUrl });
     const health = await probeEngineHealth(asset.id, { binaryPath: dirs.binaryPath, binarySha256: install.binarySha256 });
     if (!health.ok || health.installedVersion !== asset.version) {
       throw new Error(health.reason || 'Unexpected graph engine version: ' + health.installedVersion);

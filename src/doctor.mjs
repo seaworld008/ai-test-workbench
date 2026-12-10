@@ -8,6 +8,7 @@ export { getBrowserCacheCandidates, inspectBrowserCache } from './core/browser-c
 import { probeEngineHealth } from './codemap/providers/engine-installer.mjs';
 import { loadAndValidateAitestConfigFile } from './core/config.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
+import { resolveQaDirectory } from './domains/workspace/resolve.mjs';
 import { resolvePlaywrightCli } from './core/playwright-resolve.mjs';
 import { probeToolVersion, runNpm, runPlaywright } from './core/proc.mjs';
 import { redactSecrets } from './core/redact.mjs';
@@ -172,7 +173,7 @@ export async function collectDoctorReport(options = {}) {
   const templateQaDir = path.join(WORKBENCH_ROOT, 'templates', 'playwright-qa');
   const templatePwCli = resolvePlaywrightCli(templateQaDir);
   const candidateQa = targetDir
-    ? (fs.existsSync(path.join(targetDir, 'playwright.config.ts')) ? targetDir : path.resolve(targetDir, options.qaDir || 'qa'))
+    ? (resolveQaDirectory(targetDir, options.qaDir) || path.resolve(targetDir, options.qaDir || 'qa'))
     : null;
   const engineProbeConfig =
     candidateQa && fs.existsSync(candidateQa)
@@ -321,7 +322,7 @@ export async function collectDoctorReport(options = {}) {
 
   // 9. Optional target QA check & Gate Kernel drift check (A-03)
   if (targetDir && candidateQa) {
-    const targetPwCli = resolvePlaywrightCli(targetDir) || resolvePlaywrightCli(candidateQa);
+    const targetPwCli = resolvePlaywrightCli(candidateQa);
     const hasDir = fs.existsSync(targetDir);
     add(
       hasDir ? (targetPwCli ? 'OK' : 'WARN') : 'FAIL',

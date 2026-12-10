@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { runProcess } from '../../src/core/proc.mjs';
 import { inspectBrowserCache } from '../../src/core/browser-cache.mjs';
 import { runMcpDoctorReadOnly } from '../../src/mcp-hub/auditor.mjs';
+import { resolveQaDirectory } from '../../src/domains/workspace/resolve.mjs';
+import { recoverToolchain } from '../../src/setup/toolchain-install.mjs';
 import { configureLocalClients, LOCAL_SERVERS } from '../../src/setup/client-config.mjs';
 
 const cli = fileURLToPath(new URL('../../tools/aitest.mjs', import.meta.url));
@@ -44,8 +46,13 @@ test('project client setup preserves settings and comments and is stable on repe
   const custom = "[ mcp_servers . 'chrome-devtools' ]\ncommand = 'custom-chrome'\n";
   fs.writeFileSync(file, custom);
   fs.unlinkSync(first.jsonFile);
-  assert.throws(() => configureLocalClients(qa), /custom MCP entries preserved/);
-  assert.equal(fs.readFileSync(file, 'utf8'), custom);
+  const partial = configureLocalClients(qa);
+  assert.deepEqual(partial.preserved, [file + '#chrome-devtools']);
+  assert.ok(fs.readFileSync(file, 'utf8').startsWith(custom));
+  assert.ok(fs.existsSync(first.jsonFile));
+  fs.writeFileSync(file, '[invalid');
+  fs.unlinkSync(first.jsonFile);
+  assert.throws(() => configureLocalClients(qa));
   assert.equal(fs.existsSync(first.jsonFile), false);
 });
 
@@ -92,4 +99,29 @@ test('bootstrap respects an explicit QA subdirectory beside an existing root Pla
   assert.equal(res.code, 0, res.stdout);
   assert.equal(JSON.parse(res.stdout).data.qaDir, path.join(repo, 'checks'));
   assert.equal(fs.existsSync(path.join(repo, 'aitest.runtime.json')), false);
+});
+
+test('workspace resolution uses the sealed QA project beside a host Playwright config', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-select-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const qa = path.join(root, 'qa');
+  fs.mkdirSync(path.join(qa, '.aitest'), { recursive: true });
+  for (const dir of [root, qa]) fs.writeFileSync(path.join(dir, 'playwright.config.ts'), 'export default {};');
+  fs.writeFileSync(path.join(qa, '.aitest/governance.lock'), '{}');
+  assert.equal(resolveQaDirectory(root), qa);
+  assert.equal(resolveQaDirectory(qa), qa);
+  assert.equal(resolveQaDirectory(root, 'misspelled'), null);
+});
+
+test('interrupted toolchain switch restores the old complete directory', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-swap-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const previous = path.join(dir, '.previous-node_modules');
+  fs.mkdirSync(previous);
+  fs.writeFileSync(path.join(previous, 'old'), 'intact');
+  recoverToolchain(dir);
+  assert.equal(fs.readFileSync(path.join(dir, 'node_modules/old'), 'utf8'), 'intact');
+  fs.mkdirSync(previous);
+  recoverToolchain(dir);
+  assert.equal(fs.existsSync(previous), false);
 });

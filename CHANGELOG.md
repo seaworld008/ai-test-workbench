@@ -4,6 +4,10 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en.1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.9.10] - 2026-12-10
+
+新增无 Node 的原生安装入口、经 SHA-256 校验的用户级 Node 运行时及根目录 Codex 接入。图谱下载支持代理、镜像和中断重试，工具链升级采用暂存替换并保留自定义 MCP 与 Agent。业务仓库根目录同时有 Playwright 配置时，工作台优先选择已封签的 QA 子工程。三平台首次使用套件新增认证代理、故障注入、真实 Codex 服务发现和公开 v6.9.9 升级验收。
+
 ## [6.9.9] - 2026-12-10
 
 新增本地终端 `setup`，一次安装并升级 Chromium、Playwright Test Agents、Chrome DevTools MCP 1.16.0、codebase-memory-mcp 0.13.0 和项目技能，检查浏览器页面、引擎版本与项目列表并生成项目级 MCP 配置。修复首次 bootstrap 输出多份 JSON、预览写入磁盘、macOS 符号链接路径启动演示服务及图谱测试套接字路径过长的问题。

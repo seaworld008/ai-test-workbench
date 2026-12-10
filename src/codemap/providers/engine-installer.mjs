@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { downloadArchive } from '../../core/download-archive.mjs';
 import { findExecutable, runProcess } from '../../core/proc.mjs';
 import {
   DEFAULT_GRAPH_ENGINE_ID,
@@ -324,14 +325,8 @@ export async function installGraphEngine(opts = {}) {
     } else {
       const url = opts.mirrorUrl ? `${opts.mirrorUrl.replace(/\/+$/, '')}/${asset.asset}` : asset.downloadUrl;
       sourceMode = opts.mirrorUrl ? 'mirror' : 'github-release';
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:' && parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
-        throw new Error(`Refusing non-HTTPS engine download URL: ${url}`);
-      }
-      const resp = await (opts.fetchImpl || globalThis.fetch)(url, { redirect: 'follow' });
-      if (!resp.ok) throw new Error(`Engine download failed (${resp.status} ${resp.statusText}) from ${url}`);
       sourcePath = path.join(stageRoot, asset.asset);
-      fs.writeFileSync(sourcePath, Buffer.from(await resp.arrayBuffer()));
+      await downloadArchive(url, sourcePath, opts.env || process.env, opts.fetchImpl);
     }
 
     /** @type {string | null} */
