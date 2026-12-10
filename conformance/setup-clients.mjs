@@ -12,7 +12,10 @@ export async function verifyClients(cwd, servers, env) {
   for (const key of [...Object.keys(childEnv), 'HOME', 'PATH', 'PLAYWRIGHT_BROWSERS_PATH', 'AITEST_DATA_DIR']) {
     if (env[key] !== undefined) childEnv[key] = env[key];
   }
-  const fixture = http.createServer((_req, res) => {
+  let documentRequests = 0;
+  const fixture = http.createServer((req, res) => {
+    if (req.url !== '/first-use') { res.writeHead(404).end(); return; }
+    documentRequests++;
     res.setHeader('Content-Type', 'text/html');
     res.end('<!doctype html><title>Setup fixture</title><h1>Local browser ready</h1>');
   });
@@ -34,12 +37,17 @@ export async function verifyClients(cwd, servers, env) {
         const { tools } = await client.listTools();
         assert.ok(tools.some(tool => tool.name === expectedTool), name + ': expected ' + expectedTool);
         if (name === 'chrome-devtools') {
-          const url = 'http://127.0.0.1:' + fixture.address().port;
-          const nav = await client.callTool({ name: 'new_page', arguments: { url } });
-          assert.ok(!nav.isError, JSON.stringify(nav.content));
-          const opened = nav.content.flatMap(item => (item.text || '').split('\n')).find(line => line.includes(url));
+          // Bind the tab ID before navigating. A new Windows tab can still be committing its initial document.
+          const blank = 'about:blank#aitw-setup';
+          const tab = await client.callTool({ name: 'new_page', arguments: { url: blank } });
+          assert.ok(!tab.isError, JSON.stringify(tab.content));
+          const opened = tab.content.flatMap(item => (item.text || '').split('\n')).find(line => line.includes(blank));
           const pageId = Number(opened?.match(/^(\d+): /)?.[1]);
-          assert.ok(Number.isInteger(pageId), JSON.stringify(nav));
+          assert.ok(Number.isInteger(pageId), JSON.stringify(tab));
+          const url = 'http://127.0.0.1:' + fixture.address().port + '/first-use';
+          const nav = await client.callTool({ name: 'navigate_page', arguments: { type: 'url', url, pageId } });
+          assert.ok(!nav.isError, JSON.stringify(nav.content));
+          assert.ok(documentRequests > 0, 'Chromium did not request the fixture document');
           const snap = await client.callTool({ name: 'take_snapshot', arguments: { pageId } });
           assert.ok(!snap.isError && snap.content.some(item => item.text?.includes('Local browser ready')), JSON.stringify(snap.content));
         }
