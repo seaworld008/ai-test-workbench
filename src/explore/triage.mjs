@@ -253,6 +253,12 @@ export function generateExploreDefectsMarkdown(topology, lang = 'zh') {
   const properties = topology.browserProperties;
   if (properties) {
     lines.push(isZh ? '## 浏览器属性检查' : '## Browser property checks', '', `\`${properties.status}\``, '');
+    const trace = topology.failureTraceInfo;
+    if (trace) {
+      lines.push(trace.complete
+        ? `${isZh ? '离线重放' : 'Offline replay'} · \`aitw explore --target <repo> --replay-trace ${trace.id}\``
+        : `${isZh ? '轨迹超限，无法完整重放' : 'Trace incomplete'} (${trace.storedEvents}/${trace.observedEvents})`, '');
+    }
     for (const check of properties.checks) {
       const witness = check.firstViolation;
       let line = `- \`${check.id}\` · ${isZh ? '违反次数' : 'violations'} ${check.violations}`;

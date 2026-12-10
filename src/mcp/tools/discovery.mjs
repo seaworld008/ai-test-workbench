@@ -1,4 +1,6 @@
 // @ts-check
+import { TRACE_ID_PATTERN } from '../../explore/trace-store.mjs';
+import { TRACE_PROPERTIES } from '../../explore/trace-model.mjs';
 import { MAX_EXPLORE_PAGES, MAX_EXPLORE_PORTALS } from '../../explore/safety.mjs';
 import { executeDoctorReadOnlyFastPath, executeMcpHubReadOnlyFastPath } from './fast-paths.mjs';
 import { ASYNC_JOB_PROPS, pushBool, pushOpt } from './shared.mjs';
@@ -185,6 +187,8 @@ export const DISCOVERY_TOOLS = [
         maxPortals: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PORTALS, description: `Maximum portal/tenant contexts to explore (1..${MAX_EXPLORE_PORTALS}, default: 3)` },
         portalMode: { type: 'string', enum: ['sampled', 'full'], description: 'Multi-tenant traversal strategy: sampled (fast cap) or full (per-portal exhaustive budget)' },
         maxPagesPerPortal: { type: 'integer', minimum: 1, maximum: MAX_EXPLORE_PAGES, description: `Maximum routes crawled per portal when portalMode=full (1..${MAX_EXPLORE_PAGES})` },
+        replayTrace: { type: 'string', pattern: TRACE_ID_PATTERN, description: 'Replay a recorded failure trace in the QA workspace offline by ID' },
+        minimizeProperty: { type: 'string', enum: [...TRACE_PROPERTIES], description: 'Keep and verify the first occurrence of this property in the selected trace' },
         checkProperties: { type: 'boolean', description: 'Require live browser properties to hold (exit 1 on violation, 2 on insufficient observations)' },
         probeScroll: { type: 'boolean', description: 'Run read-only scroll position restoration probe across routes (default: false)' },
         importTopology: { type: 'string', description: 'Optional external read-only exploration topology JSON path to ingest and reconcile' },
@@ -212,7 +216,7 @@ export const DISCOVERY_TOOLS = [
       },
     },
     resourceSuffix: 'system-overview',
-    isReadOnly: (args) => Boolean(args.dryRun),
+    isReadOnly: (args) => Boolean(args.dryRun || (args.replayTrace && !args.minimizeProperty)),
     buildCliArgs: (args, target, lang) => {
       const a = ['explore', '--json', `--lang=${lang}`];
       pushOpt(a, '--target', target);
@@ -226,6 +230,8 @@ export const DISCOVERY_TOOLS = [
       if (args.explorePortals === false) a.push('--no-explore-portals');
       if (args.exploreTabs === false) a.push('--no-explore-tabs');
       if (args.exploreDialogs === false) a.push('--no-explore-dialogs');
+      pushOpt(a, '--replay-trace', args.replayTrace);
+      pushOpt(a, '--minimize-property', args.minimizeProperty);
       pushBool(a, '--check-properties', args.checkProperties);
       pushBool(a, '--probe-scroll', args.probeScroll);
       pushOpt(a, '--import-topology', args.importTopology);

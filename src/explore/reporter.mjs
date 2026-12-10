@@ -297,6 +297,7 @@ export function buildExploreCliSummary(topology, meta) {
     suspectedReadQueryPosts,
     defectsCount: defectSummary.counts,
     browserProperties: topology.browserProperties,
+    failureTraceInfo: topology.failureTraceInfo,
     firewallAbortedConsoleCount: Number(topology.firewallAbortedConsoleCount || 0),
   };
   if (meta.dryRun) return { ...base, dryRun: true };

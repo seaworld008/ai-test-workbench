@@ -113,4 +113,29 @@ test('real Chromium distinguishes main documents, subframes, API errors and unca
   const topology = JSON.parse(fs.readFileSync(broken.data.topologyPath, 'utf8'));
   assert.deepEqual(topology.browserProperties, properties);
   assert.match(fs.readFileSync(broken.data.defectsReportPath, 'utf8'), /noDocumentHttpErrors.*503/);
+  const id = broken.data.snapshotId;
+  const traceFile = broken.data.failureTracePath;
+  const original = fs.readFileSync(traceFile, 'utf8');
+  assert.doesNotMatch(original, /broken|token|private|localhost|127\.0\.0\.1/);
+  assert.equal(broken.data.failureTraceInfo.complete, true);
+
+  // Disable the target and verify replay works in a fresh CLI process.
+  await new Promise((resolve) => server.close(resolve));
+  const replay = await explore(dir, '--replay-trace', id);
+  assert.equal(replay.exitCode, 0);
+  assert.equal(replay.data.source, 'offline-replay');
+  assert.deepEqual(replay.data.events.map((e) => e.kind), ['document', 'page-error']);
+  const shrinkArgs = ['--replay-trace', id, '--minimize-property', 'noUncaughtPageErrors'];
+  const preview = await explore(dir, ...shrinkArgs, '--dry-run');
+  assert.equal(preview.data.outputPath, undefined);
+  const small = await explore(dir, ...shrinkArgs);
+  assert.equal(small.exitCode, 0);
+  assert.equal(small.data.observedEvents, 2);
+  assert.deepEqual(small.data.events, [replay.data.events[1]]);
+  assert.equal(small.data.findings.noDocumentHttpErrors.count, 0);
+  assert.equal(small.data.findings.noUncaughtPageErrors.firstEvent, properties.checks[1].firstViolation.event);
+  assert.deepEqual((await explore(dir, '--replay-trace', small.data.traceId)).data.events, small.data.events);
+  assert.equal(fs.readFileSync(traceFile, 'utf8'), original);
+  const liveGate = await explore(dir, '--replay-trace', id, '--check-properties');
+  assert.equal(liveGate.exitCode, 2);
 });

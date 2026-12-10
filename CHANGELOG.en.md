@@ -4,6 +4,12 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.8] - 2026-12-10
+
+### Added
+
+- Read-only Explore now saves bounded, ordered browser observations on property failure. Replay by snapshot ID and minimize either browser property to its first matching event. Replay validates the evidence offline. A minimized trace retains its original event number and can be replayed independently.
+
 ## [6.9.7] - 2026-12-09
 
 ### Added
