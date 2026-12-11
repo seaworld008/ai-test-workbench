@@ -89,6 +89,8 @@ jobs:
       predicate-path: ${{ steps.verify.outputs.predicate-path }}
       sarif-path: ${{ steps.verify.outputs.sarif-path }}
       signer: ${{ steps.verify.outputs.signer }}
+      # Job outputs from a successful producer survive partial workflow reruns.
+      verification-artifact-id: ${{ steps.upload-verification.outputs.artifact-id }}
 
     steps:
       - name: Checkout clean repository (full history for merge-base diff)
@@ -235,6 +237,7 @@ jobs:
           " "$OUT_JSON" "$VERIFY_EXIT"
 
       - name: Upload unattested verification artifacts
+        id: upload-verification
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -256,11 +259,20 @@ jobs:
       bundle-path: ${{ steps.bundle-path.outputs.bundle-path }}
 
     steps:
+      - name: Require exact verification artifact ID before download
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.verify.outputs.verification-artifact-id }}
+        run: |
+          node -e 'if (!/^[1-9][0-9]*$/.test(process.env.ARTIFACT_ID || "")) { console.error("[Attest Security Blocked] Missing or invalid verification artifact ID."); process.exit(1); }'
+
       - name: Download verification artifacts (isolated from untrusted target scripts)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: aitest-verify-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
+          # Never reconstruct the producer name from the consumer's run attempt.
+          artifact-ids: ${{ needs.verify.outputs.verification-artifact-id }}
           path: aitest-ci-artifacts
+          digest-mismatch: error
 
       - name: Validate isolated verification artifacts before OIDC signing (VULN-02 boundary)
         id: validate-artifacts
