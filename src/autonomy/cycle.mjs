@@ -7,6 +7,7 @@ import { bootstrapWorkspaceCore } from '../bootstrap.mjs';
 import { verifyGovernanceLockInQaDir } from '../audit.mjs';
 import { verifyChangeCore } from '../verdict.mjs';
 import { executeSuiteCore } from '../runner.mjs';
+import { inspectBrowserCache } from '../core/browser-cache.mjs';
 import { resolvePlaywrightCli } from '../core/playwright-resolve.mjs';
 import { loadRuntimeConfig, isLoopbackHttpUrl } from '../core/runtime-config.mjs';
 import { evaluateTargetSafety, loadMergedQaEnv } from '../origin-guard.mjs';
@@ -116,9 +117,10 @@ export async function runCycle(opts) {
     if (fs.existsSync(qa) && fs.readdirSync(qa).some((/** @type {string} */ n) => n !== '.aitest') && !fs.existsSync(lock))
       throw Error('Unmanaged QA workspace');
     if (fs.existsSync(lock) && !verifyGovernanceLockInQaDir(qa).ok) throw Error('Governance lock mismatch');
-    const ready = !!resolvePlaywrightCli(qa);
+    const ready = !!resolvePlaywrightCli(qa) && inspectBrowserCache(qa).ready;
     const boot = await bootstrapWorkspaceCore({
       target,
+      signal,
       qaDir: path.relative(target, qa),
       baseUrl: isLoopbackHttpUrl(opts.baseUrl) ? opts.baseUrl : undefined,
       loop: 'none',
@@ -137,7 +139,8 @@ export async function runCycle(opts) {
     cleanup = sandbox.cleanup;
     await cleanup();
     phase('map');
-    report.metadata = collectMetadata(dir);
+    report.metadata = await collectMetadata(dir, process.env, signal);
+    signal.throwIfAborted();
     const repos = resolveImpactRepos(target, qa);
     const before = mapReadiness(qa, repos);
     const mapOptions = { lang: opts.lang, refreshStale: true, skipWriteIfUnchanged: true, schemaPath: report.metadata.schemaPath };
@@ -147,7 +150,7 @@ export async function runCycle(opts) {
     phase('isolation');
     let isolated = null;
     try {
-      isolated = await sandbox.allocate();
+      isolated = await sandbox.allocate(signal);
     } catch {
       await cleanup();
       report.coverageGaps.push({ kind: 'isolation-not-proven' });

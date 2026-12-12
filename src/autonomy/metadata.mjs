@@ -1,5 +1,6 @@
 // @ts-check
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { replaceFile } from '../codemap/checkpoint.mjs';
 
@@ -76,8 +77,8 @@ export function metadataSnapshot(text, system) {
   };
 }
 
-/** @param {string} dir @param {NodeJS.ProcessEnv} [env] */
-export function collectMetadata(dir, env = process.env) {
+/** @param {string} dir @param {NodeJS.ProcessEnv} [env] @param {AbortSignal} [signal] */
+export async function collectMetadata(dir, env = process.env, signal) {
   const pg = env.AITEST_PG_SERVICE;
   const profile = pg || env.AITEST_MYSQL_LOGIN_PATH;
   if (!profile) return { status: 'offline' };
@@ -87,7 +88,8 @@ export function collectMetadata(dir, env = process.env) {
   const args = pg
     ? ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-c', postgres]
     : ['--login-path=' + profile, '--database=' + db, '--batch', '--skip-column-names', '--raw', '-e', mysql];
-  const res = spawnSync(pg ? 'psql' : 'mysql', args, {
+  const res = await promisify(execFile)(pg ? 'psql' : 'mysql', args, {
+    signal,
     encoding: 'utf8',
     timeout: 15000,
     maxBuffer: 16 * 1024 * 1024,
@@ -100,9 +102,10 @@ export function collectMetadata(dir, env = process.env) {
       PGSERVICEFILE: env.PGSERVICEFILE,
       PGOPTIONS: '-c default_transaction_read_only=on',
     },
-  });
+  }).catch(() => null);
+  signal?.throwIfAborted();
   try {
-    if (res.status !== 0) return { status: 'unavailable' };
+    if (!res) return { status: 'unavailable' };
     const snapshot = metadataSnapshot(res.stdout, pg ? 'PostgreSQL' : 'MySQL');
     const schemaPath = path.join(dir, 'catalog.json');
     replaceFile(schemaPath, JSON.stringify(snapshot));

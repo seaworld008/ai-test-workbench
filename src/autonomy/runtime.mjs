@@ -12,10 +12,10 @@ import { evaluateTargetSafety } from '../origin-guard.mjs';
 import { readRecord, replaceFile } from '../codemap/checkpoint.mjs';
 import { fingerprint } from './planner.mjs';
 
-/** @param {string} url */
-async function healthy(url) {
+/** @param {string} url @param {AbortSignal} signal */
+async function healthy(url, signal) {
   try {
-    const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
+    const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]) });
     await r.body?.cancel();
     return r.status >= 200 && r.status < 400;
   } catch {
@@ -55,7 +55,8 @@ export async function ensureServer(target, url, runtime, signal) {
   const ws = runtime?.webServer;
   const health = new URL(runtime?.healthPath || '/', url);
   if (health.origin !== new URL(url).origin) throw Error('Invalid health origin');
-  if (await healthy(health.href)) return () => {};
+  if (await healthy(health.href, signal)) return () => {};
+  signal.throwIfAborted();
   if (!ws || !isLoopbackHttpUrl(url) || new URL(ws.url).origin !== health.origin) throw Error('Server unreachable');
   const [cmd, ...args] = startupArgv(String(ws.command));
   if (!['npm', 'yarn', 'pnpm', 'node', 'bun', 'python', 'python3', 'go'].includes(cmd)) throw Error('Unsupported startup command');
@@ -83,7 +84,7 @@ export async function ensureServer(target, url, runtime, signal) {
     const deadline = Date.now() + ws.timeoutMs;
     while (!failed && child.exitCode === null && Date.now() < deadline) {
       signal.throwIfAborted();
-      if (await healthy(health.href)) return close;
+      if (await healthy(health.href, signal)) return close;
       await delay(500, undefined, { signal });
     }
     throw Error('Server startup failed');
@@ -108,13 +109,13 @@ export function sandboxLease(directory, id, env) {
     (isLoopbackHttpUrl(manager) || manager.startsWith('https://')) &&
     !new URL(manager).username &&
     !new URL(manager).password;
-  /** @param {string} method @param {string} key */
-  const send = (method, key) => {
+  /** @param {string} method @param {string} key @param {AbortSignal} [signal] */
+  const send = (method, key, signal = undefined) => {
     if (!manager || !/^[a-f0-9-]{36}$/.test(key)) throw Error('Invalid sandbox lease');
     return fetch(new URL('./leases/' + key, manager.replace(/\/?$/, '/')), {
       method,
       redirect: 'error',
-      signal: AbortSignal.timeout(10000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       headers: process.env.AITEST_SANDBOX_TOKEN ? { authorization: 'Bearer ' + process.env.AITEST_SANDBOX_TOKEN } : {},
     });
   };
@@ -129,10 +130,11 @@ export function sandboxLease(directory, id, env) {
   };
   return {
     cleanup,
-    async allocate() {
+    /** @param {AbortSignal} [signal] */
+    async allocate(signal) {
       if (!permitted || !manager) return null;
       replaceFile(journal, JSON.stringify({ manager: fingerprint(manager), id }));
-      const allocation = await send('PUT', id);
+      const allocation = await send('PUT', id, signal);
       if (!allocation.ok) throw Error('Cannot allocate sandbox');
       const lease = await allocation.json();
       const url = new URL(lease.baseURL);

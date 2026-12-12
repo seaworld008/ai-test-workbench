@@ -234,3 +234,36 @@ test('new observation ids do not invalidate identical topology, operation change
   assert.equal(observe('a', 'GET'), observe('b', 'GET'));
   assert.notEqual(observe('b', 'GET'), observe('c', 'POST'));
 });
+
+test('cancel propagates through both bootstrap installers', async (t) => {
+  const { bootstrapWorkspaceCore } = await import('../../src/bootstrap.mjs');
+  for (const stage of ['npm', 'chromium']) {
+    const { root, qa } = fixture(t);
+    const marker = path.join(qa, 'installing');
+    const wait = "require('node:fs').writeFileSync('installing','1');setTimeout(()=>{},12000);";
+    fs.writeFileSync(
+      path.join(qa, 'package.json'),
+      JSON.stringify({ name: 'local-install-fixture', version: '1.0.0', scripts: { install: 'node delay.cjs' } })
+    );
+    fs.writeFileSync(path.join(qa, 'delay.cjs'), wait);
+    if (stage === 'chromium') {
+      const pkg = path.join(qa, 'node_modules/playwright');
+      fs.mkdirSync(pkg, { recursive: true });
+      fs.writeFileSync(path.join(pkg, 'cli.js'), wait);
+    }
+    const ac = new AbortController();
+    let startedAt = 0;
+    const timer = setInterval(() => {
+      if (!startedAt && fs.existsSync(marker)) {
+        startedAt = Date.now();
+        ac.abort();
+      }
+    }, 30);
+    try {
+      await assert.rejects(bootstrapWorkspaceCore({ target: root, signal: ac.signal, loop: 'none' }), { name: 'AbortError' });
+      assert.ok(startedAt > 0 && Date.now() - startedAt < 8000, stage + ' did not cancel');
+    } finally {
+      clearInterval(timer);
+    }
+  }
+});
