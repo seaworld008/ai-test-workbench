@@ -33,3 +33,13 @@ test('T2 artifact download fails closed before any download for missing or malfo
   const result = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, ARTIFACT_ID: '16499575960' }, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('only independently verified bundles can be labeled T2, even after a signer retry', () => {
+  const stage = consumer.slice(consumer.indexOf('id: bundle-path'), consumer.indexOf('- name: Upload SARIF'));
+  assert.match(stage, /gh attestation verify .*--bundle/);
+  assert.match(stage, /--signer-workflow seaworld008\/ai-test-workbench/);
+  assert.match(stage, /if: success\(\) && steps\.bundle-path\.outputs\.bundle-path != ''/);
+  assert.doesNotMatch(stage, /always\(\)|continue-on-error/);
+  assert.match(consumer, /steps\.github-attest\.outcome == 'failure'/);
+  assert.match(consumer, /\[ ! -s "\$BUNDLE_PATH" \]/);
+});

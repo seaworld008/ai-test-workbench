@@ -342,6 +342,16 @@ jobs:
       - name: Attest passing verdict with GitHub Artifact Attestations (T2 Sigstore)
         id: github-attest
         if: needs.verify.outputs.signer == 'github-attest' && steps.validate-artifacts.outputs.attest-ready == 'true'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: aitest-ci-artifacts/attestation.json
+          predicate-type: https://github.com/seaworld008/ai-test-workbench/verdict/v1
+          predicate-path: aitest-ci-artifacts/verdict-predicate.json
+
+      - name: Retry failed GitHub signing once
+        id: retry-attest
+        if: steps.github-attest.outcome == 'failure' && needs.verify.outputs.signer == 'github-attest' && steps.validate-artifacts.outputs.attest-ready == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: aitest-ci-artifacts/attestation.json
@@ -368,28 +378,34 @@ jobs:
 
       - name: Stage Sigstore signature bundle for artifact upload
         id: bundle-path
-        if: always()
+        if: success() && steps.validate-artifacts.outputs.attest-ready == 'true'
         shell: bash
         env:
-          GH_BUNDLE: ${{ steps.github-attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+          GH_BUNDLE: ${{ steps.retry-attest.outputs.bundle-path || steps.github-attest.outputs.bundle-path }}
           COSIGN_BUNDLE: ${{ steps.cosign-attest.outputs.bundle-path }}
         run: |
-          if [ -n "$GH_BUNDLE" ] && [ -f "$GH_BUNDLE" ]; then
-            cp "$GH_BUNDLE" aitest-ci-artifacts/attestation.sigstore.json
-            echo "bundle-path=aitest-ci-artifacts/attestation.sigstore.json" >> "$GITHUB_OUTPUT"
-          elif [ -n "$COSIGN_BUNDLE" ] && [ -f "$COSIGN_BUNDLE" ]; then
-            echo "bundle-path=${COSIGN_BUNDLE}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          bundle=aitest-ci-artifacts/attestation.sigstore.json
+          if [ -n "$GH_BUNDLE" ]; then
+            test -s "$GH_BUNDLE"
+            cp -- "$GH_BUNDLE" "$bundle"
           else
-            echo "bundle-path=" >> "$GITHUB_OUTPUT"
+            test "$COSIGN_BUNDLE" = "$bundle"
           fi
+          test -s "$bundle"
+          gh attestation verify aitest-ci-artifacts/attestation.json --bundle "$bundle" \
+            --repo "$GITHUB_REPOSITORY" --signer-workflow seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml \
+            --predicate-type https://github.com/seaworld008/ai-test-workbench/verdict/v1
+          echo "bundle-path=$bundle" >> "$GITHUB_OUTPUT"
 
-      - name: Upload attestation, SARIF, summary & Sigstore bundle artifacts
-        if: always()
+      - name: Upload verified T2 bundle and reports
+        if: success() && steps.bundle-path.outputs.bundle-path != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aitest-verdict-t2-${{ github.run_id }}-${{ github.run_attempt }}
           path: aitest-ci-artifacts/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload SARIF report to GitHub Code Scanning
@@ -407,7 +423,7 @@ jobs:
           SIGNER: ${{ needs.verify.outputs.signer }}
           BUNDLE_PATH: ${{ steps.bundle-path.outputs.bundle-path }}
         run: |
-          if [ "$VERDICT" != "pass" ] || [ "$EXIT_CODE" != "0" ]; then
+          if [ "$VERDICT" != "pass" ] || [ "$EXIT_CODE" != "0" ] || [ ! -s "$BUNDLE_PATH" ]; then
             echo "[AI Test Workbench CI Gate FAILED] verdict=${VERDICT} exitCode=${EXIT_CODE} (only a passing Sigstore-signed T2 verdict is a merge-grade green)."
             exit 1
           fi
