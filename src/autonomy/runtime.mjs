@@ -3,8 +3,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runProcess, killProcessTree } from '../core/proc.mjs';
-import { isLoopbackHttpUrl } from '../core/runtime-config.mjs';
+import { runProcess, killProcessTree, resolveNpmCliPath } from '../core/proc.mjs';
+import { isLoopbackHttpUrl, validateWebServerEnv } from '../core/runtime-config.mjs';
 import { REPO_ROOT } from '../core/version.mjs';
 import { buildPlaywrightChildEnv } from '../runner/env-and-failures.mjs';
 import { buildSafeChildEnv } from '../jobs/workspace-lock.mjs';
@@ -33,9 +33,14 @@ export async function ensureServer(target, url, runtime, signal) {
   if (!ws || !isLoopbackHttpUrl(url) || new URL(ws.url).origin !== health.origin) throw Error('Server unreachable');
   const [cmd, ...args] = String(ws.command).trim().split(/\s+/);
   if (!['npm', 'yarn', 'pnpm', 'node', 'bun', 'python', 'python3', 'go'].includes(cmd)) throw Error('Unsupported startup command');
-  const child = spawn(cmd, args, {
+  const configured = validateWebServerEnv(ws.env);
+  if (!configured.ok) throw Error(configured.errors.join(' '));
+  const inherited = buildPlaywrightChildEnv(process.env);
+  const npmCli = cmd === 'npm' ? resolveNpmCliPath() : null;
+  const child = spawn(npmCli ? process.execPath : cmd, npmCli ? [npmCli, ...args] : args, {
     cwd: path.resolve(target, ws.cwd || '.'),
-    env: buildPlaywrightChildEnv(process.env, ws.env),
+    // Apply the application schema to explicit settings and the credential filter only to inheritance.
+    env: { ...inherited, ...configured.env },
     shell: false,
     windowsHide: true,
     detached: process.platform !== 'win32',

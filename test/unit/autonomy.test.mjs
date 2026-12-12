@@ -9,7 +9,7 @@ import { discoverCases, renderCase, stageCases } from '../../src/autonomy/cases.
 import { decide, learn } from '../../src/autonomy/planner.mjs';
 import { repairLocator } from '../../src/autonomy/repair.mjs';
 import { metadataSnapshot } from '../../src/autonomy/metadata.mjs';
-import { sandboxLease } from '../../src/autonomy/runtime.mjs';
+import { sandboxLease, ensureServer } from '../../src/autonomy/runtime.mjs';
 import { mapReadiness } from '../../src/codemap/checkpoint.mjs';
 import { relatedOperations, resolveRelations } from '../../src/codemap/lineage.mjs';
 import { computeBlastRadius, syncLivingCodeMap } from '../../src/codemap.mjs';
@@ -180,4 +180,28 @@ test('metadata adapter imports keys only and disallows truncated or empty snapsh
 test('without explicit sandbox isolation no write access is granted', async (t) => {
   const { qa } = fixture(t);
   assert.equal(await sandboxLease(qa, 'not-a-lease', { TEST_ENV: 'production' }).allocate(), null);
+});
+
+test('autonomous loopback startup preserves validated app settings and rejects unsafe overrides', async (t) => {
+  const { root } = fixture(t);
+  const probe = http.createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  const url = 'http://127.0.0.1:' + port;
+  const ws = { command: 'node server.mjs', url, timeoutMs: 10000, env: { PORT: port, APP_PORT: port, VITE_PROJECT: 'orders' } };
+  fs.writeFileSync(
+    path.join(root, 'server.mjs'),
+    `import http from 'node:http';
+if (process.env.PORT !== process.env.APP_PORT || process.env.VITE_PROJECT !== 'orders' || process.env.AITEST_AI_API_KEY) process.exit(2);
+http.createServer((req,res)=>res.end('ready')).listen(Number(process.env.PORT),'127.0.0.1');`
+  );
+  const signal = AbortSignal.timeout(15000);
+  await assert.rejects(ensureServer(root, url, { webServer: { ...ws, env: { NODE_OPTIONS: 'bad' } } }, signal), /forbidden/);
+  const close = await ensureServer(root, url, { webServer: ws }, signal);
+  try {
+    assert.equal(await (await fetch(url)).text(), 'ready');
+  } finally {
+    close();
+  }
 });
