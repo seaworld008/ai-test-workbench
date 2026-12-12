@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -19,6 +18,7 @@ import {
 import { verifyChangeCore } from '../../src/verdict.mjs';
 import { runVerdictParityHook } from '../../src/verdict/parity-hook.mjs';
 import { hasPlaywrightChromium } from '../fixtures/playwright-env.mjs';
+import { createMixedParityCorpus, startDualTargetServer } from '../fixtures/parity-targets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKBENCH_ROOT = path.resolve(__dirname, '..', '..');
@@ -26,83 +26,6 @@ const TEMPLATE_MODULES = path.join(WORKBENCH_ROOT, 'templates', 'playwright-qa',
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-}
-
-function startDualTargetServer(mode) {
-  const server = http.createServer((req, res) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      const urlPath = (req.url || '/').split('?')[0];
-      if (urlPath === '/api/health') {
-        res.writeHead(200, { 'Content-Type': 'application/json', 'X-Request-Id': `req_${mode}_${Date.now()}` });
-        res.end(JSON.stringify({ ok: true, requestId: `r_${mode}_${Math.random()}` }));
-        return;
-      }
-      if (urlPath === '/api/orders') {
-        const status = mode === 'candidate-buggy' ? 201 : 409;
-        res.writeHead(status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ code: status === 409 ? 'DUPLICATE' : 'CREATED', secretCustomer: 'TOP_SECRET_BUYER_777' }));
-        return;
-      }
-      if (urlPath === '/api/emoji') {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        if (mode === 'candidate-buggy') {
-          res.end('{"text":"Rocket 🚀","secretNote":"PRIVATE_EMOJI_NOTE_42"}');
-        } else {
-          res.end('{"text":"Rocket \\ud83d\\ude80","secretNote":"PRIVATE_EMOJI_NOTE_42"}');
-        }
-        return;
-      }
-      if (urlPath === '/api/stream') {
-        const delay = mode === 'slow-sse' ? 45 : 0;
-        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-        const emit = () => {
-          if (mode === 'candidate-buggy') {
-            res.write('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5}}}\n\n');
-            res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"drifted"}}\n\n');
-            res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
-          } else if (mode === 'error-sse') {
-            res.write('event: error\ndata: {"type":"error","error":{"message":"boom","code":500}}\n\n');
-          } else {
-            res.write('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5}}}\n\n');
-            res.write('event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}\n\n');
-            res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
-          }
-          res.end();
-        };
-        if (delay > 0) setTimeout(emit, delay);
-        else emit();
-        return;
-      }
-      if (urlPath === '/api/redirect-evil') {
-        res.writeHead(302, { Location: 'https://evil.example.com/steal' });
-        res.end();
-        return;
-      }
-      if (urlPath === '/page') {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
-          mode === 'candidate-buggy'
-            ? '<!doctype html><html><body><main><h1>Changed Heading</h1></main></body></html>'
-            : '<!doctype html><html><body><main><h1>Stable Heading</h1></main></body></html>'
-        );
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ path: urlPath, idx: req.url }));
-    });
-  });
-
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolve({
-        url: `http://127.0.0.1:${port}`,
-        close: () => new Promise((r) => server.close(r)),
-      });
-    });
-  });
 }
 
 async function humanApprove(tmpRepo, reason) {
@@ -146,7 +69,7 @@ async function humanApprove(tmpRepo, reason) {
   }
 }
 
-test('Dual-target parity executes 100 mixed JSON + SSE samples in < 1.0s, catches CP1..CP3 diffs with shape-only zero-plaintext privacy, and blocks production targets', async () => {
+test('Dual-target parity verifies 100 mixed JSON + SSE samples, catches CP1..CP3 diffs with shape-only zero-plaintext privacy, and blocks production targets', async () => {
   const baseline = await startDualTargetServer('baseline');
   const candSame = await startDualTargetServer('baseline');
   const candBuggy = await startDualTargetServer('candidate-buggy');
@@ -165,17 +88,12 @@ test('Dual-target parity executes 100 mixed JSON + SSE samples in < 1.0s, catche
     const corpusDir = path.join(qaDir, 'corpus');
     fs.mkdirSync(corpusDir, { recursive: true });
     const corpus100Path = path.join(corpusDir, 'sanitized-requests.jsonl');
-    const lines = [];
-    for (let i = 0; i < 100; i += 1) {
-      if (i % 5 === 0) {
-        lines.push(JSON.stringify({ id: `req_${i}`, method: 'GET', path: '/api/stream', headers: { accept: 'text/event-stream' }, body: null, featureCohort: ['streaming'] }));
-      } else {
-        lines.push(JSON.stringify({ id: `req_${i}`, method: 'GET', path: `/api/item?n=${i}`, headers: {}, body: null, featureCohort: ['json-payload'] }));
-      }
-    }
+    const lines = createMixedParityCorpus().map((sample) => JSON.stringify(sample));
     fs.writeFileSync(corpus100Path, lines.join('\n') + '\n', 'utf8');
 
-    // 1. 100-sample performance SLA (< 1000ms)
+    // 1. Preserve all 100-sample behavior and coverage checks under suite concurrency.
+    // The unchanged < 1000ms SLA is mandatory in test/performance/parity-throughput.perf.mjs
+    // after this entire coverage process exits (npm test / npm run test:parity-perf).
     const fastRes = await runParityCore({
       target: tmpRepo,
       baselineUrl: baseline.url,
@@ -186,8 +104,9 @@ test('Dual-target parity executes 100 mixed JSON + SSE samples in < 1.0s, catche
     assert.equal(fastRes.totalSamples, 100);
     assert.equal(fastRes.matchedSamples, 100);
     assert.equal(fastRes.parityPct, 100);
-    assert.ok(fastRes.elapsedMs < 1000, `Expected 100 mixed JSON+SSE parity samples < 1000ms, took ${fastRes.elapsedMs}ms`);
-    console.log(`[Parity 100-Sample Benchmark] elapsedMs=${fastRes.elapsedMs}ms (100 mixed JSON+SSE samples, concurrency=8)`);
+    assert.deepEqual(baseline.getRequestCounts(), { total: 100, json: 80, sse: 20 });
+    assert.deepEqual(candSame.getRequestCounts(), { total: 100, json: 80, sse: 20 });
+    console.log(`[Parity Integration Workload] elapsedMs=${fastRes.elapsedMs}ms (100 mixed JSON+SSE samples, concurrency=8; isolated SLA follows coverage)`);
 
     // 1b. CLI dry-run, missing-arg, missing-corpus, knowledge fallback & redirect-hop guard
     assert.equal(await runParityCommand({ target: tmpRepo, baselineUrl: baseline.url, candidateUrl: candSame.url, dryRun: true }), 0);

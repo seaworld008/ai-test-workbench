@@ -175,10 +175,17 @@
     },
     {
       "id": "CLAIM-27-v640-differential-parity-and-shape-fingerprints",
-      "claim": "v6.4.0 Dual-Target 5-Checkpoint Differential Parity Oracle (aitest_parity, CP1..CP5) compares 100 mixed JSON+SSE samples in < 1.0s with zero-plaintext shape-only fingerprints, non-loopback shared-staging strictReadonly write protection, offline sanitized corpus import, multi-sample union Schema inference, governance-locked upstream replay cassettes, and streaming SSE TTFT SLO gates",
+      "claim": "v6.4.0 Dual-Target 5-Checkpoint Differential Parity Oracle (aitest_parity, CP1..CP5) compares 100 mixed JSON+SSE samples with zero-plaintext shape-only fingerprints, non-loopback shared-staging strictReadonly write protection, offline sanitized corpus import, multi-sample union Schema inference, governance-locked upstream replay cassettes, and streaming SSE TTFT SLO gates",
       "corpusType": "differential-and-streaming",
       "testFile": "test/integration/parity-and-streaming.test.mjs",
-      "testTitleSubstring": "Dual-target parity executes 100 mixed JSON + SSE samples in < 1.0s"
+      "testTitleSubstring": "Dual-target parity verifies 100 mixed JSON + SSE samples"
+    },
+    {
+      "id": "CLAIM-27-parity-throughput-budget",
+      "claim": "The default npm test gate requires five fresh, serial Parity performance trials, each matching 100 mixed samples (80 JSON, 20 SSE) at concurrency 8 in < 1000ms, with real request counts and no warmup or retry selection",
+      "corpusType": "performance",
+      "testFile": "test/performance/parity-throughput.perf.mjs",
+      "testTitleSubstring": "cold parity executes 100 mixed JSON/SSE samples at concurrency 8 in < 1000ms"
     },
     {
       "id": "CLAIM-28-v640-memory-loop-lockstep-and-seam-card",
