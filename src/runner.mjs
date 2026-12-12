@@ -111,6 +111,10 @@ export async function executeSuiteCore(options = {}) {
   if (options.allowMutation === true) overrides.TEST_ALLOW_MUTATION = '1';
   else if (options.allowMutation === false) overrides.TEST_ALLOW_MUTATION = '0';
 
+  if (options.autonomous && options.allowMutation !== true) {
+    overrides.TEST_STRICT_READONLY = '1';
+    overrides.TEST_ALLOW_MUTATION = '0';
+  }
   const mergedEnv = loadMergedQaEnv(qaDir, { ...process.env, ...overrides });
   const safety = evaluateTargetSafety(mergedEnv);
 

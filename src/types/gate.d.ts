@@ -40,7 +40,7 @@ export interface GateFinding {
 export interface PlaywrightAttemptRecord {
   status?: string;
   duration?: number;
-  error?: { message?: string; stack?: string; value?: unknown; matcherResult?: Record<string, unknown> };
+  error?: { location?: { file?: string; line?: number; column?: number }; message?: string; stack?: string; value?: unknown; matcherResult?: Record<string, unknown> };
   errors?: Array<{ message?: string; stack?: string; value?: unknown }>;
   attachments?: Array<{ name?: string; path?: string; contentType?: string; body?: string }>;
   stdout?: Array<{ text?: string } | string>;

@@ -52,6 +52,7 @@ async function qualify(qa, files, baseUrl, signal) {
     });
     if (check.code !== 0) throw Error('Generated test check failed: ' + tool + ' ' + check.stdout.slice(0, 240));
   }
+  const trialPath = '.aitest/jobs/autonomy/trial-' + randomUUID() + '.json';
   const result = await executeSuiteCore({
     target: qa,
     baseUrl,
@@ -59,11 +60,21 @@ async function qualify(qa, files, baseUrl, signal) {
     allowMutation: false,
     autonomous: true,
     files,
-    isolatedResultsPath: '.aitest/jobs/autonomy/trial.json',
+    isolatedResultsPath: trialPath,
     signal,
     retries: 0,
   });
-  return result.ok && Number(result.counts?.executed) >= files.length;
+  const trial = readRecord(path.join(qa, trialPath));
+  if (!result.ok || !trial) return false;
+  const actual = flattenPlaywrightResults(trial);
+  return files.every((f) =>
+    actual.some(
+      (t) =>
+        t.status === 'expected' &&
+        t.file.replaceAll('\\', '/').replace(/^tests\//, '') === f.replace(/^tests\//, '') &&
+        t.specTitle?.includes('REQ-AUTO-' + path.basename(f).slice(5, 21).toUpperCase())
+    )
+  );
 }
 
 /** @param {Record<string,any>} opts */
@@ -251,7 +262,7 @@ export async function runCycle(opts) {
       signal,
       budgetMs: opts.budgetMs,
       discoveryFailure,
-      autonomyBlocker: blocker,
+      autonomyBlocker: blocker || (!trial ? 'Generated tests did not independently pass' : null),
       aiEvidence: {
         ...plan.evidence,
         cycleId,
@@ -270,10 +281,18 @@ export async function runCycle(opts) {
         phase('recheck');
         try {
           const second = await verifyChangeCore({ ...settings, mode: 'full' });
-          if (second.ok) {
-            report.previousRun = verdict.runId;
-            verdict = second;
-          } else healing.rollback();
+          report.previousRun = verdict.runId;
+          report.previousVerdict = verdict.verdict;
+          verdict = second;
+          if (!second.ok) {
+            // The recheck owns the latest ledger and may reveal a new product defect.
+            if (verdict.runId) {
+              const followup = await handleFailures(qa, verdict, baseUrl, true);
+              report.recheckTriage = followup.actions;
+            }
+            healing.rollback();
+            report.rolledBack = healing.repaired;
+          }
         } catch (e) {
           healing.rollback();
           throw e;

@@ -195,7 +195,13 @@ export function recordKnowledge(qa, observations, staged, verdict, results) {
   ]);
   const live = new Set(observations.cases.map((/** @type {any} */ c) => c.id));
   for (const [id, r] of Object.entries(staged.records)) {
-    const t = results.find((x) => x.title?.includes(id));
+    const t = results.find(
+      (x) =>
+        x.specTitle?.includes('[' + id + ']') &&
+        String(x.file)
+          .replaceAll('\\', '/')
+          .replace(/^tests\//, '') === r.file.replace(/^tests\//, '')
+    );
     r.state = !live.has(id)
       ? 'stale'
       : !t || t.status === 'skipped'
