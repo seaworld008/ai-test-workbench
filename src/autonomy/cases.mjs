@@ -89,6 +89,7 @@ export function discoverCases(map, topology, schemas, features, prior) {
     }
     add({
       kind: 'api',
+      sessionRequired: a.sessionRequired === true,
       route: a.pathname,
       portal: '',
       schema,
@@ -114,7 +115,7 @@ export function renderCase(c) {
     return (
       header +
       `import { test, expect, expectApiContract } from '../fixtures/base';
-
+${c.sessionRequired ? "test.use({ storageState: 'playwright/.auth/user.json' });" : ''}
 test('[${c.id}] read contract @regression', async ({ request }) => {
   const response = await request.get(${route}, { maxRedirects: 0 });
   await expectApiContract(response, ${Number(c.status)}, { schema: ${JSON.stringify(c.schema)} });
@@ -151,6 +152,10 @@ export function stageCases(qa, cases, previous, limit) {
       path.relative(fs.realpathSync(qa), fs.realpathSync(path.dirname(absolute))).replaceAll('\\', '/') !== path.posix.dirname(file)
     )
       throw Error('Invalid test directory');
+    if (c.sessionRequired && !readRecord(path.join(qa, 'playwright/.auth/user.json'))?.cookies?.length) {
+      pending.push(c.id);
+      continue;
+    }
     const content = renderCase(c);
     const st = fs.lstatSync(absolute, { throwIfNoEntry: false });
     if (!st) {

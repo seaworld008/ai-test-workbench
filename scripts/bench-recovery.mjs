@@ -14,8 +14,24 @@ const qa = path.join(target, 'qa');
 const git = (...args) => execFileSync('git', args, { cwd: target, stdio: 'pipe' });
 let requests = 0;
 let writes = 0;
+let interrupt = false;
+let stoppedAt = 0;
+const cart = path.join(qa, 'tests/e2e/cart.spec.ts');
 const server = http.createServer((req, res) => {
   if (req.method !== 'GET') writes++;
+  if (interrupt && req.url === '/' && fs.readFileSync(cart, 'utf8').includes("getByTestId('add')")) {
+    interrupt = false;
+    stoppedAt = Date.now();
+    execFileSync(process.execPath, [tool, 'auto', 'stop', '--target', target, '--json'], { stdio: 'pipe' });
+    // Keep the navigation pending until the verifier actually cancels Playwright.
+    return;
+  }
+  if (req.url === '/api/private') {
+    res.setHeader('content-type', 'application/json');
+    if (req.headers.cookie !== 'qa_session=synthetic') res.writeHead(401);
+    res.end(JSON.stringify({ items: [{ id: 1 }] }));
+    return;
+  }
   if (req.url === '/api/check') {
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ message: ++requests <= (process.env.CI ? 2 : 1) ? 'session expired' : 'incorrect total' }));
@@ -23,7 +39,7 @@ const server = http.createServer((req, res) => {
   }
   res.setHeader('content-type', 'text/html');
   res.end(`<!doctype html><title>Cart</title><main><h1>Cart</h1><button data-testid="add"
-    onclick="document.querySelector('h1').innerText='Added'">Add</button></main>`);
+    onclick="document.querySelector('h1').innerText='Added'">Add</button></main><script>fetch("/api/private")</script>`);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = 'http://127.0.0.1:' + server.address().port;
@@ -81,8 +97,32 @@ test('[REQ-CART-001] add to cart',async ({page})=>{
     path.join(qa, 'node_modules'),
     process.platform === 'win32' ? 'junction' : 'dir'
   );
+  fs.mkdirSync(path.join(qa, 'playwright/.auth'), { recursive: true });
+  fs.writeFileSync(
+    path.join(qa, 'playwright/.auth/user.json'),
+    JSON.stringify({
+      origins: [],
+      cookies: [
+        {
+          name: 'qa_session',
+          value: 'synthetic',
+          domain: '127.0.0.1',
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: 'Lax',
+        },
+      ],
+    })
+  );
   const a = await run();
   assert.equal(a.verdict, 'pass', JSON.stringify(a));
+  const privateCase = a.generated.find((f) => f.startsWith('tests/api/'));
+  assert.ok(privateCase);
+  const source = fs.readFileSync(path.join(qa, privateCase), 'utf8');
+  assert.match(source, /storageState/);
+  assert.doesNotMatch(source, /qa_session|synthetic/);
   assert.equal(a.triage[0].conclusion, 'verified');
   assert.notEqual(a.previousRun, a.runId);
   assert.equal(fs.readFileSync(file, 'utf8'), src.replace("locator('#add')", "getByTestId('add')"));
@@ -102,8 +142,17 @@ test('[REQ-CHECK-001] check total',async ({request})=>{
   assert.equal(b.recheckTriage[0].recorded, true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(qa, '.aitest/runs/latest.json'))).runId, b.runId);
   assert.notEqual(b.previousRun, b.runId);
+  fs.unlinkSync(path.join(qa, 'tests/api/changing.spec.ts'));
+  fs.writeFileSync(cart, src);
+  interrupt = true;
+  const stopped = await run();
+  assert.ok(stoppedAt && Date.now() - stoppedAt < 20000, JSON.stringify(stopped));
+  assert.equal(stopped.blockerKind, 'cancelled');
+  assert.equal(fs.readFileSync(cart, 'utf8'), src);
   assert.equal(writes, 0);
-  console.log('Verified read-only locator repair, B to C recheck, latest ledger and defect report.');
+  console.log(
+    'Verified cookie contract, read-only locator repair, B to C recheck, latest ledger, defect report and interrupted rollback.'
+  );
 } finally {
   server.close();
   fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

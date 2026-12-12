@@ -275,19 +275,20 @@ export async function runCycle(opts) {
     let verdict = /** @type {any} */ (await verifyChangeCore(settings));
     if (!verdict.ok && verdict.runId) {
       phase('diagnose');
-      const healing = await handleFailures(qa, verdict, baseUrl, !!isolated);
+      const healing = await handleFailures(qa, verdict, baseUrl, !!isolated, signal);
       report.triage = healing.actions;
       if (!isolated && (healing.repaired || (healing.actions.length && healing.actions.every((x) => x.category === 'B')))) {
-        phase('recheck');
         try {
+          phase('recheck');
           const second = await verifyChangeCore({ ...settings, mode: 'full' });
+          signal.throwIfAborted();
           report.previousRun = verdict.runId;
           report.previousVerdict = verdict.verdict;
           verdict = second;
           if (!second.ok) {
             // The recheck owns the latest ledger and may reveal a new product defect.
             if (verdict.runId) {
-              const followup = await handleFailures(qa, verdict, baseUrl, true);
+              const followup = await handleFailures(qa, verdict, baseUrl, true, signal);
               report.recheckTriage = followup.actions;
             }
             healing.rollback();

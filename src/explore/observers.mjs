@@ -248,14 +248,17 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
           capturedPathname = cleanEp;
         }
         const jsonTask = Promise.resolve(res.json())
-          .then((/** @type {any} */ body) => {
+          .then(async (/** @type {any} */ body) => {
             const envErr = detectEnvelopeBusinessError(status, body);
             if (!envErr.isError && Array.isArray(topology.jsonCaptures) && topology.jsonCaptures.length < 60 && status >= 200 && status < 300) {
+              // Only authentication requirements survive capture. Never serialize credential values.
+              const headers = await res.request().allHeaders().catch(()=>null);
               topology.jsonCaptures.push({
+                sessionRequired: Boolean(headers?.cookie),
                 method: capturedMethod,
                 pathname: capturedPathname,
                 status,
-                sample: body, replayable: new URL(url).origin === new URL(safety.baseURL).origin && !new URL(url).search,
+                sample: body, replayable: Boolean(headers && !headers.authorization) && new URL(url).origin === new URL(safety.baseURL).origin && !new URL(url).search,
               });
             }
             if (envErr.isError) {

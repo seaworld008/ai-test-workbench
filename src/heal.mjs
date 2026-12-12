@@ -65,7 +65,7 @@ function inspectAttemptResultsPassed(resultsPath, session) {
  * 4) Layer 0 Governance Lock + Layer 2 Static AST + Layer 3 Full-File AST Semantic Diff Guard
  * 5) Isolated single-spec Playwright re-run (`WB-P0-02`) when `skipRun !== true`
  * @param {string} qaDir
- * @param {{ sessionId?: string, baseUrl?: string, autonomous?: boolean, skipRun?: boolean, assumeTestPassed?: boolean, resultsPath?: string }} [options]
+ * @param {{ sessionId?: string, baseUrl?: string, autonomous?: boolean, signal?: AbortSignal, skipRun?: boolean, assumeTestPassed?: boolean, resultsPath?: string }} [options]
  */
 export async function attemptHealRepair(qaDir, options = {}) {
   const loaded = readAndVerifySession(qaDir, options.sessionId);
@@ -202,6 +202,7 @@ export async function attemptHealRepair(qaDir, options = {}) {
       extraArgs: [session.specFile],
       baseUrl: options.baseUrl,
       autonomous: options.autonomous,
+      signal: options.signal,
       allowMutation: false,
       audit: false,
       isolatedResultsPath: attemptResultsAbs,
