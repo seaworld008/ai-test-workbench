@@ -4,6 +4,12 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.9.13] - 2026-12-12
+
+- Added [autonomous testing](./docs/autonomy.en.md) with a persistent local worker, host and compatible model planning, safe fallback, generated navigation and GET checks, isolated trials, verified execution records and adaptive ranking.
+- Linked methods, HTTP verbs and schema-qualified relationships to regression evidence. Checkpoint drift triggers refresh or conservative full regression. Zero requirements no longer imply full coverage.
+- Isolated the five cold Parity trials. Reuse the exact producer artifact on reruns and verify signatures before publishing T2 bundles.
+
 ## [6.9.12] - 2026-12-10
 
 - Windows first-use acceptance now recognizes DevTools navigation errors returned as text. It retries an aborted initial navigation once and verifies both the HTTP request and the page snapshot.

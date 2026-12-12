@@ -5,8 +5,8 @@
 After completing a code change in `<repo>`, run targeted regression feedback:
 
 ```bash
-npx ai-test-workbench@6.9.12 impact --target "<repo>" --base origin/main
-npx ai-test-workbench@6.9.12 run --target "<repo>" --suite impact --base origin/main --audit
+npx ai-test-workbench@6.9.13 impact --target "<repo>" --base origin/main
+npx ai-test-workbench@6.9.13 run --target "<repo>" --suite impact --base origin/main --audit
 ```
 
 Remember:

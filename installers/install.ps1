@@ -1,7 +1,7 @@
 # Install or run the workbench without changing the system Node or user profile.
 $ErrorActionPreference = 'Stop'
 $workbenchArgs = @($args)
-$version = '6.9.12'
+$version = '6.9.13'
 $nodeVersion = '24.24.0'
 $node = Get-Command node.exe -ErrorAction SilentlyContinue
 $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue

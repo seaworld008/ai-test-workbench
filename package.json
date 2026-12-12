@@ -1,6 +1,6 @@
 {
   "name": "ai-test-workbench",
-  "version": "6.9.12",
+  "version": "6.9.13",
   "description": "AI-driven system exploration, understanding & trustworthy verification workbench for AI coding agents: explores code, UI, APIs and data into a living system map (CodeMap v5.2, Feature Map, Data Atlas, Metrics Cookbook, Blast Radius, Diff-Impact v3.1) and enforces 4-layer anti-fake-green Playwright gates, governance lock, Run Ledger and one-call verify_change verdicts via a zero-dependency multi-protocol MCP server.",
   "license": "MIT",
   "author": "seaworld008",
@@ -37,6 +37,8 @@
   },
   "scripts": {
     "test": "node scripts/run-unit-tests.mjs",
+    "test:autonomy": "node --test test/unit/autonomy.test.mjs",
+    "bench:autonomy": "node scripts/bench-autonomy.mjs",
     "test:parity-perf": "node scripts/run-parity-performance.mjs",
     "audit:locks": "npm audit --package-lock-only --audit-level=high && npm --prefix templates/playwright-qa audit --package-lock-only --audit-level=high && npm --prefix conformance audit --package-lock-only --audit-level=high",
     "typecheck": "node scripts/run-typecheck.mjs",

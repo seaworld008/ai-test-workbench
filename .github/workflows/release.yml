@@ -63,6 +63,7 @@ jobs:
           npm test
           npm run smoke
           npm run demo:verify
+          npm run bench:autonomy
           npm run bench
           node scripts/bench-agentic.mjs --fast
           npm pack --dry-run

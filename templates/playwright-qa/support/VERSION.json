@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "workbenchVersion": "6.9.12",
-  "gateKernelVersion": "6.9.12",
+  "workbenchVersion": "6.9.13",
+  "gateKernelVersion": "6.9.13",
   "sourceFiles": {
     "core/config-schema.mjs": "sha256:2ada9f974fcad1274befefd94678017e282252198748d5ea614fa2a44bf935e1",
     "core/config.mjs": "sha256:cde735d175d3281491b4609e9379cd88bc470e342c9a41106278112efd25436f",
@@ -10,7 +10,7 @@
     "core/playwright-results.mjs": "sha256:dd717d8485ffd97c3841bbcdfb378158d253d86e5561af4fa6a13bcc49e168e3",
     "core/runtime-config.mjs": "sha256:c8916ecf425318606abd5930b432c8b8b3073051f0756517756eb6d02b6a125e",
     "core/stream-sse.mjs": "sha256:45a8ff68d2665cd04e0d50e01dd8f77a39639ddb370dd86bfbd44c1df334c193",
-    "core/version.mjs": "sha256:f8e579f72ee078135d5921b71665a89307aef0c862c0dee57705f85693f92f59",
+    "core/version.mjs": "sha256:5be5911923a974f289675a1c9cdf23fda5dbccc345e780b51b0592d3a5177543",
     "diff-json.mjs": "sha256:4df2def184a5f212e1fce55719431394ed9d49ed6f9e8fcdacded2d64dc32205",
     "diff-oracle.mjs": "sha256:f47705f27167321a82ac254b4fdfd81d9211abda28cc98c2ad30e1626f578597",
     "gate-kernel.mjs": "sha256:0cc25107a07fc8114b30bac386ccdd9db773c7af4ac8af4982cc41a9530d9baf",
