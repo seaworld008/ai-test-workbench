@@ -114,6 +114,10 @@ jobs:
       - name: Run Full-Stack Local Demo E2E + One-Call Verify Change + Web Vitals
         run: npm run demo:verify
 
+      - name: Autonomous discovery, generation, isolated regression and negative controls
+        if: runner.os == 'Linux'
+        run: npm run bench:autonomy
+
       - name: Run Live Seeded-Defect & Red-Team Holdout Benchmark (SDDR + FGER + FPR)
         run: npm run bench
 

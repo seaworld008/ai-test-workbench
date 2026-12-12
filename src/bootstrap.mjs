@@ -56,12 +56,13 @@ export function inferRuntimeConfigForRepo(repoDir, options = {}) {
  * Probes an HTTP endpoint up to `timeoutMs` cleanly.
  * @param {string} urlStr
  * @param {number} [timeoutMs]
+ * @param {AbortSignal} [signal]
  */
-async function probeHttpEndpoint(urlStr, timeoutMs = 2000) {
+async function probeHttpEndpoint(urlStr, timeoutMs = 2000, signal = undefined) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetch(urlStr, { method: 'GET', redirect: 'manual', signal: ac.signal });
+    const res = await fetch(urlStr, { method: 'GET', redirect: 'manual', signal: signal ? AbortSignal.any([signal, ac.signal]) : ac.signal });
     return { reachable: true, status: res.status };
   } catch (err) {
     return { reachable: false, status: null, error: err instanceof Error ? err.message : String(err) };
@@ -81,6 +82,7 @@ async function probeHttpEndpoint(urlStr, timeoutMs = 2000) {
  * @param {Record<string, any>} [options]
  */
 export async function bootstrapWorkspaceCore(options = {}) {
+  options.signal?.throwIfAborted();
   const lang = options.lang === 'zh' ? 'zh' : 'en';
   const target = options.target ? path.resolve(options.target) : null;
   if (!target) {
@@ -179,14 +181,18 @@ export async function bootstrapWorkspaceCore(options = {}) {
     fs.writeFileSync(existingRuntime.path, JSON.stringify(inferred, null, 2) + '\n', 'utf8');
   }
 
+  options.signal?.throwIfAborted();
   // Install Playwright dependencies & Chromium if needed
+  const installEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(?:AITEST_(?:AI_|SANDBOX_|HMAC_|MCP_|RESULT_FILE)|E2E_|ACTIONS_ID_TOKEN_|GITHUB_TOKEN|GH_TOKEN)/i.test(key)));
   let depsReady = Boolean(resolvePlaywrightCli(qaDir));
   if (!depsReady && !options.skipInstall) {
     const hasLock = fs.existsSync(path.join(qaDir, 'package-lock.json'));
     const npmRes = await runNpm(
       hasLock ? ['ci', '--include=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--no-audit', '--no-fund'],
-      { cwd: qaDir, inheritStdio: false }
+      { cwd: qaDir, inheritStdio: false, env: installEnv, timeoutMs: 180000, signal: options.signal }
     );
+    options.signal?.throwIfAborted();
     if (npmRes.code !== 0) {
       return {
         ok: false,
@@ -203,7 +209,8 @@ export async function bootstrapWorkspaceCore(options = {}) {
   }
 
   if (depsReady && !options.skipInstall && !options.skipBrowser) {
-    const brRes = await runPlaywright(qaDir, ['install', 'chromium'], { inheritStdio: false });
+    const brRes = await runPlaywright(qaDir, ['install', 'chromium'], { inheritStdio: false, env: installEnv, timeoutMs: 180000, signal: options.signal });
+    options.signal?.throwIfAborted();
     if (brRes.code !== 0) {
       return {
         ok: false,
@@ -253,7 +260,8 @@ export async function bootstrapWorkspaceCore(options = {}) {
   if (probeBaseUrl && isLoopbackHttpUrl(probeBaseUrl)) {
     const probeUrl = new URL(runtimeConfig?.healthPath || '/', probeBaseUrl).toString();
     if (new URL(probeUrl).origin === new URL(probeBaseUrl).origin) {
-      const probe = await probeHttpEndpoint(probeUrl, 1500);
+      const probe = await probeHttpEndpoint(probeUrl, 1500, options.signal);
+      options.signal?.throwIfAborted();
       serverReachable = probe.reachable;
     }
   }

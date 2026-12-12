@@ -1,6 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { loadAndValidateAitestConfigFile } from '../core/config.mjs';
 import { DEFAULT_PER_REPO_SCAN_FILES } from './adapters.mjs';
 
@@ -70,7 +71,7 @@ export function resolveCodeMapInputs(qaDir, existingMap, options) {
       ? [...new Set(cfgRepos)]
       : metaRepos.length > 0
         ? [...new Set(metaRepos)]
-        : [defaultRoot];
+        : [fs.realpathSync(defaultRoot) === fs.realpathSync(os.tmpdir()) ? qaDir : defaultRoot];
 
   const maxScanFiles = options.maxScanFiles || cfg.maxScanFiles || existingMap?.meta?.maxScanFiles || DEFAULT_PER_REPO_SCAN_FILES;
   const apiPrefixes = [...new Set([...(options.apiPrefixes || []), ...(cfg.apiPrefixes || [])])];

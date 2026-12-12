@@ -89,7 +89,7 @@ export function reconcileExploreWithCodeMap(topology, codeMap) {
   const runtimeEndpoints = [
     ...new Set(
       (topology?.endpoints || [])
-        .map((/** @type {any} */ ep) => normalizeApiCandidates(ep?.endpoint || '').fullPath)
+        .map((/** @type {any} */ ep) => String(ep?.method || 'ANY').toUpperCase() + ' ' + normalizeApiCandidates(ep?.endpoint || '').fullPath)
         .filter((/** @type {string} */ p) => p && p !== '/')
     ),
   ];
@@ -100,17 +100,18 @@ export function reconcileExploreWithCodeMap(topology, codeMap) {
   const runtimeOnlyApis = [];
 
   for (const ep of runtimeEndpoints) {
-    const { suffixCandidates } = normalizeApiCandidates(ep);
+    const [verb, endpoint] = ep.split(' ');
+    const { suffixCandidates } = normalizeApiCandidates(endpoint);
     /** @type {string[]} */
     let hits = [];
     for (const suf of suffixCandidates) {
       const m = staticBySuffix.get(suf);
-      if (m && m.length > 0) hits.push(...m);
+      if (m && m.length > 0) hits.push(...m.filter(k => verb === 'ANY' || k.startsWith(verb + ' ') || k.startsWith('ANY ') || !k.includes(' ')));
     }
     if (hits.length > 0) {
       for (const h of hits) matchedStaticApiSet.add(h);
     } else {
-      runtimeOnlyApis.push(ep);
+      runtimeOnlyApis.push(endpoint);
     }
   }
 

@@ -124,7 +124,7 @@ function extractWaitForArgBlocks(text) {
 /** @param {string} qaDir */
 export function indexQaSpecs(qaDir) {
   const testsDir = path.join(qaDir, 'tests');
-  /** @type {Array<{ specFile: string, uiRoutes: string[], apiPaths: string[] }>} */
+  /** @type {Array<{ specFile: string, uiRoutes: string[], apiPaths: string[], apiMethods: Record<string,string[]> }>} */
   const specs = [];
   if (!fs.existsSync(testsDir)) return specs;
 
@@ -144,6 +144,7 @@ export function indexQaSpecs(qaDir) {
         const uiRoutes = new Set();
         /** @type {Set<string>} */
         const apiPaths = new Set();
+        /** @type {Record<string,string[]>} */ const apiMethods = {};
 
         for (const m of text.matchAll(
           /(?:\.|^|\s)(?:goto|verifyProtectedRouteRedirectsToLogin|visitModuleAndVerifyReady)\s*\([^)]*?['"`](\/[^'"`?#)]*)['"`]/gm
@@ -155,7 +156,10 @@ export function indexQaSpecs(qaDir) {
         )) {
           try {
             const p = m[1].startsWith('http') ? new URL(m[1]).pathname : m[1];
-            apiPaths.add(normalizeRoutePath(p));
+            const key = normalizeRoutePath(p);
+            apiPaths.add(key);
+            const verb = m[0].match(/\b(get|post|put|patch|delete)\s*\(/)?.[1]?.toUpperCase() || 'ANY';
+            (apiMethods[key] ||= []).push(verb);
           } catch {
             // ignore dynamic expressions
           }
@@ -176,7 +180,7 @@ export function indexQaSpecs(qaDir) {
             apiPaths.add(normalizeRoutePath(rm[1].replace(/\\\//g, '/')));
           }
         }
-        specs.push({ specFile: rel, uiRoutes: [...uiRoutes], apiPaths: [...apiPaths] });
+        specs.push({ specFile: rel, uiRoutes: [...uiRoutes], apiPaths: [...apiPaths], apiMethods });
       }
     }
   };

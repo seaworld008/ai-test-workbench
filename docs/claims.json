@@ -3,6 +3,12 @@
   "description": "Maps public capability claims in README.md / AGENTS.md / SKILL.md to concrete automated verification tests so zero claims drift unverified.",
   "claims": [
     {
+      "id": "CLAIM-autonomy-evidence",
+      "claim": "Agent priorities select validated actions, never remove required cases or transmit raw paths.",
+      "testFile": "test/unit/autonomy.test.mjs",
+      "testTitleSubstring": "host and model choose only known actions"
+    },
+    {
       "id": "CLAIM-01-semantic-diff-guard",
       "claim": "Semantic AST Diff Guard blocks assertion weakening (S5->S2/S1), S0 tautologies, test.fail(), expect.soft(), swallowed .catch(), retry inflation, and config tampering",
       "testFile": "test/adversarial/diff-and-redaction.test.mjs",

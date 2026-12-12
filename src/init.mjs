@@ -14,6 +14,7 @@ import {
   openTrustContext,
   resolveDefaultDiffBase,
   resolveGitHeadSha,
+  signPayloadT1,
   writeSignedBaselineRef,
 } from './kernel/gate-kernel.mjs';
 import { writeTemplateManifest } from './upgrade.mjs';
@@ -300,6 +301,22 @@ export async function runInit(options = {}) {
     }
     writeTemplateManifest(qaDir, plan.map((s) => s.rel));
     const initLock = ensureInitialGovernanceLock(qaDir, { trustContext, factoryProtectedHashes });
+    if (!initLock.blocked && plan.every(step => step.action === 'CREATE')) {
+      // Record exactly what the initializer emitted, before installing or running any project code.
+      const files = Object.fromEntries(plan.filter(step => isProtectedDiffPath(step.rel) || step.rel === 'tests/auth.setup.ts')
+        .map(step => [step.rel, crypto.createHash('sha256').update(step.factoryContent).digest('hex')]));
+      for (const rel of ['.aitest/governance.lock','.aitest/governance-audit.jsonl','.aitest/template-manifest.json']) {
+        const file = path.join(qaDir,rel);
+        if (fs.existsSync(file)) files[rel]=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+      }
+      const data = {qa:fs.realpathSync(qaDir),files};
+      const signature = signPayloadT1('init.scaffold', data, {qaDir,repoDir:target,trustContext});
+      if (signature.signed) {
+        const dir=path.join(qaDir,'.aitest/jobs');
+        fs.mkdirSync(dir,{recursive:true});
+        fs.writeFileSync(path.join(dir,'scaffold.json'), JSON.stringify({data,mac:signature.mac}),{flag:'wx',mode:0o600});
+      }
+    }
     if (initLock.blocked) {
       return emitJsonError(2, initLock.error || '[Governance Tamper Blocked] Failed to seal initial governance lock.');
     }

@@ -1,4 +1,5 @@
 // @ts-check
+import { endpointsForMethod, relatedOperations } from './lineage.mjs';
 import { isReadOnlySelectSql } from './metric-cookbook.mjs';
 
 /**
@@ -62,9 +63,11 @@ export function computeBlastRadius(rawTarget, ctx) {
   /** @type {Map<string, any>} */
   const entityByTable = new Map();
   for (const e of entities) {
-    for (const k of [lc(e.table), lc(e.shardingBase)]) if (k && !entityByTable.has(k)) entityByTable.set(k, e);
+    for (const k of [lc(e.table), lc(e.shardingBase)]) if (k) entityByTable.set(k, entityByTable.has(k) && entityByTable.get(k) !== e ? null : e);
+    if (e.id) entityByTable.set(lc(e.id), e);
   }
 
+  /** @type {string[]} */ const ambiguities = [];
   const seeds = { files: new Set(), tables: new Set(), apis: new Set(), features: new Set(), unmatched: /** @type {string[]} */ ([]) };
   const fileList = new Set();
   for (const [, a] of apisAll) if (a?.controllerFile) fileList.add(norm(a.controllerFile));
@@ -73,15 +76,28 @@ export function computeBlastRadius(rawTarget, ctx) {
 
   for (const t of targets) {
     const tl = lc(t);
-    const [filepart] = t.split('#');
+    const [filepart, method] = t.split('#');
+    if (entityByTable.has(tl) && !entityByTable.get(tl)) ambiguities.push(t);
+    if (tl.includes('.') && entityByTable.get(tl)) { seeds.tables.add(tl); continue; }
     let matched = false;
     if (/[/.]/.test(filepart) && !filepart.startsWith('/')) {
       const fp = lc(filepart);
       const exact = [...fileList].filter((f) => lc(f) === fp || lc(f).endsWith(`/${fp}`));
-      for (const f of exact.length ? exact : [...fileList].filter((f) => lc(f).includes(fp))) { seeds.files.add(f); matched = true; }
+      for (const f of exact.length ? exact : [...fileList].filter((f) => lc(f).includes(fp))) {
+        if (method) {
+          const resolved = endpointsForMethod(f, method, ctx.graphIndex, apisAll);
+          if (resolved.partial || !resolved.keys.length || exact.length !== 1) ambiguities.push(t);
+          if (resolved.keys.length && !resolved.partial) {
+            for (const k of resolved.keys) seeds.apis.add(k);
+            matched = true;
+            continue;
+          }
+        }
+        seeds.files.add(f); matched = true;
+      }
     }
     if (t.startsWith('/') || /^(?:GET|POST|PUT|PATCH|DELETE|ANY)\s+\//i.test(t)) {
-      for (const [k, a] of apisAll) if (lc(k).includes(tl) || lc(a.path).includes(tl.replace(/^\w+\s+/, ''))) { seeds.apis.add(k); matched = true; }
+      for (const [k, a] of apisAll) if (t.startsWith('/') ? lc(a.path) === tl || lc(a.path).startsWith(tl + '/') : lc(k) === tl) { seeds.apis.add(k); matched = true; }
     }
     if (SAFE_IDENT_RE.test(t)) {
       const e = entityByTable.get(tl);
@@ -112,6 +128,13 @@ export function computeBlastRadius(rawTarget, ctx) {
     if (f?.controllerFile) expandedFiles.add(norm(f.controllerFile));
   }
 
+  for (const k of [...seeds.tables]) {
+    const e = entityByTable.get(k);
+    if (e && lc(e.table) !== k) {
+      if (entityByTable.get(lc(e.table)) === e) seeds.tables.add(lc(e.table));
+      else ambiguities.push(k);
+    }
+  }
   const affectedApis = new Set(seeds.apis);
   const affectedRoutes = new Set();
   const affectedViews = new Set();
@@ -146,6 +169,8 @@ export function computeBlastRadius(rawTarget, ctx) {
     .filter((/** @type {any} */ f) => seeds.features.has(f.id) || expandedFiles.has(norm(f.controllerFile)) || f.operations.some((/** @type {any} */ o) => affectedApis.has(o.api)) || f.tables.some((/** @type {any} */ t) => seeds.tables.has(lc(t.table))))
     .sort((/** @type {any} */ a, /** @type {any} */ b) => b.criticality.score - a.criticality.score || a.id.localeCompare(b.id));
 
+  const lineage = relatedOperations(codeMap, ctx.dataAtlas, affectedApis, affectedTables);
+  for (const c of lineage.candidates) specs.add(c.spec);
   const tableDetails = [...affectedTables].sort().map((t) => {
     const e = entityByTable.get(t);
     return {
@@ -193,6 +218,9 @@ export function computeBlastRadius(rawTarget, ctx) {
 
   return {
     targets,
+    evidencePaths: lineage.paths.slice(0, 40), relationships: lineage.edges.slice(0, 40),
+    coverageGaps: lineage.missing.slice(0, 40), ambiguities: [...new Set(ambiguities)],
+    incomplete: Boolean(ambiguities.length || seeds.unmatched.length || codeMap.meta?.truncated || lineage.paths.length > 40 || lineage.edges.length > 40 || specs.size > LIMIT.specs),
     seeds: { files: [...seeds.files].slice(0, LIMIT.files), tables: [...seeds.tables], apis: [...seeds.apis].slice(0, LIMIT.apis), features: [...seeds.features], unmatched: seeds.unmatched },
     expandedFiles: [...expandedFiles].filter((f) => !seeds.files.has(f)).slice(0, LIMIT.files),
     risk: { level, score, reasons },

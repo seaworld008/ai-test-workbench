@@ -188,6 +188,7 @@ export async function executeImpactReadOnlyFastPath(args, ctx) {
           .filter(Boolean)
       : undefined;
     const impact = await computeImpact(ctx.target, {
+      roots:ctx.roots,
       qaDir: args.qaDir,
       base: args.base,
       files: explicitFiles,

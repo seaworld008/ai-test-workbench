@@ -438,7 +438,7 @@ export function computeCodeMapContentFingerprint(mapCandidate) {
   );
   const canonicalDefects = (mapCandidate.defects || []).map((/** @type {any} */ d) => ({ key: d.key, status: d.status, seenCount: d.seenCount }));
   return `sha256:${crypto.createHash('sha256').update(JSON.stringify({
-    routes: canonicalRoutes, defects: canonicalDefects, endpoints: mapCandidate.endpoints || [],
+    apis: mapCandidate.apis, serviceChains: mapCandidate.serviceChains, routes: canonicalRoutes, defects: canonicalDefects, endpoints: mapCandidate.endpoints || [],
     coverage: mapCandidate.coverage, perfCount: (mapCandidate.perfSnapshots || []).length,
   })).digest('hex')}`;
 }

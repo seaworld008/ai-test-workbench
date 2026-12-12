@@ -78,7 +78,7 @@ async function executeMcpTool(name, rawArgs = {}, ctx = {}, meta = {}) {
   }
 
   // 2. Enforce strict workspace root intersection & path parameter boundaries (`M-02`, `M-03`)
-  const skipBoundary = Boolean(toolEntry.inMemory || toolEntry.skipWorkspaceBoundary?.(args));
+  const skipBoundary = !(toolEntry.name==='aitest_job' && String(args.jobId).startsWith('auto_')) && Boolean(toolEntry.inMemory || toolEntry.skipWorkspaceBoundary?.(args));
   /** @type {string[] | undefined} */
   let atlasRoots;
   let dispatchArgs = args;
@@ -122,7 +122,7 @@ async function executeMcpTool(name, rawArgs = {}, ctx = {}, meta = {}) {
 
   // 3. Declarative in-memory tool execution hook (e.g. aitest_job, aitest_mcp_hub presets/doctor, pure read-only queries)
   if (typeof toolEntry.execute === 'function') {
-    const outcome = await toolEntry.execute(args, { jobManager, sessionId, target, lang, protocolVersion, onProgress });
+    const outcome = await toolEntry.execute(args, { roots: atlasRoots, jobManager, sessionId, target, lang, protocolVersion, onProgress });
     if (outcome !== null) {
       return wrapEnvelope(
         name,
@@ -156,7 +156,7 @@ async function executeMcpTool(name, rawArgs = {}, ctx = {}, meta = {}) {
     toolName: name,
     cliArgs,
     atlasRoots,
-    workspaceLockKey: readOnly ? null : target,
+    workspaceLockKey: readOnly || (toolEntry.name==='aitest_job' && String(args.jobId).startsWith('auto_')) ? null : target,
     requestId: meta?.requestId ?? null,
     sessionId,
     syncBudgetMs: args.syncBudgetMs,

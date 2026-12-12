@@ -182,6 +182,7 @@ export async function runMapCommand(options = {}) {
     semanticRulesPath: options.semanticRulesPath,
     noHtml: Boolean(options.noHtml),
     syncImpact: !options.noSyncImpact,
+    refreshStale: true,
     skipWriteIfUnchanged: options.force ? false : true,
     force: Boolean(options.force),
   });

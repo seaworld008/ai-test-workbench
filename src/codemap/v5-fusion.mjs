@@ -178,7 +178,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
   for (const call of sourceIndex.frontendApiCalls || []) {
     if (!call?.path) continue;
     const normP = normalizeRoutePath(call.path);
-    const hits = findMatchingKeys(normP);
+    const hits = findMatchingKeys(normP).filter(k => !call.method || call.method === 'ANY' || k.startsWith(call.method.toUpperCase()+' ') || k.startsWith('ANY '));
     const targets = hits.length > 0 ? hits.map((k) => apiMap.get(k)).filter(Boolean) : [ensureApi(call.method || 'ANY', normP, null, null)];
     for (const rec of targets) {
       if (!rec) continue;
@@ -209,7 +209,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
         const rec = apiMap.get(k);
         if (!rec) continue;
         rec.linkedRoutes.add(entry.route);
-        for (const sp of entry.coveringSpecs || []) rec.coveringSpecs.add(sp);
+        for (const sp of entry.uiSpecs || entry.coveringSpecs || []) rec.coveringSpecs.add(sp);
         if (rec.controllerFile && serviceChains.length < MAX_SERVICE_CHAINS) {
           chainedControllers.add(rec.controllerFile);
           const chainKey = `${entry.route}|${k}|${rec.controllerFile}`;
@@ -233,7 +233,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
               mapperFiles: [...ch.mappers].sort(cmp),
               xmlFiles,
               dbTables: [...new Set(ch.tables.length > 0 ? ch.tables : entry.linkedDbTables || [])].sort(cmp),
-              coveringSpecs: [...(entry.coveringSpecs || [])].sort(cmp),
+              coveringSpecs: [...(entry.uiSpecs || entry.coveringSpecs || [])].sort(cmp),
             });
           }
         }
@@ -277,7 +277,10 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
 
   for (const rec of apiMap.values()) {
     for (const cand of [rec.path, ...getStrippedApiCandidates(rec.path, gatewayPrefixes)]) {
-      for (const sp of apiToSpecs.get(cand) || []) rec.coveringSpecs.add(sp);
+      const verbs = rec.method === 'ANY' ? ['GET','POST','PUT','PATCH','DELETE','ANY'] : [rec.method,'ANY'];
+      for (const key of [cand, ...verbs.map(v => v + ' ' + cand)]) {
+        for (const sp of apiToSpecs.get(key) || []) rec.coveringSpecs.add(sp);
+      }
     }
   }
 
@@ -298,6 +301,10 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
       crossServiceTargets: [...r.crossServiceTargets].sort(cmp),
       coveringSpecs: [...r.coveringSpecs].sort(cmp),
     };
+  }
+  for (const ch of serviceChains) {
+    const key = ch.apiMethod + ' ' + ch.apiPath;
+    ch.coveringSpecs = [...new Set([...ch.coveringSpecs, ...(apis[key]?.coveringSpecs || [])])].sort(cmp);
   }
   serviceChains.sort((a, b) => cmp(a.route, b.route) || cmp(a.apiPath, b.apiPath) || cmp(a.controllerFile || '', b.controllerFile || ''));
 

@@ -1,4 +1,6 @@
 // @ts-check
+import crypto from 'node:crypto';
+import { verifyPayloadT1 } from './trust-hmac.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveValidatedWorkspaceBaselineRef } from './baseline-ref.mjs';
@@ -21,7 +23,7 @@ export { compareChangesetAst, compareSpecSourcesAst, isExecutablePlaywrightSpecP
  * Compares FULL `git show <diffBase>:<file>` against live disk content across the entire changeset.
  * @param {string} qaDir
  * @param {string} diffBase
- * @param {{ activeWaivers?: Array<Record<string, any>>, tsCompiler?: any, baselineRef?: string | null, explicitBase?: boolean, requireDiff?: boolean, extraRules?: Array<Record<string, any>>, productRuleSpecs?: import('./project-rules.mjs').CompiledProjectRuleSpec[], trustContext?: import('./trust-context.mjs').TrustContext, env?: Record<string, string | undefined> }} [options]
+ * @param {{ acceptInitialScaffold?: boolean, activeWaivers?: Array<Record<string, any>>, tsCompiler?: any, baselineRef?: string | null, explicitBase?: boolean, requireDiff?: boolean, extraRules?: Array<Record<string, any>>, productRuleSpecs?: import('./project-rules.mjs').CompiledProjectRuleSpec[], trustContext?: import('./trust-context.mjs').TrustContext, env?: Record<string, string | undefined> }} [options]
  * @returns {{ ok: boolean, status: 'pass' | 'fail' | 'blocked' | 'skipped', findings: Array<Record<string, any>>, violations: string[] }}
  */
 export function runGitDiffGuard(qaDir, diffBase, options = {}) {
@@ -122,6 +124,15 @@ export function runGitDiffGuard(qaDir, diffBase, options = {}) {
   /** @type {Array<{ filePath: string, baseSource: string, headSource: string, isBaselineNewSpec?: boolean, baselineTestTitles?: Set<string> | null }>} */
   const specChanges = [];
 
+  /** @type {Record<string,string>} */
+  let initial={};
+  if (options.acceptInitialScaffold) {
+    try {
+      const {data,mac}=JSON.parse(fs.readFileSync(path.join(realQaDir,'.aitest/jobs/scaffold.json'),'utf8'));
+      const binding=verifyPayloadT1('init.scaffold',data,mac,{qaDir,repoDir:path.dirname(qaDir),trustContext:options.trustContext});
+      if (binding.verified && data.qa===realQaDir) initial=data.files;
+    } catch { /* No valid initialization receipt: regular G101 rules apply. */ }
+  }
   for (const item of allChangedRelFromGitRoot) {
     const absPath = path.join(gitRoot, item.rel);
     const relInsideQa = path.relative(realQaDir, absPath).replace(/\\/g, '/');
@@ -149,6 +160,11 @@ export function runGitDiffGuard(qaDir, diffBase, options = {}) {
         continue;
       }
     }
+
+    // Only unchanged, newly created scaffolding can have a factory baseline. No test specs.
+    if (item.status==='U' && !item.oldRel && initial[relInsideQa] && (isProtectedDiffPath(relInsideQa) || relInsideQa==='tests/auth.setup.ts') &&
+        fs.lstatSync(absPath,{throwIfNoEntry:false})?.isFile() && fs.realpathSync(absPath)===absPath &&
+        crypto.createHash('sha256').update(fs.readFileSync(absPath)).digest('hex')===initial[relInsideQa]) continue;
 
     // 1. Check protected file path regardless of extension or non-ASCII parent path
     if (isProtectedDiffPath(relInsideQa, cfg.governance?.protected) && !canWaive('protected-file')) {

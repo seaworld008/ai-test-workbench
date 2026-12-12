@@ -1,0 +1,33 @@
+name: Project autonomous tests
+on:
+  pull_request:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  autonomous:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      # Start a disposable local application here if it cannot be inferred.
+      - name: PR verification without model credentials
+        if: github.event_name == 'pull_request'
+        run: npx --yes ai-test-workbench@6.9.13 auto run --target . --json
+      - name: Full regression on trusted default branch
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        env:
+          AITEST_AI_BASE_URL: ${{ vars.AITEST_AI_BASE_URL }}
+          AITEST_AI_MODEL: ${{ vars.AITEST_AI_MODEL }}
+          AITEST_AI_API_KEY: ${{ secrets.AITEST_AI_API_KEY }}
+        run: npx --yes ai-test-workbench@6.9.13 auto run --full --target . --json

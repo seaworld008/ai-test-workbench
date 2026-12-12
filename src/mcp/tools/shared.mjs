@@ -73,6 +73,7 @@ export function pushBool(arr, flag, val) {
 
 /**
  * @typedef {{
+ *   roots?: string[],
  *   jobManager: any,
  *   sessionId: string,
  *   target: string | null,

@@ -176,6 +176,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
   const seenEndpointKeys = new Set();
   /** @type {Map<string, number>} */
   let routeApiCounts = new Map();
+  const operations = new Set();
   /** @type {Set<string>} */
   const seenAnomalyKeys = new Set();
   let routeUnauthorized = false;
@@ -247,16 +248,19 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
           capturedPathname = cleanEp;
         }
         const jsonTask = Promise.resolve(res.json())
-          .then((/** @type {any} */ body) => {
-            if (Array.isArray(topology.jsonCaptures) && topology.jsonCaptures.length < 60 && status >= 200 && status < 300) {
+          .then(async (/** @type {any} */ body) => {
+            const envErr = detectEnvelopeBusinessError(status, body);
+            if (!envErr.isError && Array.isArray(topology.jsonCaptures) && topology.jsonCaptures.length < 60 && status >= 200 && status < 300) {
+              // Only authentication requirements survive capture. Never serialize credential values.
+              const headers = await res.request().allHeaders().catch(()=>null);
               topology.jsonCaptures.push({
+                sessionRequired: Boolean(headers?.cookie),
                 method: capturedMethod,
                 pathname: capturedPathname,
                 status,
-                sample: body,
+                sample: body, replayable: Boolean(headers && !headers.authorization) && new URL(url).origin === new URL(safety.baseURL).origin && !new URL(url).search,
               });
             }
-            const envErr = detectEnvelopeBusinessError(status, body);
             if (envErr.isError) {
               if ((envErr.code === 401 || envErr.code === 403) && capturedRoute === activeRouteLabel) {
                 routeUnauthorized = true;
@@ -279,6 +283,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
           });
         pendingJsonChecks.add(jsonTask);
       }
+      operations.add(res.request().method().toUpperCase() + ' ' + new URL(url).pathname);
       if (res.request().method().toUpperCase() === 'GET') {
         let pathnameOnly = cleanEp;
         try {
@@ -305,6 +310,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
     beginRoute(routeLabel) {
       activeRouteLabel = routeLabel;
       routeApiCounts = new Map();
+      operations.clear();
       routeUnauthorized = false;
       routePageErrors = [];
       routeConsoleErrors = [];
@@ -322,6 +328,7 @@ export async function attachExploreObservers({ context, safety, guardConfig, ses
     isRouteUnauthorized() {
       return routeUnauthorized;
     },
+    operations: () => [...operations].slice(0, 100),
     getRouteApiCounts() {
       return routeApiCounts;
     },

@@ -1,0 +1,38 @@
+name: Nightly autonomous verification
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autonomy-nightly
+  cancel-in-progress: false
+
+jobs:
+  campus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - run: npm ci --no-fund --no-audit
+      - working-directory: templates/playwright-qa
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install chromium
+          # Hosted runners normally have the shared libraries. Probe first so unrelated apt sources are not required.
+          probe='require("playwright").chromium.launch().then(browser => browser.close()).catch(err => {console.error(err);process.exit(1)})'
+          if ! node -e "$probe"; then
+            npx playwright install-deps chromium
+            node -e "$probe"
+          fi
+      - run: npm run test:autonomy
+      - run: npm run bench:autonomy
+      - run: npm run demo:verify

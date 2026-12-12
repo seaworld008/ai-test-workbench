@@ -27,6 +27,11 @@ export const VERIFICATION_TOOLS = [
       properties: {
         target: { type: 'string', description: 'Target repository or QA directory' },
         base: { type: 'string', description: 'Optional explicit Git base ref (default: merge-base or HEAD~1)' },
+        autonomous: {type:'boolean',description:'Discover, plan, generate, verify and learn in one cycle.'},
+        continuous: {type:'boolean',description:'Start a persistent local project worker, requires autonomous.'},
+        plan: {type:'object', description:'Host agent priority order over numbered actions; can expand scope only.',
+          properties:{priority:{type:'array',items:{type:'integer',minimum:0}},strategy:{type:'string',enum:['full','impact','explore']}},
+          required:['priority','strategy'],additionalProperties:false},
         mode: { type: 'string', enum: ['impact', 'full', 'smoke', 'e2e', 'api', 'parity'], description: 'Selection scope (default: impact; use parity with baselineUrl for dual-target oracle)' },
         baseUrl: { type: 'string', description: 'Target application base URL override' },
         baselineUrl: { type: 'string', description: 'Optional allowlisted Baseline service URL to enforce differential parity oracle alongside tests' },
@@ -51,9 +56,18 @@ export const VERIFICATION_TOOLS = [
       gates: { type: 'object' },
       failures: { type: 'array' },
     },
+    validateExtra:a=>a.autonomous && (a.allowMutation || a.allowOfflineSmoke || a.baselineUrl || a.corpus || a.mode && !['impact','full'].includes(a.mode)) ?
+      ['Autonomous mode requires a live target and its own isolation checks.'] : (a.continuous||a.plan) && !a.autonomous?['Set autonomous=true.']:[],
     resourceSuffix: 'verdict-summary',
     isReadOnly: () => false,
     buildCliArgs: (args, target, lang) => {
+      if (args.autonomous) {
+        const auto=['auto',args.continuous?'start':'run','--json','--lang='+lang];
+        for (const [flag,val] of Object.entries({target,'qa-dir':args.qaDir,'base-url':args.baseUrl,base:args.base,'budget-ms':args.budgetMs})) pushOpt(auto,'--'+flag,val);
+        if (args.plan) pushOpt(auto,'--plan',JSON.stringify(args.plan));
+        pushBool(auto,'--full',args.mode==='full');
+        return auto;
+      }
       const a = ['verify-change', '--json', `--lang=${lang}`];
       pushOpt(a, '--target', target);
       pushOpt(a, '--qa-dir', args.qaDir);

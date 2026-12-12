@@ -1,8 +1,10 @@
-# AI Test Workbench — AI Agent 优先接入与首次使用指南 (v6.9.12)
+# AI Test Workbench — AI Agent 优先接入与首次使用指南 (v6.9.13)
+
+收到自主测试目标后，调用 `aitest_verify_change(target=".", autonomous=true)`，或运行 `aitw auto run --target . --json`。持续任务使用 `continuous=true`。核对 `data.ai.mode`、`coverageGaps`、实际执行数和判决。保留失败证据，依赖未就绪时继续执行其他独立任务。
 
 > [English Version](./ai-agent-quickstart.en.md) · [中文操作规范 AGENTS.md](../AGENTS.md) · [MCP 协议参考](../skills/ai-test-workbench/references/mcp-server-protocol.md)
 
-`ai-test-workbench` v6.9.12 内置 **零依赖原生全协议 MCP 服务端**，兼容所有主流 AI 编码 Agent 与全部 MCP 传输及协议版本：
+`ai-test-workbench` v6.9.13 内置 **零依赖原生全协议 MCP 服务端**，兼容所有主流 AI 编码 Agent 与全部 MCP 传输及协议版本：
 
 - **传输模式**：`stdio`（默认）、`Streamable HTTP`（`/mcp`）、`Legacy HTTP+SSE`（`/sse` + `/messages`）。
 - **协议协商**：完整支持 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`。
@@ -15,7 +17,7 @@
 macOS 或 Linux：
 
 ```sh
-curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.sh -o install.sh
+curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.13/install.sh -o install.sh
 sh install.sh
 sh install.sh run --target . --suite smoke --audit
 ```
@@ -23,7 +25,7 @@ sh install.sh run --target . --suite smoke --audit
 Windows PowerShell：
 
 ```powershell
-curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.12/install.ps1 -o install.ps1
+curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.13/install.ps1 -o install.ps1
 .\install.ps1
 .\install.ps1 run --target . --suite smoke --audit
 ```
@@ -31,8 +33,8 @@ curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/
 已有 Node.js 22.12+ 和 npm 的用户也可以直接运行：
 
 ```sh
-npx --yes ai-test-workbench@6.9.12 setup --target .
-npx --yes ai-test-workbench@6.9.12 run --target . --suite smoke --audit
+npx --yes ai-test-workbench@6.9.13 setup --target .
+npx --yes ai-test-workbench@6.9.13 run --target . --suite smoke --audit
 ```
 
 安装完成后，在**业务仓库根目录**启动 Codex，并按客户端提示信任项目，即可发现四个本地 MCP 服务、工作台技能和三个官方 Playwright Agent。原有 `qa/` 启动方式仍可用。安装结果会列出保留的自定义条目。CLI 可独立执行 UI 测试。冒烟测试验证本机工作台，业务 E2E 需要宿主应用、测试环境和业务用例。
@@ -58,7 +60,7 @@ npx --yes ai-test-workbench@6.9.12 run --target . --suite smoke --audit
 ```text
 请对目标系统执行从 0 到 1 的只读探索与深度测试设计：
 1. 如需短信验证码或企业 SSO，请先提醒我在终端运行：
-   `npx ai-test-workbench@6.9.12 auth-login --target . --base-url <测试服URL>`
+   `npx ai-test-workbench@6.9.13 auth-login --target . --base-url <测试服URL>`
 2. 登录态就绪后，调用 `aitest_explore(target=".", baseUrl="<测试服URL>", maxPages=30)`，严格在只读模式下探索全部门户切换器、菜单路由、表格筛选项及异常接口；
 3. 调用 `aitest_map_sync` 融合源代码与运行态生成 `knowledge/SYSTEM_MAP.md`，并读取 `system-overview` 与 `system-map` 资源；
 4. 在 `qa/specs/` 输出按 P0/P1 分层的深度功能测试计划，覆盖空态 0/1 边界、分页一致性、多租户隔离与已发现问题，严禁把线上/测试服原有缺陷当成正确预期。
@@ -84,7 +86,7 @@ npx --yes ai-test-workbench@6.9.12 run --target . --suite smoke --audit
 claude mcp add ai-test-workbench -- node /path/to/ai-test-workbench/tools/aitest.mjs mcp-serve --workspace-root /path/to/your-repo
 
 # 发布到 npm 后如需通过 npx 拉起，请始终锁定精确版本：
-claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.12 ai-test-workbench mcp-serve --target /path/to/your-repo --workspace-root /path/to/your-repo
+claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.13 ai-test-workbench mcp-serve --target /path/to/your-repo --workspace-root /path/to/your-repo
 ```
 
 或直接在项目根目录写入 `.mcp.json`：
@@ -94,7 +96,7 @@ claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.12 ai-te
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -105,7 +107,7 @@ claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.12 ai-te
 ```toml
 [mcp_servers.ai-test-workbench]
 command = "npx"
-args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
+args = ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
 ```
 
 *(也可在目标项目直接运行 `node tools/aitest.mjs mcp add --target . --profile minimal`，自动同时写入 `.mcp.json` 与 `.codex/config.toml`。)*
@@ -119,7 +121,7 @@ args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -133,7 +135,7 @@ args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
     "ai-test-workbench": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -146,7 +148,7 @@ args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
   "mcpServers": {
     "ai-test-workbench": {
       "command": "npx",
-      "args": ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
+      "args": ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
     }
   }
 }
@@ -158,10 +160,10 @@ args = ["--package=ai-test-workbench@6.9.12", "ai-test-workbench", "mcp-serve"]
 
 ```bash
 # 启动双协议 HTTP 服务（默认绑定 127.0.0.1:3847，防 DNS 重绑定校验 Origin）
-npx ai-test-workbench@6.9.12 mcp-serve --transport http --port 3847 --target /path/to/your-repo
+npx ai-test-workbench@6.9.13 mcp-serve --transport http --port 3847 --target /path/to/your-repo
 
 # 如需绑定非回环地址（0.0.0.0），强制要求配置 Bearer Token：
-npx ai-test-workbench@6.9.12 mcp-serve --transport http --host 0.0.0.0 --port 3847 --auth-token "$AITEST_MCP_TOKEN"
+npx ai-test-workbench@6.9.13 mcp-serve --transport http --host 0.0.0.0 --port 3847 --auth-token "$AITEST_MCP_TOKEN"
 ```
 
 客户端连接配置：

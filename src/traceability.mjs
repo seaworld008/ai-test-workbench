@@ -5,6 +5,8 @@ import { resolveQaDirectory } from './agents.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { flattenPlaywrightResults, groupOutcomesBySpecFile } from './core/playwright-results.mjs';
 import { SCHEMA_VERSIONS } from './core/version.mjs';
+import { verifyLedgerBindingInQaDir } from './kernel/gate/ledger-verify.mjs';
+import { computeWorkspaceInputHash } from './kernel/gate/workspace-hash.mjs';
 import { sha256Hex } from './kernel/gate-kernel.mjs';
 
 const REQ_ID_RE = /\b(REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*)\b/g;
@@ -40,7 +42,7 @@ function checkResultsLedgerBinding(qaDir, rawResultsText) {
   try {
     const latest = JSON.parse(fs.readFileSync(latestPath, 'utf8'));
     const candidateRunId = typeof latest?.runId === 'string' && latest.runId.trim() ? latest.runId.trim() : null;
-    if (!candidateRunId) return { runId: null, ledgerBound: false };
+    if (!candidateRunId || !/^[\w-]+$/.test(candidateRunId)) return { runId: null, ledgerBound: false };
     const manifestPath = path.join(qaDir, '.aitest', 'runs', candidateRunId, 'manifest.json');
     if (!fs.existsSync(manifestPath)) return { runId: null, ledgerBound: false };
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -147,6 +149,7 @@ export function buildRequirementTraceMatrix(qaDir) {
   /** @type {string | null} */
   let runId = null;
   let ledgerBound = false;
+  const passedCases = new Set();
 
   // Overlay latest results.json outcomes if present (test-case REQ-xxx first, file-level fallback)
   if (fs.existsSync(resultsPath)) {
@@ -157,6 +160,9 @@ export function buildRequirementTraceMatrix(qaDir) {
       ledgerBound = binding.ledgerBound;
 
       const resultsObj = JSON.parse(rawResultsText);
+      const signed = runId && resultsObj.config?.metadata?.runId===runId &&
+        verifyLedgerBindingInQaDir(qaDir,resultsPath,resultsObj,{expectedRunId:runId,requireT1Mac:true,
+          currentWorktreeHash:computeWorkspaceInputHash(qaDir,path.dirname(qaDir))});
       const flatTests = flattenPlaywrightResults(resultsObj);
       const fileStatus = groupOutcomesBySpecFile(resultsObj);
 
@@ -179,7 +185,7 @@ export function buildRequirementTraceMatrix(qaDir) {
         const caseSt = reqCaseStatus.get(rec.reqId);
         if (caseSt && caseSt.passed + caseSt.failed + caseSt.flaky > 0) {
           if (caseSt.failed > 0 || caseSt.flaky > 0) rec.status = 'failed';
-          else if (caseSt.passed > 0) rec.status = 'passed';
+          else if (caseSt.passed > 0 && !caseSt.skipped) { rec.status = 'passed'; if (signed && signed.ok && signed.trustTier==='T1') passedCases.add(rec.reqId); }
           continue;
         }
         let anyFail = false;
@@ -210,7 +216,9 @@ export function buildRequirementTraceMatrix(qaDir) {
     totalRequirements: allReqs.length,
     coveredRequirements: coveredReqs.length,
     uncoveredRequirements: uncoveredReqs,
-    coveragePct: allReqs.length > 0 ? Math.round((coveredReqs.length / allReqs.length) * 100) : 100,
+    coverageAvailable: allReqs.length > 0, executedPassingRequirements: passedCases.size,
+    executionCoveragePct: allReqs.length ? Math.round(1000 * passedCases.size / allReqs.length) / 10 : null,
+    coveragePct: allReqs.length > 0 ? Math.round((coveredReqs.length / allReqs.length) * 100) : 0,
     orphanSpecFiles: orphanTests,
     requirements: allReqs,
   };

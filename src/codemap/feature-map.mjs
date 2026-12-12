@@ -237,6 +237,8 @@ export function buildFeatureMap(input) {
       controllerFile: file,
       apiCount: apis.length,
       writeApiCount: writeCount,
+      operationCoverage: { linked: operations.filter(o => o.tested).length, total: operations.length,
+        missing: operations.filter(o => !o.tested).map(o => o.api).slice(0,MAX_OPS) },
       operations: operations.slice(0, MAX_OPS),
       tables: tableInfos.slice(0, MAX_TABLES),
       writeTables: [...writeTables].sort().slice(0, MAX_TABLES),
@@ -316,7 +318,7 @@ export function buildFeatureMap(input) {
     untestedP0: features.filter((f) => !f.tested && f.criticality.tier === 'P0').length,
     untestedP1: features.filter((f) => !f.tested && f.criticality.tier === 'P1').length,
   };
-  const contentFingerprint = crypto.createHash('sha256').update(JSON.stringify(features.map((f) => [f.id, f.name, f.apiCount, f.criticality.score, f.tested, f.tables.length]))).digest('hex');
+  const contentFingerprint = crypto.createHash('sha256').update(JSON.stringify(features)).digest('hex');
   return {
     schemaVersion: SCHEMA_VERSIONS.featureMap,
     generatedAt: nowIso,

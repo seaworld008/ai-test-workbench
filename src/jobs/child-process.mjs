@@ -43,6 +43,13 @@ export function runJobChild(spec, jobRecord, maxOutputBytes, signal) {
     const cmdArgs = spec.customCommand ? spec.customCommand.args : [AITEST_BIN, ...spec.cliArgs];
 
     const env = buildSafeChildEnv(process.env, spec.customCommand ? undefined : resultFilePath);
+    // These are controller-only inputs. Target and Playwright subprocesses use separate allowlists.
+    if (!spec.customCommand && spec.cliArgs?.[0]==='auto') {
+      for (const key of ['AITEST_AI_BASE_URL','AITEST_AI_MODEL','AITEST_AI_FORMAT','AITEST_AI_API_KEY','AITEST_PG_SERVICE','PGSERVICEFILE',
+        'AITEST_MYSQL_LOGIN_PATH','AITEST_MYSQL_DATABASE','AITEST_SANDBOX_URL','AITEST_SANDBOX_TOKEN']) {
+        if (process.env[key]) env[key]=process.env[key];
+      }
+    }
     delete env.AITEST_INTERNAL_ATLAS_ROOTS;
     if (!spec.customCommand && spec.atlasRoots) env.AITEST_INTERNAL_ATLAS_ROOTS = JSON.stringify(spec.atlasRoots);
     const child = spawn(cmd, cmdArgs, {
