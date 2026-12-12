@@ -23,6 +23,32 @@ async function healthy(url) {
   }
 }
 
+/** Split literal arguments, retaining quoted paths and empty arguments without invoking a shell.
+ * @param {string} text */
+export function startupArgv(text) {
+  const args = [];
+  let token = '',
+    quote = '',
+    started = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!quote && /\s/.test(ch)) {
+      if (started) args.push(token);
+      token = '';
+      started = false;
+      continue;
+    }
+    started = true;
+    if (ch === quote) quote = '';
+    else if (!quote && (ch === "'" || ch === '"')) quote = ch;
+    else if (ch === '\\' && quote !== "'" && (text[i + 1] === '"' || (!quote && /\s/.test(text[i + 1] || '')))) token += text[++i];
+    else token += ch;
+  }
+  if (quote || (!started && !args.length)) throw Error('Invalid server command quoting');
+  if (started) args.push(token);
+  return args;
+}
+
 /** Run only validated loopback startup commands, with no model-supplied command strings.
  * @param {string} target @param {string} url @param {any} runtime @param {AbortSignal} signal */
 export async function ensureServer(target, url, runtime, signal) {
@@ -31,7 +57,7 @@ export async function ensureServer(target, url, runtime, signal) {
   if (health.origin !== new URL(url).origin) throw Error('Invalid health origin');
   if (await healthy(health.href)) return () => {};
   if (!ws || !isLoopbackHttpUrl(url) || new URL(ws.url).origin !== health.origin) throw Error('Server unreachable');
-  const [cmd, ...args] = String(ws.command).trim().split(/\s+/);
+  const [cmd, ...args] = startupArgv(String(ws.command));
   if (!['npm', 'yarn', 'pnpm', 'node', 'bun', 'python', 'python3', 'go'].includes(cmd)) throw Error('Unsupported startup command');
   const configured = validateWebServerEnv(ws.env);
   if (!configured.ok) throw Error(configured.errors.join(' '));

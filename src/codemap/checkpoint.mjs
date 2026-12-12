@@ -41,7 +41,7 @@ export function qaInputs(qa) {
   // Reconciliation and artifact errors are outputs, written after map sync.
   const topology = readRecord(path.join(qa, 'reports/system-topology.json'));
   if (topology) {
-    const { reconciliation, artifactErrors, ...observed } = topology;
+    const { reconciliation, artifactErrors, snapshotId, exploredAt, waitNotes, ...observed } = topology;
     hash.update(JSON.stringify(observed));
   }
   return hash.digest('hex');

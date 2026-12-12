@@ -9,8 +9,8 @@ import { discoverCases, renderCase, stageCases } from '../../src/autonomy/cases.
 import { decide, learn } from '../../src/autonomy/planner.mjs';
 import { repairLocator } from '../../src/autonomy/repair.mjs';
 import { metadataSnapshot } from '../../src/autonomy/metadata.mjs';
-import { sandboxLease, ensureServer } from '../../src/autonomy/runtime.mjs';
-import { mapReadiness } from '../../src/codemap/checkpoint.mjs';
+import { sandboxLease, ensureServer, startupArgv } from '../../src/autonomy/runtime.mjs';
+import { mapReadiness, qaInputs } from '../../src/codemap/checkpoint.mjs';
 import { relatedOperations, resolveRelations } from '../../src/codemap/lineage.mjs';
 import { computeBlastRadius, syncLivingCodeMap } from '../../src/codemap.mjs';
 import { buildRequirementTraceMatrix } from '../../src/traceability.mjs';
@@ -189,9 +189,14 @@ test('autonomous loopback startup preserves validated app settings and rejects u
   const port = probe.address().port;
   await new Promise((resolve) => probe.close(resolve));
   const url = 'http://127.0.0.1:' + port;
-  const ws = { command: 'node server.mjs', url, timeoutMs: 10000, env: { PORT: port, APP_PORT: port, VITE_PROJECT: 'orders' } };
+  const ws = {
+    command: 'node "server file.mjs"',
+    url,
+    timeoutMs: 10000,
+    env: { PORT: port, APP_PORT: port, VITE_PROJECT: 'orders' },
+  };
   fs.writeFileSync(
-    path.join(root, 'server.mjs'),
+    path.join(root, 'server file.mjs'),
     `import http from 'node:http';
 if (process.env.PORT !== process.env.APP_PORT || process.env.VITE_PROJECT !== 'orders' || process.env.AITEST_AI_API_KEY) process.exit(2);
 http.createServer((req,res)=>res.end('ready')).listen(Number(process.env.PORT),'127.0.0.1');`
@@ -204,4 +209,28 @@ http.createServer((req,res)=>res.end('ready')).listen(Number(process.env.PORT),'
   } finally {
     close();
   }
+});
+
+test('startup handles literal arguments without expansion', () => {
+  assert.deepEqual(startupArgv('node \'main file.mjs\' --host="local app" ""'), ['node', 'main file.mjs', '--host=local app', '']);
+  assert.deepEqual(startupArgv('node "C:\\app\\entry file.js"'), ['node', 'C:\\app\\entry file.js']);
+  assert.throws(() => startupArgv('node "broken.js'), /quoting/);
+});
+test('new observation ids do not invalidate identical topology, operation changes do', (t) => {
+  const { qa } = fixture(t);
+  fs.mkdirSync(path.join(qa, 'reports'));
+  const observe = (snapshotId, method) => {
+    fs.writeFileSync(
+      path.join(qa, 'reports/system-topology.json'),
+      JSON.stringify({
+        snapshotId,
+        exploredAt: snapshotId,
+        waitNotes: [snapshotId],
+        pages: [{ route: '/orders', observedOperations: [method + ' /orders'] }],
+      })
+    );
+    return qaInputs(qa);
+  };
+  assert.equal(observe('a', 'GET'), observe('b', 'GET'));
+  assert.notEqual(observe('b', 'GET'), observe('c', 'POST'));
 });

@@ -131,7 +131,13 @@ jobs:
           if [ -f "${INPUT_QA_DIR}/package-lock.json" ]; then
             cd "${INPUT_QA_DIR}"
             npm ci --no-audit --no-fund
-            npx playwright install --with-deps chromium
+            npx playwright install chromium
+            # Hosted runners normally have the shared libraries. Probe first so unrelated apt sources are not required.
+            probe='require("playwright").chromium.launch().then(browser => browser.close()).catch(err => {console.error(err);process.exit(1)})'
+            if ! node -e "$probe"; then
+              npx playwright install-deps chromium
+              node -e "$probe"
+            fi
           fi
 
       - name: Prepare ephemeral workspace when self-bootstrapping template

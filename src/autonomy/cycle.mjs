@@ -225,8 +225,16 @@ export async function runCycle(opts) {
       throw e;
     }
     report.trialPassed = trial;
-    if (staged.added.length) await syncLivingCodeMap(qa, mapOptions);
-    const fresh = mapReadiness(qa, repos);
+    let fresh = mapReadiness(qa, repos);
+    if (staged.added.length || fresh.status !== 'fresh') {
+      try {
+        await syncLivingCodeMap(qa, mapOptions);
+        fresh = mapReadiness(qa, repos);
+      } catch {
+        report.coverageGaps.push({ kind: 'refresh-failed' });
+        fresh = { ...fresh, status: 'unknown' };
+      }
+    }
     report.freshness = fresh.status;
     const full =
       opts.full ||
