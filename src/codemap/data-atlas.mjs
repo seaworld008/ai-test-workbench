@@ -1,7 +1,7 @@
 // @ts-check
 import crypto from 'node:crypto';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
-import { resolveRelations } from './lineage.mjs';
+import { resolveRelations, statementJoins } from './lineage.mjs';
 import { classifyTableActivityRole, extractShardingBase } from './data-extractor.mjs';
 
 const MAX_HISTORY_ENTRIES = 30;
@@ -310,16 +310,7 @@ export function buildLivingDataAtlas(input) {
       addRel({ fromTable: ent.table, toTable: ent.shardingBase, foreignKey: '', type: 'SHARD_OF', file: ent.codeFiles[0] || '' });
     }
   }
-  for (const link of sourceIndex?.mybatisXmlLinks || []) {
-    for (const statement of link.statements || []) {
-    const tbls = [...new Set((statement.tables || []).filter(Boolean))];
-    if (tbls.length >= 2) {
-      for (let i = 1; i < Math.min(tbls.length, 6); i += 1) {
-        addRel({ fromTable: String(tbls[0]), toTable: String(tbls[i]), foreignKey: '', type: 'MYBATIS_JOIN', file: link.file || '', statement: statement.id });
-      }
-    }
-  }
-  }
+  for (const edge of statementJoins(sourceIndex?.mybatisXmlLinks || [])) addRel(edge);
   const byPhpSuffix = new Map();
   for (const e of finalEntities) {
     if (e.system === 'PHP' && lc(e.table).includes('_')) {

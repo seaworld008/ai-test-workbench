@@ -180,12 +180,14 @@ export async function bootstrapWorkspaceCore(options = {}) {
   }
 
   // Install Playwright dependencies & Chromium if needed
+  const installEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(?:AITEST_(?:AI_|SANDBOX_|HMAC_|MCP_|RESULT_FILE)|E2E_|ACTIONS_ID_TOKEN_|GITHUB_TOKEN|GH_TOKEN)/i.test(key)));
   let depsReady = Boolean(resolvePlaywrightCli(qaDir));
   if (!depsReady && !options.skipInstall) {
     const hasLock = fs.existsSync(path.join(qaDir, 'package-lock.json'));
     const npmRes = await runNpm(
       hasLock ? ['ci', '--include=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--no-audit', '--no-fund'],
-      { cwd: qaDir, inheritStdio: false }
+      { cwd: qaDir, inheritStdio: false, env:installEnv, timeoutMs:180000 }
     );
     if (npmRes.code !== 0) {
       return {
@@ -203,7 +205,7 @@ export async function bootstrapWorkspaceCore(options = {}) {
   }
 
   if (depsReady && !options.skipInstall && !options.skipBrowser) {
-    const brRes = await runPlaywright(qaDir, ['install', 'chromium'], { inheritStdio: false });
+    const brRes = await runPlaywright(qaDir, ['install', 'chromium'], { inheritStdio: false, env:installEnv, timeoutMs:180000 });
     if (brRes.code !== 0) {
       return {
         ok: false,

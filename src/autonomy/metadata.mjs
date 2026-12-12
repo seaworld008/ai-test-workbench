@@ -30,46 +30,84 @@ LEFT JOIN information_schema.key_column_usage k ON k.table_schema=c.table_schema
 WHERE c.table_schema=DATABASE() ORDER BY c.table_name,c.ordinal_position,s.index_name,k.referenced_table_name LIMIT 50001`;
 
 /** @param {string} text @param {string} system */
-export function metadataSnapshot(text,system) {
+export function metadataSnapshot(text, system) {
   const rows = text.trim().split(/\r?\n/);
-  if (!text.trim() || rows.length>50000) throw new Error('Metadata empty or over budget');
-  const tables = new Map(), columns = new Map(), indexes = new Map(), relations = new Map();
+  if (!text.trim() || rows.length > 50000) throw new Error('Metadata empty or over budget');
+  const tables = new Map(),
+    columns = new Map(),
+    indexes = new Map(),
+    relations = new Map();
   for (const line of rows) {
     const r = JSON.parse(line);
-    for (const name of [r.schema,r.table,r.column,r.type]) {
-      if (typeof name !== 'string' || !name || name.length > 160 || /[<>\x00-\x1f]/.test(name)) throw new Error('Invalid catalog identifier');
+    for (const name of [r.schema, r.table, r.column, r.type]) {
+      if (typeof name !== 'string' || !name || name.length > 160 || /[<>\x00-\x1f]/.test(name))
+        throw new Error('Invalid catalog identifier');
     }
-    const key = JSON.stringify([r.schema,r.table]);
-    const col = {TABLE_SCHEMA:r.schema,TABLE_NAME:r.table,COLUMN_NAME:r.column};
-    tables.set(key, {TABLE_SCHEMA:r.schema,TABLE_NAME:r.table});
-    columns.set(key+r.column,{...col,DATA_TYPE:r.type});
-    if (r.index) indexes.set(JSON.stringify([key,r.column,r.index]), {...col,INDEX_NAME:r.primary?'PRIMARY':r.index,SEQ_IN_INDEX:r.position});
+    const key = JSON.stringify([r.schema, r.table]);
+    const col = { TABLE_SCHEMA: r.schema, TABLE_NAME: r.table, COLUMN_NAME: r.column };
+    tables.set(key, { TABLE_SCHEMA: r.schema, TABLE_NAME: r.table });
+    columns.set(key + r.column, { ...col, DATA_TYPE: r.type });
+    if (r.index)
+      indexes.set(JSON.stringify([key, r.column, r.index]), {
+        ...col,
+        INDEX_NAME: r.primary ? 'PRIMARY' : r.index,
+        SEQ_IN_INDEX: r.position,
+      });
     if (r.target) {
-      const rel = {fromSchema:r.schema,fromTable:r.table,foreignKey:r.column,toSchema:r.targetSchema,toTable:r.target,
-        toColumn:r.targetColumn,type:'FOREIGN_KEY',file:'information_schema'};
-      relations.set(JSON.stringify(rel),rel);
+      const rel = {
+        fromSchema: r.schema,
+        fromTable: r.table,
+        foreignKey: r.column,
+        toSchema: r.targetSchema,
+        toTable: r.target,
+        toColumn: r.targetColumn,
+        type: 'FOREIGN_KEY',
+        file: 'information_schema',
+      };
+      relations.set(JSON.stringify(rel), rel);
     }
   }
-  return {system,tables:[...tables.values()],columns:[...columns.values()],indexes:[...indexes.values()],relations:[...relations.values()]};
+  return {
+    system,
+    tables: [...tables.values()],
+    columns: [...columns.values()],
+    indexes: [...indexes.values()],
+    relations: [...relations.values()],
+  };
 }
 
 /** @param {string} dir @param {NodeJS.ProcessEnv} [env] */
-export function collectMetadata(dir,env=process.env) {
+export function collectMetadata(dir, env = process.env) {
   const pg = env.AITEST_PG_SERVICE;
   const profile = pg || env.AITEST_MYSQL_LOGIN_PATH;
-  if (!profile) return {status:'offline'};
+  if (!profile) return { status: 'offline' };
   const db = env.AITEST_MYSQL_DATABASE;
-  if (![profile,...(!pg?[db]:[])].every(v=>v && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$/.test(v))) return {status:'invalid-profile'};
-  const args = pg ? ['-X','-w','-qAt','-v','ON_ERROR_STOP=1','-c',postgres]
-    : ['--login-path='+profile,'--database='+db,'--batch','--skip-column-names','--raw','-e',mysql];
-  const res = spawnSync(pg?'psql':'mysql',args,{encoding:'utf8',timeout:15000,maxBuffer:16*1024*1024,
-    env:{PATH:env.PATH,HOME:env.HOME,SystemRoot:env.SystemRoot,APPDATA:env.APPDATA,
-      PGSERVICE:pg,PGSERVICEFILE:env.PGSERVICEFILE,PGOPTIONS:'-c default_transaction_read_only=on'}});
+  if (![profile, ...(!pg ? [db] : [])].every((v) => v && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$/.test(v)))
+    return { status: 'invalid-profile' };
+  const args = pg
+    ? ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-c', postgres]
+    : ['--login-path=' + profile, '--database=' + db, '--batch', '--skip-column-names', '--raw', '-e', mysql];
+  const res = spawnSync(pg ? 'psql' : 'mysql', args, {
+    encoding: 'utf8',
+    timeout: 15000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: {
+      PATH: env.PATH,
+      HOME: env.HOME,
+      SystemRoot: env.SystemRoot,
+      APPDATA: env.APPDATA,
+      PGSERVICE: pg,
+      PGSERVICEFILE: env.PGSERVICEFILE,
+      PGOPTIONS: '-c default_transaction_read_only=on',
+    },
+  });
   try {
-    if (res.status !== 0) return {status:'unavailable'};
-    const snapshot = metadataSnapshot(res.stdout,pg?'PostgreSQL':'MySQL');
-    const schemaPath = path.join(dir,'catalog.json');
-    replaceFile(schemaPath,JSON.stringify(snapshot));
-    return {status:'synced',schemaPath,tables:snapshot.tables.length};
-  } catch { return {status:'invalid-or-incomplete'}; }
+    if (res.status !== 0) return { status: 'unavailable' };
+    const snapshot = metadataSnapshot(res.stdout, pg ? 'PostgreSQL' : 'MySQL');
+    const schemaPath = path.join(dir, 'catalog.json');
+    replaceFile(schemaPath, JSON.stringify(snapshot));
+    return { status: 'synced', schemaPath, tables: snapshot.tables.length };
+  } catch {
+    return { status: 'invalid-or-incomplete' };
+  }
 }

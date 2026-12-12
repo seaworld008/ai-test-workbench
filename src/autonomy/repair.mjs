@@ -7,50 +7,64 @@ import { replaceFile } from '../codemap/checkpoint.mjs';
 
 /** Preserve both target identity and every assertion. Never guess a different label or business value.
  * @param {string} source @param {number} line */
-export function repairLocator(source,line) {
+export function repairLocator(source, line) {
   const lines = source.split('\n');
-  const current = lines[line-1];
+  const current = lines[line - 1];
   if (!current || !/\.(click|fill|check|selectOption)\(/.test(current) || /expect\(/.test(current)) return null;
   const updated = current.replace(/page\.locator\((['"])#([a-zA-Z][\w-]*)\1\)/, "page.getByTestId('$2')");
-  if (updated===current) return null;
-  lines[line-1]=updated;
+  if (updated === current) return null;
+  lines[line - 1] = updated;
   return lines.join('\n');
 }
 
 /** @param {string} qa @param {any} verdict @param {string} baseUrl */
-export async function handleFailures(qa,verdict,baseUrl,reportOnly=false) {
+export async function handleFailures(qa, verdict, baseUrl, reportOnly = false) {
   const actions = [];
   /** @type {Array<()=>void>} */ const undo = [];
   const seen = new Set();
-  for (const f of (verdict.failures||[]).slice(0,20)) {
+  for (const f of (verdict.failures || []).slice(0, 20)) {
     if (!f.testId || seen.has(f.testId)) continue;
     seen.add(f.testId);
-    const begun = beginHealSession(qa,{testId:f.testId});
+    const begun = beginHealSession(qa, { testId: f.testId });
     const s = begun.session;
     if (!begun.ok || !s) continue;
-    const file = path.resolve(qa,s.specFile);
-    let conclusion = s.categoryCode==='C'?'defect':s.categoryCode==='D'?'clarification-needed':'blocked';
+    const file = path.resolve(qa, s.specFile);
+    let conclusion = s.categoryCode === 'C' ? 'defect' : s.categoryCode === 'D' ? 'clarification-needed' : 'blocked';
     try {
-      if (!reportOnly && s.repairPermitted && s.categoryCode==='A' && isPathWithinRoot(file,path.join(qa,'tests')) &&
-          fs.lstatSync(file).isFile() && /\.spec\.[jt]s$/.test(file)) {
-        const before = fs.readFileSync(file,'utf8');
-        const after = repairLocator(before,s.line);
+      if (
+        !reportOnly &&
+        s.repairPermitted &&
+        s.categoryCode === 'A' &&
+        isPathWithinRoot(file, path.join(qa, 'tests')) &&
+        fs.lstatSync(file).isFile() &&
+        /\.spec\.[jt]s$/.test(file)
+      ) {
+        const before = fs.readFileSync(file, 'utf8');
+        const after = repairLocator(before, s.line);
         if (after && !before.includes('@mutation')) {
-          replaceFile(file,after);
-          const restore = () => { if (fs.readFileSync(file,'utf8')===after) replaceFile(file,before); };
+          replaceFile(file, after);
+          const restore = () => {
+            if (fs.readFileSync(file, 'utf8') === after) replaceFile(file, before);
+          };
           try {
-            const result = await attemptHealRepair(qa,{sessionId:s.sessionId,baseUrl});
-            if (result.ok && result.state==='verified' && result.resultsPath) {
-              conclusion='verified';
+            const result = await attemptHealRepair(qa, { sessionId: s.sessionId, baseUrl });
+            if (result.ok && result.state === 'verified' && result.resultsPath) {
+              conclusion = 'verified';
               undo.push(restore);
             }
-          } finally { if (conclusion!=='verified') restore(); }
+          } finally {
+            if (conclusion !== 'verified') restore();
+          }
         }
       }
     } finally {
-      const result = concludeHealSession(qa,{sessionId:s.sessionId,outcome:conclusion,summary:'Autonomous triage, original evidence retained in run '+verdict.runId});
-      actions.push({testId:f.testId,category:s.categoryCode,conclusion,recorded:result.ok});
+      const result = concludeHealSession(qa, {
+        sessionId: s.sessionId,
+        outcome: conclusion,
+        summary: 'Autonomous triage, original evidence retained in run ' + verdict.runId,
+      });
+      actions.push({ testId: f.testId, category: s.categoryCode, conclusion, recorded: result.ok });
     }
   }
-  return {actions, repaired:undo.length, rollback:()=>undo.reverse().forEach(fn=>fn())};
+  return { actions, repaired: undo.length, rollback: () => undo.reverse().forEach((fn) => fn()) };
 }
