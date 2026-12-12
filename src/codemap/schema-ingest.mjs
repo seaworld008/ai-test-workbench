@@ -237,7 +237,12 @@ export function loadSchemaSnapshot(schemaPath) {
     }
   }
   const systems = [...new Set(tables.map((t) => t.system).filter(Boolean))];
-  return { sourcePath: resolved, format, systems, tables, ddlRelations: [], warnings: [] };
+  const ddlRelations = (Array.isArray(parsed.relations) ? parsed.relations : []).slice(0,50000)
+    .filter((/** @type {any} */ r)=>r?.type==='FOREIGN_KEY' && ['fromTable','toTable','foreignKey'].every(k=>typeof r[k]==='string' && r[k]))
+    .map((/** @type {any} */ r)=>({type:'FOREIGN_KEY',file:path.basename(resolved),fromSchema:cleanText(r.fromSchema||'',100),
+      toSchema:cleanText(r.toSchema||'',100),fromTable:cleanText(r.fromTable,120),toTable:cleanText(r.toTable,120),
+      foreignKey:cleanText(r.foreignKey,120),toColumn:cleanText(r.toColumn||'',120)}));
+  return { sourcePath: resolved, format, systems, tables, ddlRelations, warnings: [] };
 }
 
 /**

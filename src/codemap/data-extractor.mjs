@@ -168,7 +168,7 @@ export function extractJavaEnumDetails(relFile, text) {
 export function extractSqlDdlDetails(relFile, text) {
   /** @type {any[]} */
   const dataEntities = [];
-  /** @type {Array<{ fromTable: string, toTable: string, foreignKey: string, type: string, file: string }>} */
+  /** @type {ExtractedRelation[]} */
   const relations = [];
 
   for (const { schema, table, tail, definitions } of scanSqlCreateTables(text)) {
@@ -184,9 +184,9 @@ export function extractSqlDdlDetails(relFile, text) {
     for (const line of definitions) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-      const fkM = trimmed.match(/FOREIGN\s+KEY\s*\([`"']?([a-zA-Z0-9_]+)[`"']?\)\s*REFERENCES\s+(?:[`"']?[a-zA-Z0-9_]+[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+      const fkM = trimmed.match(/FOREIGN\s+KEY\s*\([`"']?([a-zA-Z0-9_]+)[`"']?\)\s*REFERENCES\s+(?:[`"']?([a-zA-Z0-9_]+)[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
       if (fkM) {
-        relations.push({ fromTable: table, toTable: fkM[2], foreignKey: fkM[1], type: 'FOREIGN_KEY', file: relFile });
+        relations.push({ fromTable: table, fromSchema: schema, toSchema: fkM[2] || schema, toTable: fkM[3], foreignKey: fkM[1], type: 'FOREIGN_KEY', file: relFile });
         foreignKeyHints.push(fkM[1]);
         continue;
       }
@@ -204,9 +204,9 @@ export function extractSqlDdlDetails(relFile, text) {
         typeEnd += /^\s+UNSIGNED\b/i.exec(trimmed.slice(typeEnd))?.[0].length || 0;
         const cComM = trimmed.match(/\bCOMMENT\s+['"]([^'"]*)['"]/i);
         columns.push({ name: cName, type: cleanMeta(trimmed.slice(typeStart, typeEnd), 40), comment: cComM ? cleanMeta(cComM[1], 120) : '' });
-        const inlineFk = trimmed.match(/\bREFERENCES\s+(?:[`"']?[a-zA-Z0-9_]+[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        const inlineFk = trimmed.match(/\bREFERENCES\s+(?:[`"']?([a-zA-Z0-9_]+)[`"']?\.)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
         if (inlineFk) {
-          relations.push({ fromTable: table, toTable: inlineFk[1], foreignKey: cName, type: 'FOREIGN_KEY', file: relFile });
+          relations.push({ fromTable: table, fromSchema: schema, toSchema: inlineFk[1] || schema, toTable: inlineFk[2], foreignKey: cName, type: 'FOREIGN_KEY', file: relFile });
           foreignKeyHints.push(cName);
         }
         if (cName === 'tenant_id' || cName === 'school_id') tenantKey = cName;
@@ -257,7 +257,7 @@ export function extractScheduledAnnotations(relFile, text) {
  *   tenantKey?: string | null, softDeleteColumn?: string | null, timeColumns?: string[],
  *   foreignKeyHints?: string[], columns?: ExtractedColumnMeta[], shardingBase?: string | null
  * }} ExtractedDataEntity
- * @typedef {{ fromTable: string, toTable: string, toModel?: string, foreignKey: string, type: string, file: string }} ExtractedRelation
+ * @typedef {{ fromTable: string, toTable: string, fromSchema?: string, toSchema?: string, toModel?: string, foreignKey: string, type: string, file: string }} ExtractedRelation
  * @typedef {{ name: string, dictType: string, system: string, file: string, comment: string, entries: Array<{ code: string, name: string, label: string }>, caveats: string[] }} ExtractedDomainEnum
  * @typedef {{ file: string, className: string, mapperTypes: string[], jobNames: string[], cronExprs: string[] }} ExtractedScheduledJob
  */

@@ -1,4 +1,5 @@
 // @ts-check
+import { runAutoCommand } from '../autonomy/controller.mjs';
 import { runAuditCommand } from '../audit.mjs';
 import { runDiagnoseCommand } from '../diagnose.mjs';
 import { runFlakyCommand } from '../flaky.mjs';
@@ -28,6 +29,12 @@ import { BOOL, STR, STR_MULTI, TARGET_OPTS, makeCommon } from './opts.mjs';
  */
 export const CLI_COMMANDS = {
   ...WORKSPACE_CLI_COMMANDS,
+  auto: {
+    requireTarget:true,
+    options:{...TARGET_OPTS,'base-url':STR,base:STR,'budget-ms':STR,'max-pages':STR,full:BOOL,plan:STR,'job-id':STR},
+    run:(v,pos,lang)=>runAutoCommand({...makeCommon(v,lang),action:pos[0]||'run',baseUrl:v['base-url'],base:v.base,
+      budgetMs:Number(v['budget-ms'])||undefined,maxPages:Number(v['max-pages'])||undefined,full:v.full,plan:v.plan,jobId:v['job-id']}),
+  },
   ...PARITY_CLI_COMMANDS,
   perf: {
     requireTarget: true,

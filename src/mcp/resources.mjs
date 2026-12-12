@@ -283,6 +283,7 @@ export function readMcpResource(uri, ctx = {}) {
     const cm = loadJson(cmPath);
     const gi = loadJson(idxPath);
     const da = loadJson(daPath);
+    const auto = loadJson(path.join(qaDir,'knowledge','autonomy.json'));
     const fm = loadJson(path.join(qaDir, 'knowledge', 'feature-map.json'));
     const cb = loadJson(path.join(qaDir, 'knowledge', 'metrics-cookbook.json'));
     const evo = loadJson(path.join(qaDir, 'knowledge', 'map-evolution.json'));
@@ -325,6 +326,8 @@ export function readMcpResource(uri, ctx = {}) {
           metricsCookbook: cb && !cb._parseError
             ? { present: true, schemaVersion: cb.schemaVersion ?? null, generatedAt: cb.generatedAt ?? null, summary: cb.summary ?? null, recipeIds: (cb.recipes || []).slice(0, 40).map((/** @type {any} */ r) => r.id) }
             : { present: Boolean(cb), parseError: Boolean(cb?._parseError) },
+          autonomy: auto && !auto._parseError ? {runId:auto.runId,flows:Array.isArray(auto.flows)?auto.flows.length:0,
+            coverageGaps:Array.isArray(auto.gaps)?auto.gaps.slice(0,15):[],lastChange:Array.isArray(auto.history)?auto.history.at(-1):null} : null,
           freshness: evo && !evo._parseError
             ? assessMapFreshness(
                 mappedRevisions,

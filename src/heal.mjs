@@ -65,7 +65,7 @@ function inspectAttemptResultsPassed(resultsPath, session) {
  * 4) Layer 0 Governance Lock + Layer 2 Static AST + Layer 3 Full-File AST Semantic Diff Guard
  * 5) Isolated single-spec Playwright re-run (`WB-P0-02`) when `skipRun !== true`
  * @param {string} qaDir
- * @param {{ sessionId?: string, skipRun?: boolean, assumeTestPassed?: boolean, resultsPath?: string }} [options]
+ * @param {{ sessionId?: string, baseUrl?: string, skipRun?: boolean, assumeTestPassed?: boolean, resultsPath?: string }} [options]
  */
 export async function attemptHealRepair(qaDir, options = {}) {
   const loaded = readAndVerifySession(qaDir, options.sessionId);
@@ -199,7 +199,7 @@ export async function attemptHealRepair(qaDir, options = {}) {
     const runRes = await executeSuiteCore({
       target: qaDir,
       suite: session.specFile.includes('/api/') ? 'api' : session.specFile.includes('/smoke/') ? 'smoke' : 'e2e',
-      extraArgs: [session.specFile],
+      extraArgs: [session.specFile], baseUrl:options.baseUrl, allowMutation:false,
       audit: false,
       isolatedResultsPath: attemptResultsAbs,
       skipGlobalLedgerLatest: true,
@@ -207,7 +207,7 @@ export async function attemptHealRepair(qaDir, options = {}) {
     });
     const effectiveResultsAbs = runRes.resultsPath || attemptResultsAbs;
     const inspectedPass = inspectAttemptResultsPassed(effectiveResultsAbs, session);
-    testPassed = Boolean(runRes.ok) && (inspectedPass === null ? true : inspectedPass);
+    testPassed = Boolean(runRes.ok) && inspectedPass === true;
     runId = runRes.runId || null;
     if (fs.existsSync(effectiveResultsAbs)) {
       recordedResultsPath = path.relative(qaDir, effectiveResultsAbs).replace(/\\/g, '/');

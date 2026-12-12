@@ -113,6 +113,8 @@ export const STATEFUL_TOOLS = [
           enum: ['status', 'result', 'cancel'],
           description: 'Job control action: status | result | cancel',
         },
+        target: { type:'string', description:'Project root for persistent auto_ jobs' },
+        qaDir: { type:'string', description:'QA subdirectory for persistent auto_ jobs' },
         jobId: { type: 'string', description: 'Background job ID returned by an async tool call' },
         waitMs: {
           type: 'integer',
@@ -132,7 +134,9 @@ export const STATEFUL_TOOLS = [
     },
     inMemory: true,
     isReadOnly: (args) => args.action !== 'cancel',
+    buildCliArgs: (args,target)=>['auto',args.action==='cancel'?'stop':'status','--json','--target='+target,'--job-id='+args.jobId,...(args.qaDir?['--qa-dir='+args.qaDir]:[])],
     execute: async (args, { jobManager, sessionId, onProgress }) => {
+      if (String(args.jobId).startsWith('auto_')) return null;
       const action = String(args.action);
       if (action === 'status') {
         const status = jobManager.getPublicStatus(args.jobId, sessionId);

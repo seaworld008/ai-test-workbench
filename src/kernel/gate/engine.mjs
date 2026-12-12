@@ -42,6 +42,7 @@ export const GATE_KERNEL_VERSION = WORKBENCH_VERSION;
  *   explicitDiffBase?: boolean;
  *   baselineRef?: string | null;
  *   requireDiff?: boolean;
+ *   acceptInitialScaffold?: boolean;
  *   allowMutation?: boolean;
  *   skipGovernanceCheck?: boolean;
  *   requireT1Mac?: boolean;
@@ -252,6 +253,7 @@ export function runAuditForQaDir(qaDir, options = {}) {
       activeWaivers: waiverCheck.activeWaivers,
       ...(options.baselineRef !== undefined ? { baselineRef: options.baselineRef } : {}),
       explicitBase: explicitDiffBase,
+      acceptInitialScaffold: governanceStatus === 'pass' && !options.skipGovernanceCheck && options.acceptInitialScaffold,
       requireDiff,
       extraRules: effectiveExtraRules,
       productRuleSpecs: verifiedProductRuleSpecs,

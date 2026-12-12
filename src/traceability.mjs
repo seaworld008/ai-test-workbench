@@ -40,7 +40,7 @@ function checkResultsLedgerBinding(qaDir, rawResultsText) {
   try {
     const latest = JSON.parse(fs.readFileSync(latestPath, 'utf8'));
     const candidateRunId = typeof latest?.runId === 'string' && latest.runId.trim() ? latest.runId.trim() : null;
-    if (!candidateRunId) return { runId: null, ledgerBound: false };
+    if (!candidateRunId || !/^[\w-]+$/.test(candidateRunId)) return { runId: null, ledgerBound: false };
     const manifestPath = path.join(qaDir, '.aitest', 'runs', candidateRunId, 'manifest.json');
     if (!fs.existsSync(manifestPath)) return { runId: null, ledgerBound: false };
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -147,6 +147,7 @@ export function buildRequirementTraceMatrix(qaDir) {
   /** @type {string | null} */
   let runId = null;
   let ledgerBound = false;
+  const passedCases = new Set();
 
   // Overlay latest results.json outcomes if present (test-case REQ-xxx first, file-level fallback)
   if (fs.existsSync(resultsPath)) {
@@ -179,7 +180,7 @@ export function buildRequirementTraceMatrix(qaDir) {
         const caseSt = reqCaseStatus.get(rec.reqId);
         if (caseSt && caseSt.passed + caseSt.failed + caseSt.flaky > 0) {
           if (caseSt.failed > 0 || caseSt.flaky > 0) rec.status = 'failed';
-          else if (caseSt.passed > 0) rec.status = 'passed';
+          else if (caseSt.passed > 0 && !caseSt.skipped) { rec.status = 'passed'; if (ledgerBound) passedCases.add(rec.reqId); }
           continue;
         }
         let anyFail = false;
@@ -210,7 +211,9 @@ export function buildRequirementTraceMatrix(qaDir) {
     totalRequirements: allReqs.length,
     coveredRequirements: coveredReqs.length,
     uncoveredRequirements: uncoveredReqs,
-    coveragePct: allReqs.length > 0 ? Math.round((coveredReqs.length / allReqs.length) * 100) : 100,
+    coverageAvailable: allReqs.length > 0, executedPassingRequirements: passedCases.size,
+    executionCoveragePct: allReqs.length ? Math.round(1000 * passedCases.size / allReqs.length) / 10 : null,
+    coveragePct: allReqs.length > 0 ? Math.round((coveredReqs.length / allReqs.length) * 100) : 0,
     orphanSpecFiles: orphanTests,
     requirements: allReqs,
   };

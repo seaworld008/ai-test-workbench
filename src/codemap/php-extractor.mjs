@@ -220,7 +220,7 @@ export function extractPhpEndpointsAndEntities(ctx) {
   const softDeleteColumn = deleteColM ? (deleteColM[1] || null) : hasSoftDeleteTrait ? 'deletetime' : null;
   const readonlyM = stripped.match(/\$readonly\s*=\s*\[([^\]]*)\]/);
   const readonlyCols = readonlyM ? [...readonlyM[1].matchAll(/['"]([a-zA-Z0-9_]+)['"]/g)].map((m) => m[1]) : [];
-  const timeColumns = [createColM?.[1], updateColM?.[1], ...(stripped.match(/\b(?:createtime|updatetime|sign_time|pay_time|login_time|create_time|update_time)\b/g) || [])].filter(Boolean);
+  const timeColumns = [createColM?.[1], updateColM?.[1], ...(stripped.match(/\b(?:createtime|updatetime|sign_time|pay_time|login_time|create_time|update_time)\b/g) || [])].filter(v => typeof v === 'string');
   const tenantKey = readonlyCols.includes('school_id') || /\bschool_id\b/.test(stripped) ? 'school_id' : /\btenant_id\b/.test(stripped) ? 'tenant_id' : null;
 
   if (primaryTable) {

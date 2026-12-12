@@ -203,11 +203,11 @@ export function inferUnionSchemaFromSamples(samples = [], options = {}) {
  * Builds `qa/knowledge/api-schemas.json` + actionable boundary/RBAC/empty-state/encoding-parity test suggestions
  * from all captured 2xx JSON exploration payloads grouped by endpoint (`METHOD /pathname`).
  * @param {string} qaDir
- * @param {Array<{ method: string, pathname: string, status: number, sample: unknown, rawText?: string }>} captures
+ * @param {Array<{ method: string, pathname: string, status: number, sample: unknown, replayable?: boolean, rawText?: string }>} captures
  * @param {Record<string, any>} [topology]
  */
 export function writeInferredApiSchemas(qaDir, captures = [], topology = {}) {
-  /** @type {Map<string, { method: string, pathname: string, status: number, samples: unknown[], rawTexts: string[] }>} */
+  /** @type {Map<string, { method: string, pathname: string, status: number, replayable: boolean, samples: unknown[], rawTexts: string[] }>} */
   const grouped = new Map();
   for (const cap of captures || []) {
     const method = String(cap.method || 'GET').toUpperCase();
@@ -215,10 +215,11 @@ export function writeInferredApiSchemas(qaDir, captures = [], topology = {}) {
     const key = `${method} ${pathname}`;
     if (!grouped.has(key)) {
       if (grouped.size >= MAX_CAPTURED_ENDPOINTS) continue;
-      grouped.set(key, { method, pathname, status: cap.status || 200, samples: [], rawTexts: [] });
+      grouped.set(key, { method, pathname, status: cap.status || 200, replayable: !!cap.replayable, samples: [], rawTexts: [] });
     }
     const bucket = grouped.get(key);
     if (bucket && bucket.samples.length < MAX_UNION_SAMPLES) {
+      bucket.replayable &&= Boolean(cap.replayable);
       bucket.samples.push(cap.sample);
       bucket.rawTexts.push(String(cap.rawText || ''));
     }
@@ -244,6 +245,7 @@ export function writeInferredApiSchemas(qaDir, captures = [], topology = {}) {
       method: bucket.method,
       pathname: bucket.pathname,
       sampleStatus: bucket.status,
+      evidence: 'observed', replayable:bucket.replayable,
       sampleCount: union.sampleCount,
       encodingTraits: union.encodingTraits,
       responseSchema: schema,
@@ -261,7 +263,8 @@ export function writeInferredApiSchemas(qaDir, captures = [], topology = {}) {
             endpoint: key,
             method: 'POST',
             pathname: firstEp,
-            sampleStatus: 201,
+            sampleStatus: null,
+            evidence: 'hypothesis',
             sampleCount: 0,
             encodingTraits: [],
             responseSchema: { type: 'object' },

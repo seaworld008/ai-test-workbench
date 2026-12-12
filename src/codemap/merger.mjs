@@ -47,7 +47,7 @@ export function migrateCodeMapSchema(rawMap) {
  *   nowIso?: string,
  *   sourceIndex?: any,
  *   topology?: any,
- *   specIndex?: Array<{ specFile: string, uiRoutes?: string[], apiPaths: string[] }>,
+ *   specIndex?: Array<{ specFile: string, uiRoutes?: string[], apiPaths: string[], apiMethods?: Record<string,string[]> }>,
  *   resultsJson?: any,
  *   perfReport?: any,
  *   sourceRepos?: string[],
@@ -249,18 +249,21 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     }
     for (const api of sp.apiPaths || []) {
       for (const cand of [api, ...getStrippedApiCandidates(api, gatewayPrefixes)]) {
-        const set = apiToSpecs.get(cand) || new Set();
-        set.add(sp.specFile);
-        apiToSpecs.set(cand, set);
+        for (const method of sp.apiMethods?.[api] || ['ANY']) {
+          const key = method + ' ' + cand;
+          if (!apiToSpecs.has(key)) apiToSpecs.set(key,new Set());
+          apiToSpecs.get(key)?.add(sp.specFile);
+        }
       }
     }
   }
 
   for (const entry of Object.values(routesObj)) {
     const matchedSpecs = new Set(routeToSpecs.get(entry.route) || []);
+    entry.uiSpecs = [...matchedSpecs];
     for (const api of entry.linkedApis) {
       for (const cand of [api, ...getStrippedApiCandidates(api, gatewayPrefixes)]) {
-        for (const sf of apiToSpecs.get(cand) || []) matchedSpecs.add(sf);
+        for (const method of ['ANY','GET','POST','PUT','PATCH','DELETE']) for (const sf of apiToSpecs.get(method+' '+cand) || []) matchedSpecs.add(sf);
       }
     }
     entry.coveringSpecs = [...matchedSpecs];

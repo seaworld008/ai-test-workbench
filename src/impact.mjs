@@ -1,4 +1,7 @@
 // @ts-check
+import { mapReadiness, readRecord } from './codemap/checkpoint.mjs';
+import { impactLinks } from './codemap/lineage.mjs';
+import { isPathWithinRoot } from './mcp/security.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveQaDirectory } from './agents.mjs';
@@ -107,7 +110,7 @@ function extractReqIdsFromFile(absFilePath) {
 /**
  * @typedef {{
  *   mode: 'full' | 'targeted' | 'only-changed', downgraded?: boolean, reason: string, specs: string[],
- *   totalSpecsCount?: number, reductionRatio?: number, why: Array<{ spec: string, via: string }>,
+ *   freshness?: any, evidencePaths?: any[], coverageGaps?: string[], fallbackReason?: string, totalSpecsCount?: number, reductionRatio?: number, why: Array<{ spec: string, via: string }>,
  *   recallEstimate: number | null, useOnlyChanged: boolean, changedFiles: string[], baseRef?: string, graphEngine?: ImpactGraphEngineMeta,
  * }} ImpactResult
  */
@@ -324,7 +327,7 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
 
 /**
  * @param {string} targetDir
- * @param {{ qaDir?: string, base?: string, files?: string[], repos?: string[], repo?: string | string[], diffHunks?: Record<string, Array<{ startLine: number, endLine: number }>> | null }} [options]
+ * @param {{ roots?: string[], qaDir?: string, base?: string, files?: string[], repos?: string[], repo?: string | string[], diffHunks?: Record<string, Array<{ startLine: number, endLine: number }>> | null }} [options]
  * @returns {Promise<ImpactResult>}
  */
 export async function computeImpact(targetDir, options = {}) {
@@ -336,10 +339,31 @@ export async function computeImpact(targetDir, options = {}) {
   const effectiveRepoDir = canonicalFsPath(repoDir) === canonicalFsPath(qaDir) ? path.dirname(qaDir) : repoDir;
   const qaRelPrefix = path.relative(canonicalFsPath(effectiveRepoDir), canonicalFsPath(qaDir)).replace(/\\/g, '/');
 
+  const roots = options.roots || (process.env.AITEST_INTERNAL_ATLAS_ROOTS ? JSON.parse(process.env.AITEST_INTERNAL_ATLAS_ROOTS) : null);
+  if (roots && repos.some(r => !roots.some((/** @type {string} */ root) => isPathWithinRoot(r,root)))) throw new Error('Repo outside workspace');
+  const freshness = mapReadiness(qaDir,repos,roots);
+  const managed = fs.existsSync(path.join(qaDir,'knowledge','map-evolution.json')) || fs.existsSync(path.join(qaDir,'knowledge','sync-state.json'));
+  /** @param {ImpactResult} result */
+  const enrich = (result) => {
+    const specs = listAllSpecFiles(path.join(qaDir,'tests'),qaDir);
+    const totalSpecsCount = specs.length;
+    if (managed && freshness.status !== 'fresh') {
+      return { ...makeFullImpactResult('Map '+freshness.reason+'; refresh before narrowing.',result.changedFiles,[],result.baseRef), totalSpecsCount, freshness, fallbackReason:freshness.reason };
+    }
+    if (!managed) return { ...result, totalSpecsCount, freshness };
+    const view = impactLinks(result.changedFiles, readCodeMapSafe(qaDir), readRecord(path.join(qaDir,'knowledge','data-atlas.json')));
+    const additions = view.candidates.filter(c => specs.includes(c.spec) && !result.specs.includes(c.spec));
+    if (result.mode === 'targeted') {
+      result.specs = [...new Set([...result.specs, ...additions.map(c=>c.spec)])].sort();
+      result.why.push(...additions);
+      result.reductionRatio = result.specs.length / Math.max(1, totalSpecsCount);
+    }
+    return { ...result, totalSpecsCount, freshness, evidencePaths:view.paths.slice(0,40), coverageGaps:view.missing.slice(0,40) };
+  }
   const baseRef = options.base || 'HEAD~1';
   if (Array.isArray(options.files) && options.files.length > 0) {
     const remappedFiles = remapMultiRepoFilePaths(options.files, repos, effectiveRepoDir);
-    return evaluateImpactForFiles(remappedFiles, qaDir, effectiveRepoDir, { canUseOnlyChanged: false, repos, diffHunks: options.diffHunks || null });
+    return enrich(evaluateImpactForFiles(remappedFiles, qaDir, effectiveRepoDir, { canUseOnlyChanged: false, repos, diffHunks: options.diffHunks || null }));
   }
 
   const gitInfo = await collectMultiRepoGitChangedFiles(repos, baseRef, { qaRelPrefix, qaDir });
@@ -351,7 +375,7 @@ export async function computeImpact(targetDir, options = {}) {
     if (hunkRes.ok) diffHunks = hunkRes.hunksByFile;
   }
   const evaluated = evaluateImpactForFiles(gitInfo.files, qaDir, effectiveRepoDir, { canUseOnlyChanged: gitInfo.validBaseRef && repos.length <= 1, repos, diffHunks });
-  return { ...evaluated, baseRef };
+  return enrich({ ...evaluated, baseRef });
 }
 
 /**

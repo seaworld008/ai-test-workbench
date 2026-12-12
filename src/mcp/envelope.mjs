@@ -60,6 +60,10 @@ export function buildBoundedTextPayload(structuredContent) {
   if (Array.isArray(rawData.gateErrors) && rawData.gateErrors.length > 0) {
     compactData.gateErrors = rawData.gateErrors.slice(0, 5);
   }
+  if (rawData.freshness) compactData.freshness = { status:rawData.freshness.status, advice:rawData.freshness.advice };
+  if (rawData.blastResult) compactData.blastResult = { risk:rawData.blastResult.risk, counts:rawData.blastResult.counts,
+    incomplete:rawData.blastResult.incomplete, mustTest:rawData.blastResult.mustTest?.slice(0,3) };
+  for (const key of ['fallbackReason','phase','cycleId','blockerKind','autonomyStatus']) if (rawData[key]) compactData[key] = rawData[key];
   compactData._truncated = true;
 
   const trimmed = JSON.stringify({
@@ -75,7 +79,10 @@ export function buildBoundedTextPayload(structuredContent) {
     ok: structuredContent.ok,
     exitCode: structuredContent.exitCode,
     tool: structuredContent.tool,
-    data: { _truncated: true },
+    summary: structuredContent.summary.slice(0,250),
+    data: { _truncated: true, jobId:rawData.jobId, cycleId:rawData.cycleId, phase:rawData.phase, verdict:rawData.verdict,
+      freshness:rawData.freshness?.status, risk:rawData.blastResult?.risk?.level, blockerKind:rawData.blockerKind },
+    nextRecommendedActions:structuredContent.nextRecommendedActions.slice(0,1).map(a=>a.slice(0,240)),
   });
 }
 

@@ -1,6 +1,7 @@
 // @ts-check
 import crypto from 'node:crypto';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
+import { resolveRelations } from './lineage.mjs';
 import { classifyTableActivityRole, extractShardingBase } from './data-extractor.mjs';
 
 const MAX_HISTORY_ENTRIES = 30;
@@ -134,7 +135,8 @@ export function buildLivingDataAtlas(input) {
   };
 
   for (const st of schemaSnapshot?.tables || []) {
-    const k = fullKey(st.schema, st.table);
+    const key = fullKey(st.schema, st.table);
+    const k = entityMap.has(key) && entityMap.get(key).system !== st.system ? lc(st.system) + ':' + key : key;
     entityMap.set(k, {
       id: k,
       schema: st.schema,
@@ -299,7 +301,7 @@ export function buildLivingDataAtlas(input) {
   const relMap = new Map();
   const addRel = (/** @type {any} */ r) => {
     if (!r.fromTable || !r.toTable || lc(r.fromTable) === lc(r.toTable)) return;
-    const key = `${lc(r.fromTable)}|${lc(r.toTable)}|${lc(r.foreignKey)}|${r.type}`;
+    const key = [r.fromSchema, r.toSchema, r.file, r.statement].join("|") + `${lc(r.fromTable)}|${lc(r.toTable)}|${lc(r.foreignKey)}|${r.type}`;
     if (!relMap.has(key)) relMap.set(key, r);
   };
   for (const r of [...(sourceIndex?.ormRelations || []), ...(schemaSnapshot?.ddlRelations || [])]) addRel(r);
@@ -309,12 +311,14 @@ export function buildLivingDataAtlas(input) {
     }
   }
   for (const link of sourceIndex?.mybatisXmlLinks || []) {
-    const tbls = [...new Set((link.tables || []).filter(Boolean))];
+    for (const statement of link.statements || []) {
+    const tbls = [...new Set((statement.tables || []).filter(Boolean))];
     if (tbls.length >= 2) {
       for (let i = 1; i < Math.min(tbls.length, 6); i += 1) {
-        addRel({ fromTable: String(tbls[0]), toTable: String(tbls[i]), foreignKey: '', type: 'MYBATIS_JOIN', file: link.xmlFile || '' });
+        addRel({ fromTable: String(tbls[0]), toTable: String(tbls[i]), foreignKey: '', type: 'MYBATIS_JOIN', file: link.file || '', statement: statement.id });
       }
     }
+  }
   }
   const byPhpSuffix = new Map();
   for (const e of finalEntities) {
@@ -383,7 +387,7 @@ export function buildLivingDataAtlas(input) {
     });
   }
 
-  const relationships = [...relMap.values()];
+  const relationships = resolveRelations(finalEntities, [...relMap.values()]);
   const schemaDrift = computeSchemaDrift(entityMap, schemaSnapshot, previousAtlas);
   const roleCounts = finalEntities.reduce((acc, e) => {
     acc[e.operationalRole] = (acc[e.operationalRole] || 0) + 1;

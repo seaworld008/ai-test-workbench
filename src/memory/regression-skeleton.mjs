@@ -49,7 +49,7 @@ export function buildRegressionSpecSkeleton(defect) {
   const code =
     target.kind === 'route'
       ? [
-          `import { test, expect } from '../fixtures/base';`,
+          `import { test, expect } from '../../fixtures/base';`,
           '',
           `test('[${defect.defectId}] ${safeTitle} @regression', async ({ page }) => {`,
           `  // Reproduce defect (${defect.defectId}) on ${safeTargetPath} so it FAILS on broken baseline and PASSES after real fix.`,
@@ -59,7 +59,7 @@ export function buildRegressionSpecSkeleton(defect) {
           '',
         ].join('\n')
       : [
-          `import { test, expect } from '../fixtures/base';`,
+          `import { test, expect } from '../../fixtures/base';`,
           '',
           `test('[${defect.defectId}] ${safeTitle} @regression', async ({ request }) => {`,
           `  // Reproduce defect (${defect.defectId}) on ${target.method} ${safeTargetPath} so it FAILS on broken baseline and PASSES after real fix.`,
@@ -71,7 +71,7 @@ export function buildRegressionSpecSkeleton(defect) {
 
   return {
     defectId: defect.defectId,
-    suggestedFile: `tests/regression/${slug}.spec.ts`,
+    suggestedFile: `tests/${target.kind === 'route' ? 'e2e' : 'api'}/regression/${slug}.spec.ts`,
     testTitle: `[${defect.defectId}] ${safeTitle} @regression`,
     sourceSpec: defect.specFile,
     targetPath: safeTargetPath,

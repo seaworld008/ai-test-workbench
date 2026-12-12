@@ -13,6 +13,8 @@ import { redactSecrets } from './core/redact.mjs';
 import { isLoopbackHttpUrl, loadRuntimeConfig } from './core/runtime-config.mjs';
 import { syncQuarantineFromLedger } from './flaky.mjs';
 import { computeImpact } from './impact.mjs';
+import { resolveImpactRepos } from './impact/java-support.mjs';
+import { mapReadiness } from './codemap/checkpoint.mjs';
 import { beginRunLedger, finalizeRunLedger } from './ledger.mjs';
 import { evaluateTargetSafety, loadMergedQaEnv } from './origin-guard.mjs';
 import {
@@ -24,6 +26,22 @@ import {
 } from './runner/env-and-failures.mjs';
 
 export { buildPlaywrightChildEnv, buildSuitePlaywrightArgs, resolveExplicitFileTargets };
+
+// Only write-capable execution paths may rebuild. A failed refresh cannot reuse stale narrowing.
+/** @param {string} target @param {string} qa @param {Record<string,any>} options */
+export async function prepareImpact(target, qa, options) {
+  const repos = resolveImpactRepos(target,qa,options);
+  const before = mapReadiness(qa,repos);
+  if (before.status !== 'fresh') {
+    try { await syncLivingCodeMap(qa,{ refreshStale:true, skipWriteIfUnchanged:true }); }
+    catch {
+      return {mode:/** @type {const} */ ('full'), reason:'Map refresh failed', fallbackReason:'refresh-failed',
+        freshness:before, graphEngine:undefined, specs:[], why:[], changedFiles:[], totalSpecsCount:undefined,
+        baseRef:options.base, coverageGaps:[], evidencePaths:[]};
+    }
+  }
+  return computeImpact(target, options);
+}
 
 /**
  * Pure structured core execution for Playwright suites + Run Ledger + optional 4-layer Audit.
@@ -124,7 +142,7 @@ export async function executeSuiteCore(options = {}) {
   if (fileTargets.length > 0) {
     pwArgs = ['test', ...fileTargets];
   } else if (suite === 'impact') {
-    impactResult = options.precomputedImpact || (await computeImpact(target, { qaDir: options.qaDir, base: options.base }));
+    impactResult = options.precomputedImpact || (await prepareImpact(target,qaDir, { qaDir: options.qaDir, base: options.base }));
     if (impactResult.mode === 'targeted') {
       pwArgs.push('test', 'tests/smoke', ...impactResult.specs, '--project=smoke');
       if (safety.baseURL) {
@@ -191,6 +209,7 @@ export async function executeSuiteCore(options = {}) {
   }
 
   const runEnv = buildPlaywrightChildEnv(process.env, {
+    ...(options.autonomous ? { AITEST_DISABLE_WEBSERVER:'1', TEST_STRICT_READONLY: safety.allowMutation ? '0':'1' } : {}),
     ...overrides,
     ...(safety.allowMutation ? { TEST_ALLOW_MUTATION: '1' } : {}),
     ...(mergedEnv.TEST_STRICT_READONLY === undefined ? { TEST_STRICT_READONLY: safety.strictReadonly ? '1' : '0' } : {}),
@@ -273,7 +292,7 @@ export async function executeSuiteCore(options = {}) {
   let codeMapSummary = null;
   if (!skipGlobalLedgerLatest && fs.existsSync(path.join(qaDir, 'knowledge', 'code-map.json'))) {
     try {
-      codeMapSummary = await syncLivingCodeMap(qaDir, { lang, engine: 'builtin', syncImpact: false, skipWriteIfUnchanged: true });
+      codeMapSummary = await syncLivingCodeMap(qaDir, { lang, syncImpact: false, skipWriteIfUnchanged: true });
     } catch {
       // non-fatal knowledge sync warning
     }
@@ -318,7 +337,7 @@ export async function executeSuiteCore(options = {}) {
     (executedCount > 0 || (resolvedCounts === null && pwRes.code === 0));
   const isRemoteBusiness = Boolean(safety.baseURL && !isLoopbackHttpUrl(safety.baseURL) && ranNonSeedTests);
   const acceptanceScope =
-    isRemoteBusiness || (safety.baseURL && ['e2e', 'api', 'all'].includes(suite))
+    isRemoteBusiness || (!options.autonomous && safety.baseURL && ['e2e', 'api', 'all'].includes(suite))
       ? 'business-e2e'
       : 'local-workbench';
 

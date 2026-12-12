@@ -276,6 +276,7 @@ export async function executeExploreCrawl({
         readonlyButtons,
         mutationButtons,
         apisObserved,
+        observedOperations: observers.operations(),
         ariaSnapshot,
       });
 

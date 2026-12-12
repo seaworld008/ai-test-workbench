@@ -17,7 +17,7 @@ import { computeImpact } from './impact.mjs';
 import { openTrustContext, resolveGitHeadAndTreeSha } from './kernel/gate-kernel.mjs';
 import { evaluateTargetSafety, loadMergedQaEnv } from './origin-guard.mjs';
 import { resolvePlaywrightCli } from './proc.mjs';
-import { executeSuiteCore } from './runner.mjs';
+import { executeSuiteCore, prepareImpact } from './runner.mjs';
 import { buildRequirementTraceMatrix } from './traceability.mjs';
 import {
   TRUST_LEVEL_DEFINITIONS,
@@ -158,7 +158,9 @@ export async function verifyChangeCore(options = {}) {
   }
 
   const effectiveBaseRef = baseResolution.resolved || 'HEAD~1';
-  const impact = await computeImpact(repoDir, { qaDir: options.qaDir, base: effectiveBaseRef });
+  const impact = await (requestedMode === 'impact' && effectiveBaseUrl
+    ? prepareImpact(repoDir,qaDir,{qaDir:options.qaDir, base:effectiveBaseRef})
+    : computeImpact(repoDir, { qaDir: options.qaDir, base: effectiveBaseRef }));
   const hasPlaywright = Boolean(resolvePlaywrightCli(qaDir));
   if (!hasPlaywright) {
     return buildBlockedVerdict({
@@ -199,7 +201,7 @@ export async function verifyChangeCore(options = {}) {
     baseUrl: options.baseUrl || (effectiveBaseUrl ?? undefined),
     allowMutation: options.allowMutation ?? safety.allowMutation,
     base: effectiveBaseRef,
-    precomputedImpact: impact,
+    precomputedImpact: impact, autonomous:options.autonomous,
     audit: false,
     timeoutMs: options.budgetMs || 15 * 60_000,
     onProgress: options.onProgress,
@@ -216,7 +218,7 @@ export async function verifyChangeCore(options = {}) {
     expectedRunId: runOut.runId || undefined,
     diffBase: baseResolution.resolved,
     explicitDiffBase: Boolean(options.base),
-    requireDiff: !allowNonGit,
+    requireDiff: !allowNonGit, acceptInitialScaffold: options.autonomous===true,
     trustContext: auditTrustContext,
   });
 
@@ -253,12 +255,14 @@ export async function verifyChangeCore(options = {}) {
   const traceMatrix = buildRequirementTraceMatrix(qaDir);
 
   // Step 7: Strict 3-State Verdict (`pass | fail | blocked`) — NEVER turn `skipped`/`blocked` into `pass`!
+  if (options.discoveryFailure) combinedGateErrors.push('[Autonomy] Live exploration found a reproducible failure');
   const effectiveGates = parityCheck ? { ...auditOut.gates, parity: parityCheck.gateStatus } : auditOut.gates;
   const gateValues = Object.values(effectiveGates || {});
-  const hasBlockedGate = auditOut.outcome === 'blocked' || gateValues.includes('blocked') || !healCheck.ok || Boolean(parityCheck?.blocked);
+  if (options.autonomyBlocker) combinedGateErrors.push('[Autonomy] '+options.autonomyBlocker);
+  const hasBlockedGate = Boolean(options.autonomyBlocker) || auditOut.outcome === 'blocked' || gateValues.includes('blocked') || !healCheck.ok || Boolean(parityCheck?.blocked);
   const hasRequiredSkippedGate = !allowNonGit && gateValues.includes('skipped');
   const allPassed =
-    runOut.exitCode === 0 &&
+    !options.discoveryFailure && runOut.exitCode === 0 &&
     auditOut.ok &&
     healCheck.ok &&
     (!parityCheck || parityCheck.ok) &&
@@ -355,7 +359,11 @@ export async function verifyChangeCore(options = {}) {
       downgraded: scopeDowngraded,
       mode: requestedMode,
       effectiveSuite,
-      selected: impact.specs.length,
+      selection: effectiveSuite === 'impact' ? impact.mode : effectiveSuite,
+      selected: effectiveSuite === 'impact' && impact.mode === 'targeted' ? impact.specs.length :
+        effectiveSuite === 'all' || (effectiveSuite === 'impact' && impact.mode === 'full') ? impact.totalSpecsCount ?? null : null,
+      executed: runOut.counts?.executed ?? 0, freshness:impact.freshness, fallbackReason:impact.fallbackReason,
+      coverageGaps:impact.coverageGaps, evidencePaths:impact.evidencePaths,
       total: impact.totalSpecsCount ?? impact.specs.length,
       why: impact.why || [],
       ...(graphEngineProvenance ? { graphEngine: graphEngineProvenance } : {}),
@@ -369,12 +377,12 @@ export async function verifyChangeCore(options = {}) {
       lockDigest: auditOut.evidence?.lockDigest || null,
       ledgerMac: auditOut.evidence?.ledgerMac || null,
     },
-    ai: { llmCalls: 0, models: [], promptHashes: [] },
+    ai: options.aiEvidence || { llmCalls: 0, models: [], promptHashes: [] },
     failures: diagFailures,
     traceability: {
       coveredRequirements: traceMatrix.coveredRequirements,
       totalRequirements: traceMatrix.totalRequirements,
-      coveragePct: traceMatrix.coveragePct,
+      coveragePct: traceMatrix.coveragePct, executionCoveragePct:traceMatrix.executionCoveragePct,
     },
     nextActions,
   };

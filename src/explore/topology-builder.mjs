@@ -17,7 +17,7 @@ export function createInitialTopology({ snapshotId, baseURL, exploredAt, maxPage
     authKeyNames: /** @type {string[]} */ ([]),
     portals: /** @type {Array<{ name: string, mode: string, id?: string | number, abortedReason?: string | null, notes?: string }>} */ ([]),
     portalCircuitBreakers: /** @type {Array<{ portal: string, abortedReason: string, detail: string }>} */ ([]),
-    pages: /** @type {Array<{ portal: string, module?: string | null, route: string, actualPath: string, component?: string | null, title: string, breadcrumbs: string[], tableHeaders: string[], hasTable: boolean, tableRowCount: number, paginationTotal?: string | null, emptyStateText?: string | null, errorToasts?: string[], pageErrors?: string[], kpiSummary?: string[], filterLabels: string[], buttons: string[], tabs: string[], tabsExplored: string[], dialogsExplored: any[], readonlyButtons: string[], mutationButtons: string[], apisObserved: string[], hasPasswordInput: boolean, hasChart: boolean, a11y: any, ariaSnapshot: string | null, archetype: string }>} */ ([]),
+    pages: /** @type {Array<{ portal: string, module?: string | null, route: string, actualPath: string, component?: string | null, title: string, breadcrumbs: string[], tableHeaders: string[], hasTable: boolean, tableRowCount: number, paginationTotal?: string | null, emptyStateText?: string | null, errorToasts?: string[], pageErrors?: string[], kpiSummary?: string[], filterLabels: string[], buttons: string[], tabs: string[], tabsExplored: string[], dialogsExplored: any[], readonlyButtons: string[], mutationButtons: string[], observedOperations?: string[], apisObserved: string[], hasPasswordInput: boolean, hasChart: boolean, a11y: any, ariaSnapshot: string | null, archetype: string }>} */ ([]),
     brokenRoutes: /** @type {Array<{ portal: string, route: string, actualPath: string | null, reason: string }>} */ ([]),
     endpoints: /** @type {Array<{ method: string, endpoint: string, status: number }>} */ ([]),
     blockedWriteRequests: /** @type {Array<{ method: string, endpoint: string, reason: string | null, suspectedReadQueryPost?: boolean }>} */ ([]),
@@ -41,7 +41,7 @@ export function createInitialTopology({ snapshotId, baseURL, exploredAt, maxPage
 
 /**
  * Builds a normalized crawled page record with resolved module metadata, runtime errors, and archetype.
- * @param {{ portalLabel: string, rMeta: { module?: string, title?: string } | null, normalizedKey: string, snap: any, allRouteRuntimeErrors: string[], tabsExplored: string[], dialogsExplored: any[], readonlyButtons: string[], mutationButtons: string[], apisObserved: string[], ariaSnapshot: string }} params
+ * @param {{ portalLabel: string, rMeta: { module?: string, title?: string } | null, normalizedKey: string, snap: any, allRouteRuntimeErrors: string[], tabsExplored: string[], dialogsExplored: any[], readonlyButtons: string[], mutationButtons: string[], apisObserved: string[], observedOperations?: string[], ariaSnapshot: string }} params
  */
 export function buildCrawledPageEntry({
   portalLabel,
@@ -54,6 +54,7 @@ export function buildCrawledPageEntry({
   readonlyButtons,
   mutationButtons,
   apisObserved,
+  observedOperations = [],
   ariaSnapshot,
 }) {
   const pageEntry = {
@@ -79,7 +80,7 @@ export function buildCrawledPageEntry({
     dialogsExplored,
     readonlyButtons,
     mutationButtons,
-    apisObserved,
+    apisObserved, observedOperations,
     hasPasswordInput: snap.hasPasswordInput,
     hasChart: snap.hasChart,
     a11y: snap.a11y,
