@@ -179,6 +179,8 @@ async function fetchLocal(url, init = {}) {
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; StandardClient/1.0)',
         ...(init.headers || {}),
+        // A new short-lived loopback server owns each trial. Never reuse a socket from a previous trial.
+        Connection: 'close',
       },
       signal: ctrl.signal,
     });
