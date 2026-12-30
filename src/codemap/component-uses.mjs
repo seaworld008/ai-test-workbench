@@ -3,7 +3,7 @@ import { stripJsComments, findBalancedClose } from './vue-extractor.mjs';
 
 /**
  * @typedef {{target:string, symbol:string, line:number, through:'named-import'|'namespace-import'|'reference'|'unused', selector?:string}} ComponentUse
- * @typedef {{file:string,path:string,method?:string,fnName?:string,line?:number}} ApiSite
+ * @typedef {{file:string,path:string,method?:string,fnName?:string,helperFnName?:string,line?:number}} ApiSite
  */
 
 /** Keep the original line numbers, including both script blocks in Vue 3 SFCs.

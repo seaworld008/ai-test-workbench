@@ -86,7 +86,7 @@ function home(){
 }
 function stats(){return t('关联测试文件的路由 ','Routes with linked tests ')+(d.coverage.coveredRoutes||0)+' / '+(d.coverage.totalRoutes||0)+'　·　'+t('脚手架文件 ','Scaffold specs ')+(s.scaffoldSpecs||0)+'　·　'+t('已核验的业务执行 ','Verified business executions ')+s.businessExecuted+'　'+e(s.runId||'')}
 function api(a){return '<p><b class="code">'+e(a.api)+'</b> '+e(a.evidence)+'</p>'+join(a.methodIds,id=>btn(3,end(id),id))+
- join(comps.get(a.api)||[],c=>'<p>'+source(c.view,c.viewLine)+' → '+source(c.apiFile,c.apiLine)+' '+e(c.fn)+' ['+e(c.evidence)+']</p>')}
+ join(comps.get(a.api)||[],c=>'<p>'+source(c.view,c.viewLine)+' → '+source(c.apiFile,c.apiLine)+' '+e(c.fn)+(c.helperFnName?' → '+e(c.helperFnName):'')+' ['+e(c.evidence)+']</p>')}
 function render(x,i){
  if(i===1)return detail(x.api,x.feature+' · '+x.handler,source(x.file)+api(x))
  if(i===2)return detail(x[0],x[1]+' · '+x[2],source(x[3])+join(eps.get(x[3])||[],a=>'<hr>'+api(a)))

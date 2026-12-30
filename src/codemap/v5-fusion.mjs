@@ -243,6 +243,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     const xmlFiles = method?.xmlFiles || [...new Set(ch.mappers.flatMap((/** @type {string} */ m) => xmlByMapper.get(m) || []))].sort(cmp);
     serviceChains.push({
       route, viewFile, apiMethod: rec.method, apiPath: rec.path, frontendApiFile, apiFnName,
+      ...(site?.helperFnName ? {helperFnName:cleanGraphStr(site.helperFnName,120)} : {}),
       evidence: link?.evidence || method?.evidence || 'C', through: link?.through || 'backend-method',
       viewLine: link?.viewLine || null, apiLine: site?.line || null, controllerLine: method?.controllerLine || null,
       backendEvidence: method?.evidence || 'C', partial: method?.partial ?? true,

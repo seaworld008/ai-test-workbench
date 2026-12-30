@@ -38,8 +38,8 @@ export function* componentLinks(source, routes, routeSites, keysFor) {
       if (keys.length > 1 && /^(?:ANY|FETCH|REQUEST)$/i.test(key.split(' ')[0])) continue;
       for (const route of byFile.get(viewFile) || [null]) {
         if (route) used.add(route + '|' + key);
-        yield { key, route, viewFile, site, through: use?.through || 'inline',
-          evidence: keys.length > 1 ? 'D' : use?.through === 'reference' ? 'C' : 'B',
+        yield { key, route, viewFile, site, through: site.helperFnName ? 'local-helper' : use?.through || 'inline',
+          evidence: keys.length > 1 ? 'D' : (site.helperFnName || use?.through === 'reference') ? 'C' : 'B',
           viewLine: use?.line || site.line || null };
       }
     }

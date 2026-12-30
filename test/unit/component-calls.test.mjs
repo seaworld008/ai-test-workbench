@@ -125,3 +125,45 @@ test('the complete generation includes flow data and rejects a partial overwrite
   preserveMap(dir);
   assert.equal(fs.readFileSync(path.join(dir, 'previous', 'data-flow.json'), 'utf8'), '{}');
 });
+
+test('a named API export can delegate to a private local function without inheriting sibling requests', t=>{
+  const cm=scan(t,{
+    'router.js':"export const routes = [{path:'/inbox',component:()=>import('@/views/Inbox.vue')}]",
+    'api/notes.ts':[
+      'function requestNotes(){return axios.get("/notes")}',
+      'export function listNotes(){return requestNotes()}',
+      'export function write(){return axios.post("/notes")}',
+      'export function skip(){return axios.get("/teams")}',
+    ].join('\n'),
+    'views/Inbox.vue':"<script setup>import {listNotes as list} from '@/api/notes'; list()</script>",
+    'components/Popup.vue':"<script setup>import {listNotes} from '@/api/notes'; listNotes()</script>"
+  });
+  assert.deepEqual(cm.routes['/inbox'].linkedApis,['/notes']);
+  assert.deepEqual(cm.apis['GET /notes'].linkedRoutes,['/inbox']);
+  assert.deepEqual(cm.apis['POST /notes'].linkedRoutes,[]);
+  assert.deepEqual(cm.apis['GET /teams'].linkedRoutes,[]);
+  const edges=cm.serviceChains.filter(c=>c.viewFile);
+  assert.equal(edges.length,2);
+  for (const c of edges) {
+    assert.equal(c.evidence,'C');
+    assert.equal(c.apiFnName,'listNotes');
+    assert.equal(c.helperFnName,'requestNotes');
+    assert.equal(c.apiLine,1);
+  }
+});
+test('local aliases, arrow helpers and cycles remain bounded and ignore comments, literals and unrelated calls',t=>{
+  const cm=scan(t,{
+    'api/messages.ts':[
+      'const retrieve = async () => axios.get("/notes");',
+      'const post = () => axios.post("/notes");',
+      'function cycle() { return load(); }',
+      'const load = async () => { const ignored="post()"; /* post() */ cycle(); return retrieve(); };',
+      'export {load as fetchAll};',
+      'export function showOther(post){return post()}',
+      'export function unused(){ return axios.get("/teams") }',
+    ].join('\n'),
+    'views/Home.vue':"<script setup>import * as requests from '@/api/messages'; requests.fetchAll(); requests.showOther(callback);</script>"
+  });
+  const calls=cm.serviceChains.filter(x=>x.viewFile);
+  assert.deepEqual(calls.map(c=>[c.apiFnName,c.apiMethod,c.apiPath]),[['fetchAll','GET','/notes']]);
+});

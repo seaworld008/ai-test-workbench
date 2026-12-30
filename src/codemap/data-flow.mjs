@@ -32,7 +32,7 @@ export function buildDataFlow(index,cm,fm,atlas,specs) {
   }
   const components=(cm.serviceChains||[]).filter((/** @type {any} */ c)=>c.viewFile).map((/** @type {any} */ ch)=>({
     api:ch.apiMethod+' '+ch.apiPath,view:ch.viewFile,viewLine:ch.viewLine,fn:ch.apiFnName,apiFile:ch.frontendApiFile,apiLine:ch.apiLine,
-    route:ch.route,evidence:ch.evidence||'D',through:ch.through,
+    route:ch.route,evidence:ch.evidence||'D',through:ch.through,helperFnName:ch.helperFnName,
   }));
   const summary={
     methods:graph.nodes.length,edges:graph.edges.length,endpoints:endpoints.length,
@@ -56,7 +56,7 @@ export function lookupFlow(flow,query) {
   const selector=flowSelector(raw);
   const targeted=Boolean(selector.method||selector.signal);
   /** @param {any} s */const matches=s=>Boolean(!targeted&&term&&String(s||'').toLowerCase().includes(term));
-  const links=flow.components.filter((/** @type {any} */ c)=>[c.fn,c.view,c.apiFile,c.route,c.api].some(matches));
+  const links=flow.components.filter((/** @type {any} */ c)=>[c.fn,c.helperFnName,c.view,c.apiFile,c.route,c.api].some(matches));
   const matchingLinks=new Set(links);
   const targets=new Set(links.map((/** @type {any} */ c)=>c.api));
   const eps=flow.endpoints.filter((/** @type {any} */ e)=>targets.has(e.api)||[e.api,e.feature,e.handler,e.file].some(matches));
