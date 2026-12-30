@@ -5,7 +5,7 @@
 Run from a trusted application checkout. An empty workspace needs npm and Chromium. Existing QA tests and policies stay in place. Only run on non-production applications you trust, as application startup and test code run locally.
 
 ```sh
-npx --yes ai-test-workbench@6.9.13 auto run --target . --base-url http://127.0.0.1:3000 --json
+npx --yes ai-test-workbench@6.10.0 auto run --target . --base-url http://127.0.0.1:3000 --json
 aitw auto start --target .
 aitw auto status --target . --json
 aitw auto stop --target .

@@ -21,7 +21,7 @@
 | **Supply-chain surface** | Exposes users to transitive CVE churn | Zero third-party runtime packages; exact-pinned dev tools only |
 | **Multi-version negotiation** | SDK major updates shift Legacy SSE / batching defaults | Deterministic negotiation across `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` |
 | **Subprocess isolation & cancellation** | Requires a custom job runner regardless of SDK | `src/jobs.mjs` isolates child CLI processes, streams progress, and kills OS process trees |
-| **Interoperability assurance** | Coupled to SDK implementation | Isolated `conformance/` pins `@modelcontextprotocol/conformance@0.1.16` and `@modelcontextprotocol/sdk@1.32.2` across all 3 transports in CI |
+| **Interoperability assurance** | Coupled to SDK implementation | Isolated `conformance/` pins `@modelcontextprotocol/conformance@0.1.16` and `@modelcontextprotocol/sdk@1.32.3` across all 3 transports in CI |
 
 ---
 
@@ -31,7 +31,7 @@ Adopt **Option B**:
 
 1. **Zero Runtime Dependencies**: Root `package.json` omits `dependencies`. `src/mcp/` is decomposed into cohesive `<= 500`-line modules (`protocol.mjs`, `registry.mjs`, `tools/{shared,discovery,verification,stateful}.mjs`, `resources.mjs`, `security.mjs`, `transport-stdio.mjs`, `transport-http.mjs`) with zero circular imports.
 2. **Isolated Conformance & Reference SDK Verification**: The standalone `conformance/` directory runs upstream `@modelcontextprotocol/conformance` scenarios and `@modelcontextprotocol/sdk` client tests over `StdioClientTransport`, `StreamableHTTPClientTransport`, and `SSEClientTransport` in CI.
-3. **Privilege Isolation**: Human-only `npx ai-test-workbench@6.9.13 governance approve` is never registered in `src/mcp/registry.mjs` and is hard-blocked whenever `AITEST_MCP_CHILD=1`.
+3. **Privilege Isolation**: Human-only `npx ai-test-workbench@6.10.0 governance approve` is never registered in `src/mcp/registry.mjs` and is hard-blocked whenever `AITEST_MCP_CHILD=1`.
 
 ---
 

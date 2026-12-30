@@ -5,7 +5,7 @@
 在业务仓库根目录运行一次，或启动持续任务。已有 QA 项目保留人工维护的测试、规则与凭据。空项目会初始化独立的 `qa/`，首次安装需要 npm 和 Chromium。请只在受信任的非生产项目上运行。工作台会执行该项目的启动脚本和测试代码。
 
 ```sh
-npx --yes ai-test-workbench@6.9.13 auto run --target . --base-url http://127.0.0.1:3000 --json
+npx --yes ai-test-workbench@6.10.0 auto run --target . --base-url http://127.0.0.1:3000 --json
 aitw auto start --target .
 aitw auto status --target . --json
 aitw auto stop --target .

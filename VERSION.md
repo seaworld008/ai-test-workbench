@@ -1,6 +1,6 @@
-# 版本与兼容性矩阵 (v6.9.13)
+# 版本与兼容性矩阵 (v6.10.0)
 
-> [English Version](./VERSION.en.md) · [简体中文主文档](./README.md) · **工作台与门禁内核版本**：`6.9.13`（单一真源：`src/core/version.mjs`） · **核验日期**：`2026-12-12`
+> [English Version](./VERSION.en.md) · [简体中文主文档](./README.md) · **工作台与门禁内核版本**：`6.10.0`（单一真源：`src/core/version.mjs`） · **核验日期**：`2026-12-12`
 
 ## 1. 运行时与工具链要求
 
@@ -18,7 +18,7 @@
 
 | 工件类型 | 当前 Schema 版本 | 对应模块 |
 |---|---|---|
-| **Gate Kernel** | `6.9.13` | 权威源码 `src/kernel/gate-kernel.mjs`（18 条可插拔规则 `AITEST-G101..G118` + 经治理锁校验的声明式 `qa/support/project-rules.json`，治理锁同步封签 `.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`，单向同步镜像 `templates/playwright-qa/support/gate-kernel.mjs`，`doctor` 与 `check:vendor` 双重校验漂移） |
+| **Gate Kernel** | `6.10.0` | 权威源码 `src/kernel/gate-kernel.mjs`（18 条可插拔规则 `AITEST-G101..G118` + 经治理锁校验的声明式 `qa/support/project-rules.json`，治理锁同步封签 `.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`，单向同步镜像 `templates/playwright-qa/support/gate-kernel.mjs`，`doctor` 与 `check:vendor` 双重校验漂移） |
 | **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`、`src/codemap/providers/`（PHP ThinkPHP/FastAdmin/Laravel 全栈提取 + Vue 3/TS 泛型 HTTP + Python 多框架 + Spring/MyBatis L0 提取 + 大仓扫描预算 `32000`/仓 + `MAX_SERVICE_CHAINS=2000` + L1 解耦 `codebase-memory-mcp@0.13.0` 侧车 + L2 反腐败融合） |
 | **Living Data & Semantic Atlas** | `v1` (`schemaVersion: 1`) | `src/codemap/{data-extractor,schema-ingest,data-atlas,atlas-viewer,query}.mjs`（Java/PHP/SQL/Prisma/Python 实体/字段注释/外键/枚举字典、`@Scheduled`/`@XxlJob` 写表关联、反转状态陷阱检测 `INVERTED_STATUS_TRAP`、五类表角色分类、`information_schema`/DDL 快照漂移检测、`semantic-rules.json` 指标口径与离线零 CDN `atlas-viewer.html`） |
 | **Feature Map / Metrics Cookbook / Map Evolution** | `v1` (`schemaVersion: 1`) | `src/codemap/{feature-map,metric-sql,metric-cookbook,metric-ask,blast-radius,evolution,onboarding}.mjs`（Java `@Tag`/`@Operation` 与 PHP DocBlock 功能提取 + P0–P3 回归分层、42 条只读 SELECT 指标菜谱与 `--ask` 自然语言问数 + `isReadOnlySelectSql` 守卫 + 索引首列 PERF 预警 + 实付金额/完成态口径推导、`--blast` 爆炸半径与只读 `sanitySql`、图谱快照 diff 与 `fresh`/`stale` 新鲜度、`ONBOARDING.md`） |
@@ -34,20 +34,20 @@
 
 ## 3. 根包开发依赖与模板精确锁死依赖清单
 
-根包 `package.json` 保持 **0 个运行时第三方依赖**（`dependencies` 缺省），仅在 `devDependencies` 中精确锁定 `typescript@6.0.3` 与 `@types/node@26.6.11` 用于严格类型检查（`npm run typecheck`）。所有 `<repo>/qa` 模板依赖均采用精确版本锁定（不带 `^`）：
+根包 `package.json` 保持 **0 个运行时第三方依赖**（`dependencies` 缺省），仅在 `devDependencies` 中精确锁定 `typescript@6.0.3` 与 `@types/node@26.6.12` 用于严格类型检查（`npm run typecheck`）。所有 `<repo>/qa` 模板依赖均采用精确版本锁定（不带 `^`）：
 
 | npm 包名 | 精确锁死版本 | 核心用途 |
 |---|---|---|
-| `@playwright/test` | `1.65.2` | 测试运行器、Chromium、`init-agents` 与内置 `run-test-mcp-server` |
+| `@playwright/test` | `1.66.1` | 测试运行器、Chromium、`init-agents` 与内置 `run-test-mcp-server` |
 | `@axe-core/playwright` | `4.14.1` | 自动化机器可检 WCAG 2.0/2.1/2.2 A 与 AA 无障碍扫描 |
-| `eslint` | `10.16.0` | 静态防假绿语法与裸 `request.newContext()` / `test.fail()` 阻断 |
-| `eslint-plugin-playwright` | `2.12.2` | 强制执行 `expect-expect`、`no-skipped-test`、`no-wait-for-timeout` 等 |
-| `typescript-eslint` | `8.75.0` | TypeScript ESLint Flat Config 解析 |
+| `eslint` | `10.17.0` | 静态防假绿语法与裸 `request.newContext()` / `test.fail()` 阻断 |
+| `eslint-plugin-playwright` | `2.12.3` | 强制执行 `expect-expect`、`no-skipped-test`、`no-wait-for-timeout` 等 |
+| `typescript-eslint` | `8.79.0` | TypeScript ESLint Flat Config 解析 |
 | `typescript` | `6.0.3` | 根工程严格 `checkJs`（`strict: true`）与 QA 工程 `tsc --noEmit` 校验 |
-| `@types/node` | `26.6.11` | Node.js 类型定义 |
+| `@types/node` | `26.6.12` | Node.js 类型定义 |
 
 ## 4. 官方 CI Docker 镜像对齐表
 
 | `@playwright/test` 版本 | 官方 Docker 镜像 | Chromium 修订版 |
 |---|---|---|
-| `1.65.2` | `mcr.microsoft.com/playwright:v1.65.2-noble` | `chromium-1255` (`Chrome for Testing 159.0.8154.6`) |
+| `1.66.1` | `mcr.microsoft.com/playwright:v1.66.1-noble` | `chromium-1255` (`Chrome for Testing 159.0.8154.6`) |

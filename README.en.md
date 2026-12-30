@@ -18,7 +18,7 @@ Make AI not just write code, but truly understand your business system: it explo
 [![Living Map](https://img.shields.io/badge/Living%20Map-Code%20%C2%B7%20Feature%20%C2%B7%20Data%20%C2%B7%20Impact-7c3aed?style=flat-square)](#2-what-it-does-from-code--ui--apis--data-to-a-living-system-map)
 [![Fake-Green Escape](https://img.shields.io/badge/FGER%20(T2)-0.0%25-10b981?style=flat-square)](./bench/agentic/results/SUMMARY.en.md)
 [![Gate FPR Holdout](https://img.shields.io/badge/Gate%20FPR%20(holdout%2C%20n%3D50)-6.1%25-0ea5e9?style=flat-square)](./bench/real-world/results/SUMMARY-v6-holdout.en.md)
-[![Playwright](https://img.shields.io/badge/Playwright-1.65.2-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
+[![Playwright](https://img.shields.io/badge/Playwright-1.66.1-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
 
 [简体中文文档 (默认)](./README.md) · [AI Agent Quickstart](./docs/ai-agent-quickstart.en.md) · [AGENTS.en.md](./AGENTS.en.md) · [Architecture](./ARCHITECTURE.en.md) · [Governance & 4-Layer Gate](./docs/governance.en.md) · [Upgrade Guide](./docs/upgrade.en.md) · [Changelog](./CHANGELOG.en.md)
 
@@ -37,10 +37,10 @@ Make AI not just write code, but truly understand your business system: it explo
 **First use in an application repository**
 
 ```sh
-npx --yes ai-test-workbench@6.9.13 setup --target .
+npx --yes ai-test-workbench@6.10.0 setup --target .
 ```
 
-[macOS/Linux installer](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.13/install.sh) · [Windows installer](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.13/install.ps1)
+[macOS/Linux installer](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.10.0/install.sh) · [Windows installer](https://github.com/seaworld008/ai-test-workbench/releases/download/v6.10.0/install.ps1)
 
 ## 1. Sound Familiar?
 
@@ -129,7 +129,7 @@ Adopt T2 verification via [examples/workflows/use-aitest-verify.yml](./examples/
 ```yaml
 jobs:
   aitest-t2-verdict:
-    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.9.13
+    uses: seaworld008/ai-test-workbench/.github/workflows/aitest-verify.yml@v6.10.0
     permissions:
       id-token: write
       attestations: write
@@ -145,7 +145,7 @@ jobs:
 Verify a T2 attestation bundle offline (fail-closed by default: missing signature, T1-only MAC, digest tampering, or workflow identity mismatch exits non-zero with `trustLevel <= T1`):
 
 ```bash
-npx ai-test-workbench@6.9.13 attest verify \
+npx ai-test-workbench@6.10.0 attest verify \
   --file attestation.json \
   --bundle attestation.sigstore.json \
   --expect-repo owner/repo \
@@ -166,7 +166,7 @@ npx ai-test-workbench@6.9.13 attest verify \
 On macOS or Linux:
 
 ```sh
-curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.13/install.sh -o install.sh
+curl -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.10.0/install.sh -o install.sh
 sh install.sh
 sh install.sh run --target . --suite smoke --audit
 ```
@@ -174,7 +174,7 @@ sh install.sh run --target . --suite smoke --audit
 In Windows PowerShell:
 
 ```powershell
-curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.9.13/install.ps1 -o install.ps1
+curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/v6.10.0/install.ps1 -o install.ps1
 .\install.ps1
 .\install.ps1 run --target . --suite smoke --audit
 ```
@@ -182,8 +182,8 @@ curl.exe -fL https://github.com/seaworld008/ai-test-workbench/releases/download/
 With Node.js 22.12+ and npm already installed, run:
 
 ```sh
-npx --yes ai-test-workbench@6.9.13 setup --target .
-npx --yes ai-test-workbench@6.9.13 run --target . --suite smoke --audit
+npx --yes ai-test-workbench@6.10.0 setup --target .
+npx --yes ai-test-workbench@6.10.0 run --target . --suite smoke --audit
 ```
 
 Setup registers four local MCP servers and the three official Playwright Agents for Codex at the **project root**. Start Codex there and follow its project trust prompt. The QA subdirectory remains usable. Existing custom entries keep their values and appear in the setup result. The CLI can run UI tests independently. Smoke tests validate this workbench; application E2E requires application-specific cases and a test environment.
@@ -193,20 +193,20 @@ For a company proxy, set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` in the insta
 ### Requirements & Supply-Chain Security
 
 - **Node.js**: `>= 22.12.0` (`24 LTS` or `26 LTS` recommended) on Windows PowerShell (`pwsh`), macOS, or Linux.
-- **Zero Runtime Dependencies**: Root `package.json` carries zero runtime `dependencies`. Always invoke pinned `npx ai-test-workbench@6.9.13 <cmd>`, global short alias `aitw <cmd>` (`npm i -g ai-test-workbench@6.9.13`), or local source `node tools/aitest.mjs <cmd>`.
+- **Zero Runtime Dependencies**: Root `package.json` carries zero runtime `dependencies`. Always invoke pinned `npx ai-test-workbench@6.10.0 <cmd>`, global short alias `aitw <cmd>` (`npm i -g ai-test-workbench@6.10.0`), or local source `node tools/aitest.mjs <cmd>`.
 - **Optional Graph Sidecar Engine**: L0 zero-dep indexing works out of the box. For million-LOC symbol-level call-graph narrowing, a human installs the pinned sidecar via local CLI `mcp install-engine --engine codebase-memory-mcp` (supports offline `--from-file` / `--mirror-url` / `--expected-sha256`, `AITEST_DATA_DIR` migration, and `N-1` rollback; never auto-downloaded; `mcp engine-status` works targetlessly too).
 
 ### Register Native MCP Server (`stdio` / `/mcp` / `/sse`)
 
 - **Claude Code**:
   ```bash
-  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.9.13 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
+  claude mcp add ai-test-workbench -- npx --package=ai-test-workbench@6.10.0 ai-test-workbench mcp-serve --workspace-root /path/to/your-repo
   ```
 - **Codex CLI** (`.codex/config.toml`):
   ```toml
   [mcp_servers.ai-test-workbench]
   command = "npx"
-  args = ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
+  args = ["--package=ai-test-workbench@6.10.0", "ai-test-workbench", "mcp-serve"]
   ```
 - **Cursor / Windsurf / Antigravity / Gemini CLI** (`.mcp.json`):
   ```json
@@ -214,14 +214,14 @@ For a company proxy, set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` in the insta
     "mcpServers": {
       "ai-test-workbench": {
         "command": "npx",
-        "args": ["--package=ai-test-workbench@6.9.13", "ai-test-workbench", "mcp-serve"]
+        "args": ["--package=ai-test-workbench@6.10.0", "ai-test-workbench", "mcp-serve"]
       }
     }
   }
   ```
 - **Streamable HTTP (`/mcp`) & Legacy SSE (`/sse`)**:
   ```bash
-  npx ai-test-workbench@6.9.13 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
+  npx ai-test-workbench@6.10.0 mcp-serve --transport http --port 3847 --target /path/to/your-repo --workspace-root /path/to/your-repo
   ```
 
 For a first session, tell your agent: "Call `aitest_bootstrap` to initialize this repo, then `aitest_map_sync` to build the map, and read `aitest://project/{target}/onboarding` to explain what this system does." More first-time prompts are in the [AI Agent Quickstart](./docs/ai-agent-quickstart.en.md).
@@ -230,35 +230,35 @@ For a first session, tell your agent: "Call `aitest_bootstrap` to initialize thi
 
 ```bash
 # 1. Readiness check and initialization (including template / graph-engine pin checks)
-npx ai-test-workbench@6.9.13 doctor
-npx ai-test-workbench@6.9.13 init --name my-app --target "/path/to/your-repo" --loop codex
-npx ai-test-workbench@6.9.13 upgrade --target "/path/to/your-repo" --scope engines --dry-run
+npx ai-test-workbench@6.10.0 doctor
+npx ai-test-workbench@6.10.0 init --name my-app --target "/path/to/your-repo" --loop codex
+npx ai-test-workbench@6.10.0 upgrade --target "/path/to/your-repo" --scope engines --dry-run
 
 # 2. Understand the system: session capture -> read-only exploration -> build the code/feature/data/impact maps
-npx ai-test-workbench@6.9.13 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
-npx ai-test-workbench@6.9.13 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
+npx ai-test-workbench@6.10.0 auth-login --target "/path/to/your-repo" --base-url https://staging.example.internal
+npx ai-test-workbench@6.10.0 explore --target "/path/to/your-repo" --base-url https://staging.example.internal --max-pages 30
 # Require live browser properties to hold for the observed pages
 aitw explore --target /path/to/repo --base-url http://127.0.0.1:3000 --check-properties --json
 # Replay the saved observations offline and minimize the first HTTP failure
 aitw explore --target /path/to/repo --replay-trace <snapshotId> --minimize-property noDocumentHttpErrors --json
-npx ai-test-workbench@6.9.13 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
+npx ai-test-workbench@6.10.0 map --target "/path/to/your-repo" --engine auto --schema ./schema-snapshot.json --semantic-rules ./semantic-rules.json
 
 # 3. Ask the system: symbol search, business data questions, pre-change blast radius
-npx ai-test-workbench@6.9.13 map --target "/path/to/your-repo" --query OrderController
-npx ai-test-workbench@6.9.13 map --target "/path/to/your-repo" --ask "active schools in the last 30 days"
-npx ai-test-workbench@6.9.13 map --target "/path/to/your-repo" --blast teach_apply_order
+npx ai-test-workbench@6.10.0 map --target "/path/to/your-repo" --query OrderController
+npx ai-test-workbench@6.10.0 map --target "/path/to/your-repo" --ask "active schools in the last 30 days"
+npx ai-test-workbench@6.10.0 map --target "/path/to/your-repo" --blast teach_apply_order
 
 # 4. Trustworthy verification: precise test selection, perf SLOs, dual-target parity, memory distiller, one-call verdict
-npx ai-test-workbench@6.9.13 impact --target "/path/to/your-repo" --base origin/main
-npx ai-test-workbench@6.9.13 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
-npx ai-test-workbench@6.9.13 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
-npx ai-test-workbench@6.9.13 learn --target "/path/to/your-repo" --action distill --json
-npx ai-test-workbench@6.9.13 verify-change --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.10.0 impact --target "/path/to/your-repo" --base origin/main
+npx ai-test-workbench@6.10.0 perf --target "/path/to/your-repo" --concurrency 4 --iterations 12 --enforce-budget
+npx ai-test-workbench@6.10.0 parity --target "/path/to/your-repo" --baseline-url http://127.0.0.1:4100 --candidate-url http://127.0.0.1:4200 --privacy-mode shape-only
+npx ai-test-workbench@6.10.0 learn --target "/path/to/your-repo" --action distill --json
+npx ai-test-workbench@6.10.0 verify-change --target "/path/to/your-repo" --base origin/main
 
 # 5. 8-pillar pinned MCP hub and optional graph sidecar
-npx ai-test-workbench@6.9.13 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.9.13 mcp doctor --target "/path/to/your-repo" --lock
-npx ai-test-workbench@6.9.13 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
-npx ai-test-workbench@6.9.13 mcp engine-status
+npx ai-test-workbench@6.10.0 mcp add --target "/path/to/your-repo" --profile full-link && npx ai-test-workbench@6.10.0 mcp doctor --target "/path/to/your-repo" --lock
+npx ai-test-workbench@6.10.0 mcp install-engine --target "/path/to/your-repo" --engine codebase-memory-mcp
+npx ai-test-workbench@6.10.0 mcp engine-status
 ```
 
 ### Official MCP & External Graph Sidecar Conformance
@@ -266,7 +266,7 @@ npx ai-test-workbench@6.9.13 mcp engine-status
 - Rationale and re-evaluation triggers live in [ADR-0001](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.en.md) and [ADR-0007](./docs/adr/0007-external-code-graph-engine.en.md).
 - Isolated under `conformance/` (excluded from the npm tarball, enforced by CI):
   - **`@modelcontextprotocol/conformance@0.1.16`** (Streamable HTTP `/mcp`, `active` suite — 30 scenarios): `8/8` protocol-level scenarios pass; `22` inapplicable/deferred scenarios are recorded in [`conformance/expected-failures.json`](./conformance/expected-failures.json) with `0` unlisted failures.
-  - **`@modelcontextprotocol/sdk@1.32.2` Reference `Client`** (`5/5` suites pass): covers `stdio`, Streamable HTTP (`/mcp`), and Legacy SSE (`/sse` + `/messages`), verifying `2024-11-05`..`2025-11-25` version negotiation, exact 17 canonical tools with valid JSON Schemas, `structuredContent`, `notifications/progress`, and `AbortController` cancellation.
+  - **`@modelcontextprotocol/sdk@1.32.3` Reference `Client`** (`5/5` suites pass): covers `stdio`, Streamable HTTP (`/mcp`), and Legacy SSE (`/sse` + `/messages`), verifying `2024-11-05`..`2025-11-25` version negotiation, exact 17 canonical tools with valid JSON Schemas, `structuredContent`, `notifications/progress`, and `AbortController` cancellation.
   - **`conformance/graph-engine/`** (`8/8` live pass): verifies `DeusData/codebase-memory-mcp@0.13.0` against a CJK-path multi-repo fixture covering `Controller → Service → ServiceImpl → Mapper/XML + Feign` chains with byte-identical repeatability.
 
 Reproduce the full repository gate locally (zero external servers):
