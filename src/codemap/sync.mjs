@@ -191,9 +191,10 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     existingFeatureMap?.schemaVersion === SCHEMA_VERSIONS.featureMap && existingCookbook?.schemaVersion === SCHEMA_VERSIONS.metricsCookbook
   ) {
     const cachedIdx = loadGraphImpactIndex(qaDir);
-    const savedFlow = readJsonOptional(dataFlowPath);
+    const savedFlow = flowStr ? readJsonOptional(dataFlowPath) : null;
+    const flowSummary = savedFlow?.summary || existingMap.flowSummary;
     const execution = getExecutionSummary(qaDir,existingMap,indexQaSpecs(qaDir));
-    if (cachedIdx.ok && cachedIdx.index && savedFlow?.schemaVersion === 1 && savedFlow.summary &&
+    if (cachedIdx.ok && cachedIdx.index && flowSummary && (!flowStr || savedFlow?.schemaVersion === 1) &&
         (engine==='auto'||engine===existingMap.meta?.graphEngine?.provider) &&
         JSON.stringify(existingMap.execution)===JSON.stringify(execution)) {
       const liveQueryRes = queryStr && engine !== 'builtin'
@@ -210,7 +211,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
       );
       const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: existingMap, graphIndex: cachedIdx.index, featureMap: existingFeatureMap, dataAtlas: existingAtlas, freshness }) : null;
       return {
-        flowSummary:savedFlow.summary, findingsCount:savedFlow.findings.length,
+        flowSummary, findingsCount:flowSummary.findings,
         ...(flowStr ? {flowQuery:lookupFlow(savedFlow,flowStr)} : {}),
         codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath, atlasViewerPath, ...v690Paths,
         revision: existingMap.revision, unchanged: true, freshness,
@@ -289,6 +290,8 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   if (JSON.stringify(scanStart) !== JSON.stringify(revisions) || qaInputs(qaDir) !== qaDigest) throw new Error('Workspace changed during map scan');
   const featureMap = buildFeatureMap({ codeMap: nextMap, backendFileTexts: sourceIndex.backendFileTexts, dataAtlas: nextAtlas, nowIso });
   const flow = buildDataFlow(sourceIndex,nextMap,featureMap,nextAtlas,specIndex);
+  /** @type {any} */ (nextMap).flowSummary = flow.summary;
+  /** @type {any} */ (nextMap).flowFingerprint = flow.fingerprint;
   const cookbook = buildMetricsCookbook(nextAtlas, { semanticRules, nowIso });
   const askResult = askStr ? matchMetricQuestion(askStr, cookbook) : null;
   const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: nextMap, graphIndex: graphImpactIndex, featureMap, dataAtlas: nextAtlas }) : null;
@@ -328,7 +331,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     existingCookbook?.contentFingerprint === cookbook.contentFingerprint &&
     fs.existsSync(v690Paths.onboardingMdPath) &&
     readJsonOptional(path.join(knowledgeDir,'sync-state.json'))?.qa===qaDigest &&
-    readJsonOptional(dataFlowPath)?.fingerprint === flow.fingerprint && fs.existsSync(dataFlowMdPath) &&
+    existingMap.flowFingerprint === flow.fingerprint && fs.existsSync(dataFlowMdPath) &&
     (options.noHtml || fs.existsSync(projectViewerPath)) &&
     sameHeads && sameAtlasInputs &&
     matchesFileContent(graphImpactIndexPath, serializedGraphIndex);

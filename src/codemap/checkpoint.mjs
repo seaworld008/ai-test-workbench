@@ -59,10 +59,18 @@ const artifacts = [...legacyArtifacts, 'data-flow.json'];
 /** @param {string} dir @param {string[]} [names] */
 function digest(dir, names = artifacts) {
   const h = crypto.createHash('sha256');
+  const block = Buffer.allocUnsafe(256 * 1024);
   for (const name of names) {
     const file = path.join(dir, name);
     if (!fs.lstatSync(file).isFile()) throw new Error('Incomplete map');
-    h.update(name).update(fs.readFileSync(file));
+    h.update(name);
+    const fd = fs.openSync(file, 'r');
+    try {
+      let size;
+      while ((size = fs.readSync(fd, block, 0, block.length, null)) > 0) {
+        h.update(block.subarray(0, size));
+      }
+    } finally { fs.closeSync(fd); }
   }
   return h.digest('hex');
 }

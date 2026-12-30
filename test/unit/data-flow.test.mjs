@@ -88,6 +88,19 @@ test('cold sync, query, cached lookup and offline artifact integrity',async t=>{
  const cached=await syncLivingCodeMap(qa,opts);
  assert.equal(cached.unchanged,true);
  assert.deepEqual(cached.flowQuery,a.flowQuery);
+ // Plain impact lookups validate every artifact, but must not deserialize the full flow.
+ const read=fs.readFileSync;
+ let reads=0;
+ try {
+   fs.readFileSync=function(file,...args){
+     if(file===a.dataFlowPath&&args[0]==='utf8')reads++;
+     return read.call(this,file,...args);
+   };
+   const blast=await syncLivingCodeMap(qa,{repo:dir,engine:'builtin',blast:'Printer.java'});
+   assert.equal(blast.unchanged,true);
+   assert.deepEqual(blast.flowSummary,a.flowSummary);
+   assert.equal(reads,0);
+ } finally {fs.readFileSync=read;}
  fs.writeFileSync(a.dataFlowPath,'{}');
  const refreshed=await syncLivingCodeMap(qa,{...opts,skipWriteIfUnchanged:true});
  assert.equal(refreshed.unchanged,false);
