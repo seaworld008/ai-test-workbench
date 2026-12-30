@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Index component calls independently of routes. Add method-level Java flows, jobs, messages, SQL hints, bounded pagination models and offline search.
 - Return UNKNOWN for unresolved impact and show direct evidence first. Bind run scope to the ledger and report static links separately.
 - Refresh browser, developer tools and SDK pins while retaining protocol versions.
+- Distinguish upgrade previews and engine inspections from applied changes. The new `appliedCount` is zero for previews and inspections.
 - Fix class and method lookups, false signal matches and reuse of missing or wrong-language viewers. Restore filters on back navigation.
 - Enforce the graph engine version pin during indexing and live queries. Report fallback reasons and refresh transitive dependencies in template and conformance locks.
 
