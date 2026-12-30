@@ -150,6 +150,7 @@ export function extractJavaUnit(file,text) {
   const unit={file,source:'',partial,
     fields:/** @type {Map<string,string>} */(new Map()),
     topics:/** @type {Map<string,string>} */(new Map()),
+    serviceMapper:'',serviceEntity:'',
     imports:/** @type {string[]} */([]),
     annotations:/** @type {Annotation[]} */([]),
     methods:/** @type {Method[]} */([]),isInterface:false};
@@ -165,7 +166,15 @@ export function extractJavaUnit(file,text) {
     } else if(t[i].v==='@') i=annotation(t,i,unit.annotations)-1;
     else if(['class','interface','record'].includes(t[i].v) && t[i-1]?.v!=='.') {
       unit.isInterface=t[i].v==='interface';
-      for(;i<t.length;i=t[i].end+1)if(t[i].v==='{'){first=i;break;}
+      for(;i<t.length;i=t[i].end+1) {
+        if(t[i].v==='{'){first=i;break;}
+        if(t[i].v==='extends' && t[i+1]?.v==='ServiceImpl' && t[i+2]?.v==='<' &&
+           t[i+4]?.v===',' && t[i+6]?.v==='>' &&
+           unit.imports.includes('com.baomidou.mybatisplus.extension.service.impl.ServiceImpl')) {
+          unit.serviceMapper=t[i+3].v;
+          unit.serviceEntity=t[i+5].v;
+        }
+      }
       break;
     }
   }

@@ -160,6 +160,7 @@ export function buildJavaGraph(src) {
     }
     for(const type of meta.superTypes||[]){
       if((meta.genericEntityTypes||[]).includes(type))continue;
+      if(type===info.unit.serviceMapper||type===info.unit.serviceEntity)continue;
       const candidates=resolveType(byType,info,type);
       if(candidates.length>1){partial.add(info.file);continue;}
       if(candidates.length)info.parents.push(candidates[0]);
@@ -190,6 +191,17 @@ export function buildJavaGraph(src) {
       for(const c of method.calls) {
         const {receiver,name,line,arity}=c;
         const type=c.localType||info.unit.fields.get(receiver)||receiver;
+        // Only infer a write for a bound MyBatis Plus superclass. A generic
+        // saveBatch method in a different framework has no such guarantee.
+        if (receiver==='super' && info.unit.serviceMapper && (name==='saveBatch'||name==='save')) {
+          const maps=resolveType(byType,info,info.unit.serviceMapper);
+          const entities=resolveType(byType,info,info.unit.serviceEntity);
+          const mapper=maps[0], table=mapper?.tables[0];
+          if (maps.length===1 && mapper.meta.isMapper && entities.length===1 && table &&
+              mapper.tables.length===1 && tables.get(entities[0].file)?.includes(table)) {
+            node.signals.push({kind:'DB',line,operation:'insert',table,file:mapper.file,evidence:'C'});
+          } else {partial.add(info.file);node.partial=true;}
+        }
         if (name==='format' && c.topic && info.unit.topics.has(c.topic) && /mqtt/i.test(method.name+' '+c.topic))
           emit(node.signals,'MQTT','topicPattern',line,info.unit.topics.get(c.topic),'C');
         else if (name==='setQos' && hasMqtt && c.topic) emit(node.signals,'MQTT',name,line,c.topic,'C');

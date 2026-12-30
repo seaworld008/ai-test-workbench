@@ -125,3 +125,14 @@ test('local generic declaration disambiguates a same-arity overload and survives
   ].join('\n')});
   assert.deepEqual(src.javaGraph.edges.map(e=>[e.toId,e.evidence]),[['Actions.java#next@2','B'],['Actions.java#next@3','B']]);
 });
+test('inherited MyBatis Plus batch writes require a concrete service type and bound mapper',()=>{
+  const sample=fixture({
+    'CatalogMapper.java':'interface CatalogMapper extends BaseMapper<Product> {}',
+    'Product.java':'class Product {}',
+    'CatalogWriter.java':'import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;\nclass CatalogWriter extends ServiceImpl<CatalogMapper, Product> { void commit(){super.saveBatch(batch);} }',
+    'Unrelated.java':'import third.party.ServiceImpl;\nclass Unrelated extends ServiceImpl<CatalogMapper, Product> { void commit(){super.saveBatch(batch);} }'
+  }, {dbEntities:[{file:'Product.java',table:'catalog_product'}]});
+  const writer=sample.javaGraph.nodes.find(n=>n.className==='CatalogWriter');
+  assert.ok(writer.signals.some(s=>s.kind==='DB'&&s.operation==='insert'&&s.table==='catalog_product'&&s.line===2&&s.evidence==='C'));
+  assert.equal(sample.javaGraph.nodes.find(n=>n.className==='Unrelated').signals.length,0);
+});
