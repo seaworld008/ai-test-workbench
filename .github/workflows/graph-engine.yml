@@ -4,7 +4,11 @@ on:
   workflow_call:
   pull_request:
     paths: &graph_paths
-      - src/codemap/providers/**
+      - src/codemap/**
+      - src/codemap.mjs
+      - src/impact/**
+      - src/impact.mjs
+      - src/mcp/tools/discovery.mjs
       - upstream/manifest.json
       - conformance/graph-engine/**
       - .github/workflows/graph-engine.yml

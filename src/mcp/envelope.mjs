@@ -61,6 +61,11 @@ export function buildBoundedTextPayload(structuredContent) {
     compactData.gateErrors = rawData.gateErrors.slice(0, 5);
   }
   if (rawData.freshness) compactData.freshness = { status:rawData.freshness.status, advice:rawData.freshness.advice };
+  if (rawData.flowQuery) {
+    const q=rawData.flowQuery;
+    compactData.flowQuery={status:q.status,seedCount:q.seedCount,methods:q.methods?.length,edges:q.edges?.length,
+      displayTruncated:q.displayTruncated,partialFiles:q.partialFiles?.length,findings:q.findings?.length};
+  }
   const br = rawData.blastResult;
   const blastSummary = br && {
     risk: { level: br.risk?.level }, matchStatus: br.matchStatus, recommendedMode: br.recommendedMode,

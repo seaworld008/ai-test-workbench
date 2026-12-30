@@ -1,4 +1,5 @@
 // @ts-check
+import { sqlColumns } from './sql-columns.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import {
   extractJavaStringConstants,
@@ -32,7 +33,7 @@ const BASE_MAPPER_EXTENDS_RE =
  * @typedef {{ file: string, className: string, fqcn: string, topic: string, consumerGroup: string, selectorExpression?: string, line: number }} MqListenerEntry
  * @typedef {{ file: string, className: string, fqcn: string, topic: string, sendMethod: string, line: number }} MqProducerEntry
  * @typedef {{ file: string, className: string, fqcn: string, jobName: string, methodName: string, line: number }} XxlJobEntry
- * @typedef {{ id: string, kind: 'select' | 'insert' | 'update' | 'delete', startLine: number, endLine: number, tables: string[] }} MybatisXmlStatement
+ * @typedef {{ id: string, kind: 'select' | 'insert' | 'update' | 'delete', startLine: number, endLine: number, columns?:ReturnType<typeof sqlColumns>, tables: string[] }} MybatisXmlStatement
  * @typedef {{ file: string, namespace: string, mapperFile: string | null, tables: string[], statements: MybatisXmlStatement[] }} MybatisXmlLink
  */
 
@@ -284,7 +285,7 @@ export function extractMybatisXmlDetails(relFile, ext, text) {
       id: idMatch[1].trim(),
       kind: /** @type {'select' | 'insert' | 'update' | 'delete'} */ (m[1].toLowerCase()),
       startLine: lineNumberAt(text, startIdx),
-      endLine: lineNumberAt(text, startIdx + m[0].length),
+      endLine: lineNumberAt(text, startIdx + m[0].length), columns:sqlColumns(m[3],m[1].toLowerCase()),
       tables,
     });
   }

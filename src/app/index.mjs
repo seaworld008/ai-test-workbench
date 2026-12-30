@@ -121,6 +121,8 @@ export {
 export { beginRunLedger, finalizeRunLedger, readJsonlTail, readLedgerHistory, resolveGitHeadSha } from '../ledger.mjs';
 export { TOOL_REGISTRY } from '../mcp/registry.mjs';
 export { handleMcpJsonRpcMessage } from '../mcp-server.mjs';
+export { loadGraphImpactIndex } from '../impact/graph-index.mjs';
+export { hasCompleteMap } from '../codemap/checkpoint.mjs';
 export { evaluateTargetSafety, checkOutgoingRequestSafety, loadMergedQaEnv } from '../origin-guard.mjs';
 export { runParityCommand, runParityCore } from '../parity.mjs';
 export { evaluatePerfBudget, runPerfCommand, runSseStreamBenchmark } from '../perf.mjs';
