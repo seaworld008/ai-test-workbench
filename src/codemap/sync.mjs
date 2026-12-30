@@ -73,7 +73,7 @@ function buildLabeledRepoSpecs(repos) {
  * @param {string} qaDir
  * @param {{
  *   lang?: string,
- *   repoDir?: string,
+ *   repoDir?: string, workspaceRoot?: string,
  *   repo?: string | string[],
  *   repos?: string[],
  *   maxScanFiles?: number,
@@ -132,7 +132,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const existingMap = readJsonOptional(codeMapPath);
   const lang = (options.lang ?? existingMap?.meta?.presentation?.lang) === 'zh' ? 'zh' : 'en';
   const existingAtlas = readJsonOptional(dataAtlasPath);
-  const { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath } = resolveCodeMapInputs(
+  const { workspaceRoot, sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath } = resolveCodeMapInputs(
     qaDir,
     existingMap,
     /** @type {any} */ (options)
@@ -199,7 +199,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     const cachedIdx = loadGraphImpactIndex(qaDir);
     const savedFlow = flowStr ? readJsonOptional(dataFlowPath) : null;
     const flowSummary = savedFlow?.summary || existingMap.flowSummary;
-    const execution = getExecutionSummary(qaDir,existingMap,indexQaSpecs(qaDir));
+    const execution = getExecutionSummary(qaDir,existingMap,indexQaSpecs(qaDir),undefined,workspaceRoot);
     if (cachedIdx.ok && cachedIdx.index && flowSummary && (!flowStr || savedFlow?.schemaVersion === 1) &&
         compatibleGraphCache(existingMap.meta?.graphEngine,engine,providerCtx) &&
         JSON.stringify(existingMap.execution)===JSON.stringify(execution)) {
@@ -247,7 +247,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const specIndex = indexQaSpecs(qaDir);
   const topology = readJsonOptional(path.join(qaDir, 'reports', 'system-topology.json'));
   /** @type {any} */ let resultsJson = null;
-  const execution = getExecutionSummary(qaDir,{meta:{sourceRepos}},specIndex,raw=>{ resultsJson=raw; });
+  const execution = getExecutionSummary(qaDir,{meta:{sourceRepos}},specIndex,raw=>{ resultsJson=raw; },workspaceRoot);
   const perfReport = readJsonOptional(path.join(qaDir, 'reports', 'perf-report.json'));
 
   const nextMap = mergeLivingCodeMap(existingMap, {

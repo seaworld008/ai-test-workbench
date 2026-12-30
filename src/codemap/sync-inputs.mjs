@@ -44,10 +44,12 @@ function parseRepoEntries(raw, baseDir) {
  * Resolves `sourceRepos`, `maxScanFiles`, `apiPrefixes`, and `codeMap` engine config without mutating locked config.
  * @param {string} qaDir
  * @param {any} existingMap
- * @param {{ repoDir?: string, repo?: string | string[], repos?: string[], maxScanFiles?: number, apiPrefixes?: string[], engine?: string }} options
+ * @param {{ workspaceRoot?: string, repoDir?: string, repo?: string | string[], repos?: string[], maxScanFiles?: number, apiPrefixes?: string[], engine?: string }} options
  */
 export function resolveCodeMapInputs(qaDir, existingMap, options) {
-  const defaultRoot = path.dirname(qaDir);
+  // Source overrides select what to scan. Only the caller may select the signed workspace.
+  const target = path.resolve(options.workspaceRoot || qaDir);
+  const defaultRoot = target === path.resolve(qaDir) ? path.dirname(qaDir) : target;
   const cfgRes = loadAndValidateAitestConfigFile(qaDir);
   const cfg = cfgRes.config;
 
@@ -79,5 +81,5 @@ export function resolveCodeMapInputs(qaDir, existingMap, options) {
   const engine = String(options.engine || codeMapConfig.engine || 'auto').trim() || 'auto';
   const schemaPath = resolveOptionalFile(/** @type {any} */ (options).schemaPath || codeMapConfig.schemaPath, defaultRoot, qaDir);
   const semanticRulesPath = resolveOptionalFile(/** @type {any} */ (options).semanticRulesPath || codeMapConfig.semanticRulesPath, defaultRoot, qaDir);
-  return { sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath };
+  return { workspaceRoot: defaultRoot, sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath };
 }

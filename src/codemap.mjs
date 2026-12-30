@@ -172,6 +172,7 @@ export async function runMapCommand(options = {}) {
   }
 
   const out = await syncLivingCodeMap(qaDir, {
+    workspaceRoot: resolvedTarget,
     lang,
     repo: options.repo,
     repos: options.repos,

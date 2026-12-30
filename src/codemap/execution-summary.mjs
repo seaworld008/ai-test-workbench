@@ -23,7 +23,7 @@ export function currentExecution(qaDir, host, expectedRunId) {
     const text = fs.readFileSync(manifestPath,'utf8');
     const manifest = JSON.parse(text);
     if (manifest.runId !== runId || !manifest.finishedAt || typeof manifest.repoDir !== 'string' ||
-        path.resolve(manifest.repoDir) !== path.resolve(host)) return null;
+        canonicalFsPath(manifest.repoDir) !== canonicalFsPath(host)) return null;
     const raw = fs.readFileSync(results, 'utf8');
     const data = JSON.parse(raw);
     if (data.config?.metadata?.runId !== runId || manifest.gitSha !== resolveGitHeadSha(host)) return null;
@@ -51,13 +51,15 @@ function coversSources(qa, host, repos) {
     const candidate = fs.existsSync(repo) ? repo : path.resolve(qa, name);
     if (fs.existsSync(candidate)) roots.add(canonicalFsPath(candidate));
   }
-  return repos.every(repo => roots.has(path.resolve(repo)));
+  // Resolve both sides exactly as the workspace digest does (including Windows 8.3 names).
+  return repos.every(repo => roots.has(canonicalFsPath(repo)));
 }
 
 /** Count current, signed run evidence separately from static spec links.
  * @param {string} qaDir @param {any} cm @param {any[]} specIndex
- * @param {(raw:any)=>void} [onVerifiedReport] Consume the verified bytes without reopening the report. */
-export function getExecutionSummary(qaDir, cm, specIndex, onVerifiedReport) {
+ * @param {(raw:any)=>void} [onVerifiedReport] Consume the verified bytes without reopening the report.
+ * @param {string} [host] Runner target, including when QA is more than one directory below it. */
+export function getExecutionSummary(qaDir, cm, specIndex, onVerifiedReport, host=path.dirname(qaDir)) {
   const scaffold = new Set(specIndex.filter(s => s.scaffold).map(s => s.specFile));
   const indexed = new Set(specIndex.map(s => s.specFile));
   const base = { businessExecuted: 0, businessPassed: 0, businessFailed: 0, businessFlaky: 0,
@@ -65,7 +67,6 @@ export function getExecutionSummary(qaDir, cm, specIndex, onVerifiedReport) {
     executed: 0, passed: 0, scaffoldExecuted: 0, scope: 'unknown', runId: /** @type {string|null} */(null),
     binding: 'missing', specFiles: indexed.size, verified: false };
   if (!fs.existsSync(path.join(qaDir, 'reports/results.json'))) return base;
-  const host = path.dirname(qaDir);
   const run = currentExecution(qaDir, host);
   if (!run) return {...base, binding:'unverified'};
   if (!coversSources(qaDir, host, cm?.meta?.sourceRepos || [])) return {...base, binding:'different-sources'};

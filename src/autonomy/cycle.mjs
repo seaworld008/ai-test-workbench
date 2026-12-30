@@ -129,7 +129,7 @@ export async function runCycle(opts) {
     signal.throwIfAborted();
     const repos = resolveImpactRepos(target, qa);
     const before = mapReadiness(qa, repos);
-    const mapOptions = { lang: opts.lang, refreshStale: true, skipWriteIfUnchanged: true, schemaPath: report.metadata.schemaPath };
+    const mapOptions = { workspaceRoot:target, lang: opts.lang, refreshStale: true, skipWriteIfUnchanged: true, schemaPath: report.metadata.schemaPath };
     if (before.status !== 'fresh' || report.metadata.schemaPath || opts.full) await syncLivingCodeMap(qa, mapOptions);
     report.initialFreshness = before.status;
     if (!base) throw Error('No live target; static maps retained');

@@ -154,12 +154,12 @@ export function resolveImpactRepos(repoDir, qaDir, options = {}) {
   if (explicit.length > 0) return expandSingleMonorepoCandidate(explicit);
 
   const cfgRes = loadAndValidateAitestConfigFile(qaDir);
-  const parentOfQa = path.dirname(qaDir);
+  const effectiveRoot = canonicalFsPath(repoDir) === canonicalFsPath(qaDir) ? path.dirname(qaDir) : repoDir;
   if (cfgRes.config?.sourceRepos?.length > 0) {
     const cfgRepos = cfgRes.config.sourceRepos
       .map((entry) => {
         if (path.isAbsolute(entry)) return entry;
-        const fromParent = path.resolve(parentOfQa, entry);
+        const fromParent = path.resolve(effectiveRoot, entry);
         return fs.existsSync(fromParent) ? fromParent : path.resolve(qaDir, entry);
       })
       .filter((p) => fs.existsSync(p));
@@ -179,7 +179,6 @@ export function resolveImpactRepos(repoDir, qaDir, options = {}) {
     }
   }
 
-  const effectiveRoot = canonicalFsPath(repoDir) === canonicalFsPath(qaDir) ? parentOfQa : repoDir;
   const siblings = detectSiblingRepoRoots(effectiveRoot);
   return siblings.length >= 2 ? siblings : [effectiveRoot];
 }

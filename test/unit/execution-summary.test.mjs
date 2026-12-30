@@ -9,10 +9,10 @@ import { indexQaSpecs } from '../../src/codemap/spec-indexer.mjs';
 import { discoverCases, recordKnowledge } from '../../src/autonomy/cases.mjs';
 import { syncLivingCodeMap } from '../../src/codemap/sync.mjs';
 
-function workspace(t) {
+function workspace(t, nested=false) {
   const host = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-scope-')));
   t.after(() => fs.rmSync(host, { recursive: true, force: true }));
-  const qa = path.join(host, 'qa');
+  const qa = path.join(host, nested ? 'tools/qa' : 'qa');
   const file = path.join(qa, 'reports/results.json');
   for (const dir of ['knowledge','reports','tests/e2e','tests/smoke']) fs.mkdirSync(path.join(qa, dir), {recursive:true});
   fs.writeFileSync(path.join(qa, 'tests/e2e/home.spec.ts'), "test('ping @scaffold', async () => page.goto('/'))");
@@ -148,4 +148,41 @@ test('autonomy records aggregate the generated tests and retain their verified r
   assert.equal(e2e.businessVerified,1);
   const empty = recordKnowledge(qa,observed,staged,verdict,[{...passed,results:[]}]);
   assert.equal(empty.verified,0);
+});
+
+test('equivalent source and QA aliases preserve current scope but never cover a sibling or a child', t=>{
+  const {run,qa,map,summary} = workspace(t);
+  const aliases = fs.mkdtempSync(path.join(os.tmpdir(),'scope-alias-'));
+  t.after(()=>fs.rmSync(aliases,{recursive:true,force:true}));
+  const alias = path.join(aliases,'project');
+  const host = path.dirname(qa);
+  fs.symlinkSync(host,alias,process.platform==='win32'?'junction':'dir');
+  const child=path.join(host,'child');
+  fs.mkdirSync(child);
+  run('business-e2e');
+  map.meta.sourceRepos=[alias];
+  assert.equal(summary().businessExecuted,3);
+  const redirected = getExecutionSummary(path.join(alias,'qa'),map,indexQaSpecs(qa));
+  assert.equal(redirected.businessExecuted,3);
+  for (const other of [aliases,child]) {
+    map.meta.sourceRepos=[alias,other];
+    assert.equal(summary().verified,false);
+    assert.equal(summary().businessExecuted,0);
+  }
+});
+
+test('a nested QA workspace binds to the runner target for cold and cached map reads', async t=>{
+  const {run,qa,stock}=workspace(t,true);
+  const host=path.dirname(stock);
+  const {runId}=run('business-e2e');
+  const opts={engine:'builtin',query:'stock',workspaceRoot:host,skipWriteIfUnchanged:true,syncImpact:false};
+  const first=await syncLivingCodeMap(qa,opts);
+  assert.equal(first.flowSummary.businessExecuted,3);
+  assert.equal(first.flowSummary.runId,runId);
+  assert.deepEqual(JSON.parse(fs.readFileSync(first.codeMapPath)).meta.sourceRepos,[host]);
+  const second=await syncLivingCodeMap(qa,opts);
+  assert.equal(second.unchanged,true);
+  assert.equal(second.flowSummary.businessExecuted,3);
+  const wrong=await syncLivingCodeMap(qa,{...opts,workspaceRoot:path.dirname(qa)});
+  assert.equal(wrong.flowSummary.businessExecuted,0);
 });

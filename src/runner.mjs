@@ -33,7 +33,7 @@ export async function prepareImpact(target, qa, options) {
   const repos = resolveImpactRepos(target,qa,options);
   const before = mapReadiness(qa,repos);
   if (before.status !== 'fresh') {
-    try { await syncLivingCodeMap(qa,{ refreshStale:true, skipWriteIfUnchanged:true }); }
+    try { await syncLivingCodeMap(qa,{ workspaceRoot:target, refreshStale:true, skipWriteIfUnchanged:true }); }
     catch {
       return {mode:/** @type {const} */ ('full'), reason:'Map refresh failed', fallbackReason:'refresh-failed',
         freshness:before, graphEngine:undefined, specs:[], why:[], changedFiles:[], totalSpecsCount:undefined,
@@ -304,7 +304,7 @@ export async function executeSuiteCore(options = {}) {
   let codeMapSummary = null;
   if (!skipGlobalLedgerLatest && fs.existsSync(path.join(qaDir, 'knowledge', 'code-map.json'))) {
     try {
-      codeMapSummary = await syncLivingCodeMap(qaDir, { lang, syncImpact: false, skipWriteIfUnchanged: true });
+      codeMapSummary = await syncLivingCodeMap(qaDir, { workspaceRoot:repoDir, lang, syncImpact: false, skipWriteIfUnchanged: true });
     } catch {
       // non-fatal knowledge sync warning
     }
