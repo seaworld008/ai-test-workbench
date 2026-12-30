@@ -1,6 +1,6 @@
 // @ts-check
 import fs from 'node:fs';
-import {linkLocalHelpers} from './local-helpers.mjs';
+import {linkLocalHelpers,objectMemberRanges} from './local-helpers.mjs';
 import { collectImportUses, vueScripts, lineNumbers } from './component-uses.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import { extractTopLevelObjectProps, findBalancedClose, parseStaticImports, stripJsComments } from './vue-extractor.mjs';
@@ -388,7 +388,9 @@ export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, re
   }
 
   const masked=stripJsComments(stripped,true);
-  const fnRanges = findExportedFunctionRanges(masked), seenOffsets = new Set();
+  const moduleFile=/^\.(?:[cm]?js|ts)$/.test(ext);
+  const fnRanges = [...(moduleFile?objectMemberRanges(masked):[]), ...findExportedFunctionRanges(masked)];
+  const seenOffsets = new Set();
   const pushCall = (/** @type {string} */ method, /** @type {string | null} */ apiPath, /** @type {number} */ pos, /** @type {string | undefined} */ clientFile) => {
     if (!apiPath || seenOffsets.has(pos)) return;
     seenOffsets.add(pos);
@@ -439,7 +441,7 @@ export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, re
       if (methodLit && isAcceptableApiPath(rawUrl, relFile)) pushCall(methodLit[2].toUpperCase(), normalizeTemplateApiPath(/** @type {string} */ (rawUrl)), startIdx, clientFile);
     }
   }
-  const linked=/^\.(?:[cm]?js|ts)$/.test(ext)?linkLocalHelpers(masked,fnRanges,apiCalls):apiCalls;
+  const linked=moduleFile?linkLocalHelpers(masked,fnRanges,apiCalls):apiCalls;
   return { apiCalls:linked, imports, axiosPrefixes: extractAxiosPrefixes(relFile, text), namedImports,
     componentUses: collectImportUses(stripped, importBindings, specToResolved) };
 }

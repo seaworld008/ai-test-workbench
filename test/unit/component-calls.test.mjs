@@ -167,3 +167,58 @@ test('local aliases, arrow helpers and cycles remain bounded and ignore comments
   const calls=cm.serviceChains.filter(x=>x.viewFile);
   assert.deepEqual(calls.map(c=>[c.apiFnName,c.apiMethod,c.apiPath]),[['fetchAll','GET','/notes']]);
 });
+
+test('object API members and standalone exports in a shared module keep separate owners', t=>{
+  const cm=scan(t,{
+    'router.js':"export const routes=[{path:'/panel',component:()=>import('@/views/Panel.vue')}]",
+    'views/Panel.vue':"<script setup>import {NotesApi as notes} from '@/api/mixed'; notes.list()</script>",
+    'views/Composer.vue':"<script setup>import {NotesApi} from '@/api/mixed'; NotesApi.create({})</script>",
+    'views/External.vue':"<script setup>import * as mod from '@/api/mixed'; mod.NotesApi.list()</script>",
+    'api/mixed.ts':[
+      'export const NotesApi = {',
+      ' list: () => axios.get("/notes", {params:{fields:["a","b"]}}),',
+      ' async create(row) {return axios.post("/notes",row)}',
+      '};',
+      'export function teams(){return axios.get("/teams")}',
+    ].join('\n')
+  });
+  assert.deepEqual(cm.routes['/panel'].linkedApis,['/notes']);
+  assert.deepEqual(cm.apis['GET /notes'].linkedRoutes,['/panel']);
+  assert.deepEqual(cm.apis['POST /notes'].linkedRoutes,[]);
+  assert.deepEqual(cm.apis['GET /teams'].linkedRoutes,[]);
+  const calls=cm.serviceChains.filter(c=>c.viewFile);
+  assert.deepEqual(calls.map(c=>[c.viewFile,c.apiFnName,c.apiMethod,c.evidence].join(' ')).sort(),[
+    'src/views/Composer.vue NotesApi.create POST B',
+    'src/views/External.vue NotesApi.list GET B',
+    'src/views/Panel.vue NotesApi.list GET B',
+  ]);
+});
+test('default object exports can forward to helpers without importing unrelated members', t=>{
+  const cm=scan(t,{
+    'router.js':"export const routes=[{path:'/desk',component:()=>import('@/views/Desk.vue')}]",
+    'views/Desk.vue':"<script setup>import api from '@/api/desk'; api.list()</script>",
+    'api/desk.js':[
+      'const fetchNotes = () => axios.get("/notes");',
+      'export default {list(){return fetchNotes()}, archive(){return axios.post("/notes")}};',
+      'export const unrelated = () => axios.get("/teams")',
+    ].join('\n')
+  });
+  assert.deepEqual(cm.routes['/desk'].linkedApis,['/notes']);
+  const calls=cm.serviceChains.filter(c=>c.viewFile);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].helperFnName,'fetchNotes');
+  assert.equal(calls[0].evidence,'C');
+  assert.equal(calls[0].apiMethod,'GET');
+});
+
+test('unattributed request candidates survive mixed modules without promoting sibling handlers',t=>{
+ const cm=scan(t,{
+  'router.js':"export const routes=[{path:'/desk',component:()=>import('@/views/Desk.vue')}]",
+  'views/Desk.vue':"<script setup>import {list} from '@/api/desk'; list()</script>",
+  'api/desk.js':"export const list = wrap(() => axios.get('/notes')); export function other(){return axios.get('/teams')}"
+ });
+ assert.deepEqual(cm.routes['/desk'].linkedApis,['/notes']);
+ const site=cm.serviceChains.find(s=>s.route==='/desk');
+ assert.equal(site.evidence,'D');
+ assert.equal(site.through,'unattributed-request');
+});

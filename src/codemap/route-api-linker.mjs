@@ -1,6 +1,6 @@
 // @ts-check
 import { computeTopologySnapshotId } from './correlator.mjs';
-import { selectedSymbols } from './component-uses.mjs';
+import { selectedSymbols, selectApiSites } from './component-uses.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import { matchRoutePathToViewFile, resolveDynamicMenuView } from './vue-template-factory.mjs';
 
@@ -244,12 +244,7 @@ export function collectApisViaStaticImports(
     const calls = richCallsByFile.get(cur.file) || [];
     const filePrefix = axiosPrefixByFile[cur.file] || '';
     if (calls.length > 0) {
-      let chosen = calls;
-      if (cur.allowedFns && cur.allowedFns.size > 0) {
-        const matchedByFn = calls.filter((c) => c.fnName && cur.allowedFns?.has(c.fnName));
-        if (calls.some(c => c.fnName)) chosen = matchedByFn;
-      }
-      for (const c of chosen) {
+      for (const c of selectApiSites(calls,cur.allowedFns)) {
         const api = applyExactClientPrefix(c.path, filePrefix);
         collected.add(api);
         options.onSite?.({ ...c, path: api });

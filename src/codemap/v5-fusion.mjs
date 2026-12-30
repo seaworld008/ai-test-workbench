@@ -246,7 +246,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
       ...(site?.helperFnName ? {helperFnName:cleanGraphStr(site.helperFnName,120)} : {}),
       evidence: link?.evidence || method?.evidence || 'C', through: link?.through || 'backend-method',
       viewLine: link?.viewLine || null, apiLine: site?.line || null, controllerLine: method?.controllerLine || null,
-      backendEvidence: method?.evidence || 'C', partial: method?.partial ?? true,
+      backendEvidence: method?.evidence || 'C', partial: link?.evidence==='D' || (method?.partial ?? true),
       controllerFile: rec.controllerFile, controllerMethod: rec.controllerMethod,
       serviceFiles: [...ch.services].sort(cmp), feignFiles: [...ch.crossServiceTargets].sort(cmp),
       mapperFiles: [...ch.mappers].sort(cmp), xmlFiles,

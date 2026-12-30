@@ -3,7 +3,7 @@ import { stripJsComments, findBalancedClose } from './vue-extractor.mjs';
 
 /**
  * @typedef {{target:string, symbol:string, line:number, through:'named-import'|'namespace-import'|'reference'|'unused', selector?:string}} ComponentUse
- * @typedef {{file:string,path:string,method?:string,fnName?:string,helperFnName?:string,line?:number}} ApiSite
+ * @typedef {{file:string,path:string,method?:string,fnName?:string,helperFnName?:string,unattributed?:boolean,line?:number}} ApiSite
  */
 
 /** Keep the original line numbers, including both script blocks in Vue 3 SFCs.
@@ -71,24 +71,24 @@ export function collectImportUses(stripped, bindings, targets) {
   }
   /** @type {Map<string,ComponentUse>} */
   const sites = new Map();
-  for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?:\s*\??\.\s*([A-Za-z_$][\w$]*))?/g)) {
+  for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?:\s*\??\.\s*([A-Za-z_$][\w$]*))?(?:\s*\??\.\s*([A-Za-z_$][\w$]*))?/g)) {
     const binding = bindings.get(m[1]);
     if (!binding) continue;
     const target = targets.get(binding.spec);
-    if (!target || binding.importedName === 'default') continue;
+    if (!target || (binding.importedName==='default' && !m[2])) continue;
     const ns = binding.importedName === '*';
-    const symbol = ns ? m[2] : binding.importedName;
+    const symbol = ns ? [m[2],m[3]].filter(Boolean).join('.') : [binding.importedName,m[2]].filter(Boolean).join('.');
     if (!symbol) continue;
     const selector = selectors.find(s => m.index > s.start && m.index < s.end)?.key;
     const key = [target, symbol, selector].join('|');
     const suffix = code.slice(m.index + m[0].length, m.index + m[0].length + 810);
-    const call = (ns || !m[2]) && /^\s*(?:\?\.\s*)?(?:<[^;()]{1,800}>\s*)?\(/.test(suffix);
+    const call = (ns || !m[3]) && /^\s*(?:\?\.\s*)?(?:<[^;()]{1,800}>\s*)?\(/.test(suffix);
     const prev = sites.get(key);
     if (prev && (!call || prev.through !== 'reference')) continue;
     sites.set(key, { target, symbol, line: lineAt(m.index), selector,
       through: call ? (ns ? 'namespace-import' : 'named-import') : 'reference' });
   }
-  const used = new Set([...sites.values()].map(s => s.target + '|' + s.symbol));
+  const used = new Set([...sites.values()].map(s => s.target + '|' + s.symbol.split('.')[0]));
   for (const { spec, importedName: symbol } of bindings.values()) {
     const target = targets.get(spec);
     if (!target || symbol === '*' || symbol === 'default' || used.has(target + '|' + symbol)) continue;
@@ -110,7 +110,16 @@ export function collectImportUses(stripped, bindings, targets) {
 export function selectedSymbols(uses, nextFile, allowed, fallback, hasCalls) {
   if (!uses?.length || !hasCalls) return fallback;
   const candidates = uses.filter(u => u.target === nextFile);
-  if (!candidates.length || fallback?.includes('default')) return fallback;
+  if (!candidates.length || (fallback?.includes('default') && !candidates.some(u=>u.symbol.startsWith('default.')))) return fallback;
   const keyed = allowed && uses.some(u => u.selector && allowed.has(u.selector));
   return candidates.filter(u => u.through !== 'unused' && (!keyed || (u.selector && allowed.has(u.selector)))).map(u => u.symbol);
+}
+
+/** Named and unowned dynamic requests can share a module. Do not infer
+ * unrelated named siblings from a missing match.
+ * @param {ApiSite[]} calls @param {Set<string>|null} allowed */
+export function selectApiSites(calls,allowed) {
+  if (!allowed?.size) return calls;
+  const matched=calls.filter(c=>c.fnName&&allowed.has(c.fnName));
+  return matched.length?matched:calls.filter(c=>!c.fnName).map(c=>({...c,unattributed:true}));
 }

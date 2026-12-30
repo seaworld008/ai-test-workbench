@@ -69,7 +69,9 @@ export function* componentLinks(source, routes, routeSites, keysFor) {
       scoped.add(site.path);
       for (const key of matching(site)) {
         if (used.has(route + '|' + key)) continue;
-        yield { key, route, viewFile, site, through: 'transitive-import', evidence: 'C', viewLine: null };
+        yield { key, route, viewFile, site,
+          through: site.unattributed ? 'unattributed-request' : 'transitive-import',
+          evidence: site.unattributed ? 'D' : 'C', viewLine: null };
       }
     }
     for (const raw of entry.linkedApis || []) {
