@@ -1,11 +1,12 @@
 // @ts-check
+import { extractSqlTablesFromSnippet } from './sql-columns.mjs';
 /**
  * Lightweight Java declaration/call scanner. Match delimiters once, and discard
  * literal payloads and comments before looking for calls. It does not type-check
  * Java. Unbalanced input, overload ambiguity or work limits mark an index gap.
- * @typedef {{v:string,line:number,end:number,literal?:string}} Token
+ * @typedef {{v:string,line:number,end:number,literal?:string,fragment?:string}} Token
  * @typedef {{name:string, receiver:string, arity:number, line:number, topic?:string,signature?:string,localType?:string}} Call
- * @typedef {{name:string,line:number,value?:string}} Annotation
+ * @typedef {{name:string,line:number,value?:string,sql?:{tables:string[],partial:boolean}}} Annotation
  * @typedef {{name:string,startLine:number,endLine:number,arity:number,signature:string,params:Map<string,string>,calls:Call[],annotations:Annotation[]}} Method
  */
 const ID = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
@@ -27,6 +28,8 @@ function tokens(text) {
     if (raw[0] === '"' || raw[0] === "'") {
       if (raw.length === 1 || raw.at(-1) !== raw[0]) partial = true;
       token.v = '"';
+      // Temporary scanner tokens stay local. SQL projection never exports raw fragments.
+      if (raw.startsWith('"'))Object.assign(token,{fragment:raw.startsWith('"""')?raw.slice(3,-3):raw.slice(1,-1)});
       // Only keep symbolic topic/job identifiers. Never expose argument payloads.
       if (/^"[a-zA-Z_][\w./#%+-]{0,79}"$/.test(raw)) Object.assign(token, { literal: raw.slice(1,-1) });
     } else if ('([{'.includes(raw)) stack.push(list.length);
@@ -51,6 +54,26 @@ function symbolic(t, i, end) {
   }
   if (value && value.length<=120 && (i+1===end || t[i+1].v===',') && !/password|token|secret|credential|[a-zA-Z0-9]{32}/i.test(value)) return value;
 }
+/** Project ONLY table identifiers from literal annotation arguments. Any computed
+ * SQL, provider, or unresolved fragment leaves the method incomplete.
+ * @param {Token[]} t @param {number} start @param {number} end
+ */
+function annotationTables(t,start,end) {
+  const parts=[];
+  let partial=false;
+  for(let i=start;i<end;i++){
+    const token=t[i];
+    if(token.fragment!==undefined)parts.push(token.fragment);
+    else if(!['{','}',',','+','=','value'].includes(token.v))partial=true;
+  }
+  const raw=parts.join(' ');
+  if(!raw || raw.length>65536 || /\$\{|<(?:if|choose|include|foreach|when)\b/i.test(raw))partial=true;
+  const sql=raw.slice(0,65536)
+    .replace(/'(?:''|[^'])*'|\/\*[\s\S]*?\*\/|--[^\r\n]*/g,' ')
+    .replace(/\$\{[^}]*\}/g,'?');
+  const tables=extractSqlTablesFromSnippet(sql);
+  return {tables,partial:partial||tables.length===0};
+}
 /** @param {Token[]} t @param {number} i @param {Annotation[]} annotations */
 function annotation(t,i,annotations) {
   const line=t[i].line;
@@ -58,16 +81,17 @@ function annotation(t,i,annotations) {
   while(t[i+1]?.v==='.' && t[i+2])i+=2;
   const name=t[i++]?.v;
   if (!name) return i;
-  let value;
+  let value,sql;
   if(t[i]?.v==='(') {
     const end=t[i].end;
+    if (/^(Select|Insert|Update|Delete)$/.test(name))sql=annotationTables(t,i+1,end);
     value=symbolic(t,i+1,end);
     for(let n=i+1;n<end;n=t[n].end+1) {
       if ((t[n].v==='topic'||t[n].v==='value') && t[n+1]?.v==='=') value=symbolic(t,n+2,end);
     }
     i=end+1;
   }
-  annotations.push({name,line,...(value?{value}:{})});
+  annotations.push({name,line,...(sql?{sql}:value?{value}:{})});
   return i;
 }
 /** @param {Token[]} t @param {number} from @param {number} to @param {boolean} decl */

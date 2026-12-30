@@ -153,3 +153,25 @@ test('graph sync and live queries reject mismatched versions before calling the 
  await assert.rejects(resolveGraphSnapshot([dir],{engine:'codebase-memory-mcp',strict:true,ctx}),/pinned/);
  assert.equal(instantiated,0);
 });
+
+test('SQL inferred from mapper annotations participates in endpoint and cached blast results',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'notice-mapper-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const qa=path.join(root,'qa');
+ fs.mkdirSync(qa);
+ const units={
+   'ItemDO':'@TableName("items") public class ItemDO {}',
+   'ItemMapper':'@Mapper public interface ItemMapper extends BaseMapper<ItemDO> { @Select("SELECT id FROM items") Long fetch(); }',
+   'ItemController':'@RestController @RequestMapping("/items") public class ItemController { @Resource ItemMapper db; @GetMapping("/one") public Long read(){ return db.fetch(); } }',
+ };
+ for(const [name,body] of Object.entries(units))fs.writeFileSync(path.join(root,name+'.java'),'package demo;\n'+body);
+ const opts={engine:'builtin',workspaceRoot:root,blast:'items',skipWriteIfUnchanged:true};
+ const result=await syncLivingCodeMap(qa,opts);
+ const cm=JSON.parse(fs.readFileSync(result.codeMapPath,'utf8'));
+ const key='GET /items/one';
+ assert.deepEqual(cm.apis[key].linkedDbTables,['items']);
+ assert.ok(result.blastResult.affected.apis.includes(key));
+ const cached=await syncLivingCodeMap(qa,opts);
+ assert.equal(cached.unchanged,true);
+ assert.ok(cached.blastResult.affected.apis.includes(key));
+});

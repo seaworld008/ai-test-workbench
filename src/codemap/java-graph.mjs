@@ -141,6 +141,14 @@ export function buildJavaGraph(src) {
       /** @type {JavaNode} */ const node={file,id,name:method.name,kind:'method',className:meta.className,
         startLine:method.startLine,endLine:method.endLine,role:role(meta),interface:unit.isInterface,signals:[]};
       annotationSignals(unit,method,node.signals);
+      if(meta.isMapper)for(const a of method.annotations){
+        if(!/^(?:Select|Insert|Update|Delete)(?:Provider)?$/.test(a.name))continue;
+        if(!a.sql||a.sql.partial){node.partial=true;partial.add(file);}
+        for(const table of a.sql?.tables||[])node.signals.push({
+          kind:'DB',operation:a.name==='Select'?'read':a.name.toLowerCase(),file,line:a.line,
+          table,evidence:a.sql?.partial?'C':'B',
+        });
+      }
       for(const s of node.signals)if(s.kind==='ROCKETMQ'&&s.operation==='consume'&&s.value)append(consumers,s.value,node);
       nodes.push(node);
       append(info.methods,method.name,{node,method});

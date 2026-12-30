@@ -136,3 +136,26 @@ test('inherited MyBatis Plus batch writes require a concrete service type and bo
   assert.ok(writer.signals.some(s=>s.kind==='DB'&&s.operation==='insert'&&s.table==='catalog_product'&&s.line===2&&s.evidence==='C'));
   assert.equal(sample.javaGraph.nodes.find(n=>n.className==='Unrelated').signals.length,0);
 });
+
+test('annotated mapper SQL preserves direct tables, separates handlers and flags providers without storing payloads', ()=>{
+  const {javaGraph:g}=fixture({
+    'Endpoint.java':'@RestController class Endpoint { ItemMapper db; public void list(){db.fetch();} public void archive(){db.archive();} public void dynamic(){db.dynamic();} }',
+    'ItemMapper.java':[
+      '@Mapper interface ItemMapper extends BaseMapper<ItemDO> {',
+      ' @Select("SELECT id FROM items WHERE data = \'FROM sensitive_sample\'")',
+      ' String fetch();',
+      ' @org.apache.ibatis.annotations.Update({"UPDATE archived_items", "SET removed = 1"})',
+      ' void archive();',
+      ' @SelectProvider(type = Statements.class, method = "load") String dynamic();',
+      '}'
+    ].join('\n'),
+    'ItemDO.java':'@TableName("items") class ItemDO {}'
+  },{dbEntities:[{file:'ItemDO.java',table:'items'}]});
+  const resolve=createJavaChainResolver(g);
+  assert.deepEqual(resolve('Endpoint.java','list').tables,['items']);
+  assert.deepEqual(resolve('Endpoint.java','archive').tables,['archived_items']);
+  assert.ok(g.nodes.find(n=>n.name==='fetch').signals.some(s=>s.operation==='read'&&s.line===2));
+  assert.ok(g.nodes.find(n=>n.name==='archive'&&n.role==='mapper').signals.some(s=>s.operation==='update'&&s.line===4));
+  assert.equal(resolve('Endpoint.java','dynamic').partial,true);
+  assert.doesNotMatch(JSON.stringify(g),/sensitive_sample|SELECT id FROM|SET removed/i);
+});
