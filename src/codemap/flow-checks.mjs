@@ -94,4 +94,3 @@ export function inspectMethod(node,methodSource){
     flag('BATCH_FAILURE_POLICY',0,'A batch handles failures without a visible retry in this method.','Check whether the next delta query reselects failed items, including unchanged versions.');
   return result;
 }
-

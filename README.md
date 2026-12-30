@@ -28,6 +28,8 @@
 
 </div>
 
+[业务数据流与真实源码验收](./docs/source-verification.md) · 运行 `aitw map --target . --flow OrderService --json`，打开 `qa/knowledge/project-viewer.html` 追踪方法、消息和表。
+
 **[Agent 自主测试](./docs/autonomy.md)** · 运行 `aitw auto run --target . --json` 完成一轮探索、建图、生成、验证和学习。运行 `aitw auto start --target .` 开启后台持续测试。报告区分宿主 AI、模型服务和确定性执行。
 
 ---

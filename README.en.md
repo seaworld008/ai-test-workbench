@@ -30,6 +30,8 @@ Make AI not just write code, but truly understand your business system: it explo
 
 </div>
 
+[Business data flow and source verification](./docs/source-verification.en.md) · Run `aitw map --target . --flow OrderService --json` and open `qa/knowledge/project-viewer.html` to trace methods, messages and tables.
+
 **[Autonomous testing](./docs/autonomy.en.md)** · Run `aitw auto run --target . --json` for a cycle or `aitw auto start --target .` for background discovery, test generation, verification and learning. The report identifies host, model and deterministic decisions.
 
 ---

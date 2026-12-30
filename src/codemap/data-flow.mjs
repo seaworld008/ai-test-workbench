@@ -119,4 +119,3 @@ export function flowMarkdown(f,lang){
   for(const st of f.statements||[])lines.push('- '+[st.file,'L'+st.startLine,st.id,st.kind,...st.tables,JSON.stringify(st.columns)].join(' ').replace(/[<>\x60\r\n]/g,''));
   return lines.join('\n')+'\n';
 }
-

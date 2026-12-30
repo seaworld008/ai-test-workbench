@@ -1,4 +1,6 @@
-# AGENTS.md — AI Agent Operational & Trustworthy Verification Governance (v6.9)
+# AGENTS.md — AI Agent Operational & Trustworthy Verification Governance (v6.10)
+
+[Business data flow and source verification](./docs/source-verification.en.md) · Query with `flow`. Check `analysisIncomplete` and `recommendedMode`. Broaden verification for UNKNOWN or unmatched targets.
 
 For an autonomous goal, call `aitest_verify_change(target=".", autonomous=true)` or use `aitw auto run --target . --json`. Use `continuous=true` for a persistent worker. Read `data.ai.mode`, `coverageGaps`, actual execution counts and the verdict. Preserve failed tests. Continue independent tasks when a dependency is unavailable.
 

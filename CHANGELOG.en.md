@@ -4,6 +4,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.10.0] - Local candidate
+
+- [Business data flow and source verification](./docs/source-verification.en.md)
+- Index component calls independently of routes. Add method-level Java flows, jobs, messages, SQL hints, bounded pagination models and offline search.
+- Return UNKNOWN for unresolved impact and show direct evidence first. Bind run scope to the ledger and report static links separately.
+- Refresh browser, developer tools and SDK pins while retaining protocol versions.
+
 ## [6.9.13] - 2026-12-12
 
 - Added [autonomous testing](./docs/autonomy.en.md) with a persistent local worker, host and compatible model planning, safe fallback, generated navigation and GET checks, isolated trials, verified execution records and adaptive ranking.

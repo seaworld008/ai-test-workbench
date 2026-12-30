@@ -4,6 +4,13 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/en.1.1.0/) 与 [语义化版本 (SemVer)](https://semver.org/spec/v2.0.0.html) 规范。
 
+## [6.10.0] - 本地候选版
+
+- [业务数据流与真实源码验收](./docs/source-verification.md)
+- 组件调用可独立于路由建图。新增 Java 方法级关系、任务和消息入口、SQL 字段线索、分页边界模型与离线检索。
+- 未知影响返回 UNKNOWN，直接证据优先显示。运行范围绑定账本，静态关联与业务执行分开统计。
+- 同步 Playwright、开发工具与 SDK 兼容更新，保持原有协议版本。
+
 ## [6.9.13] - 2026-12-12
 
 - 新增 [Agent 自主测试](./docs/autonomy.md)，支持后台续跑、宿主和兼容模型决策、自动生成导航与 GET 契约检查、隔离试跑、执行证据和回归优先级学习。

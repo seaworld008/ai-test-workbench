@@ -93,4 +93,3 @@ test('cold sync, query, cached lookup and offline artifact integrity',async t=>{
  assert.equal(refreshed.unchanged,false);
  assert.equal(refreshed.flowQuery.status,'matched');
 });
-

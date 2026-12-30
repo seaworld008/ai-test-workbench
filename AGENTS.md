@@ -1,4 +1,6 @@
-# AGENTS.md — AI Agent 自动操作与可信验证治理指南 (v6.9)
+# AGENTS.md — AI Agent 自动操作与可信验证治理指南 (v6.10)
+
+[业务数据流与真实源码验收](./docs/source-verification.md) · 建图查询可使用 `flow`。检查 `analysisIncomplete` 和 `recommendedMode`，未命中或 UNKNOWN 时扩大验证范围。
 
 收到自主测试目标后，调用 `aitest_verify_change(target=".", autonomous=true)`，或运行 `aitw auto run --target . --json`。持续任务使用 `continuous=true`。核对 `data.ai.mode`、`coverageGaps`、实际执行数和判决。保留失败证据，依赖未就绪时继续执行其他独立任务。
 
