@@ -15,6 +15,8 @@ aitw map --target . --blast "OrderServiceImpl.java#submit" --engine builtin --js
 
 MCP 使用 `aitest_map_sync` 的 `flow`、`blast` 和 `repos` 参数。读取 structuredContent.data，先看 freshness、truncated 和 flowSummary，再查看 flowQuery 的 methods、edges、endpoints、components、statements、routes、partialFiles 及 displayTruncated。未解析的分支需要回到源码核查。大结果按更精确的方法或表名查询。
 
+可以按 `OrderServiceImpl#submit`、`OrderServiceImpl.java#submit` 或 `OrderServiceImpl.submit()` 查询。输入 `SSE`、`MQTT` 或 `ROCKETMQ` 时按信号类别精确筛选。一个方法可能包含多处信号，`signalCount` 是信号数，`seedCount` 是直接命中方法数，`methods` 还包含上下游。离线页面可在查看被调用方法后点击“返回上一步”恢复筛选和展开状态。
+
 ## 2. 地图和证据
 
 打开 qa/knowledge/project-viewer.html。按模块筛选、展开控制器、跳转调用方和被调用方，按表查看 SQL 字段线索。可以导出筛选结果，或选择另一份 map-snapshot.json 对比两个分支。使用 `--no-html` 可跳过 HTML 生成。原始产物为 data-flow.json 和 DATA_FLOW.md。既有 atlas-viewer.html 保留。

@@ -15,6 +15,8 @@ aitw map --target . --blast "OrderServiceImpl.java#submit" --engine builtin --js
 
 Use flow, blast and repos with aitest_map_sync. Read structuredContent.data.freshness, truncated and flowSummary, then inspect flowQuery methods, edges, endpoints, components, statements, routes, partialFiles and displayTruncated. Narrow broad results by method or table name and inspect unresolved branches manually.
 
+Use `OrderServiceImpl#submit`, `OrderServiceImpl.java#submit` or `OrderServiceImpl.submit()`. Queries for `SSE`, `MQTT` or `ROCKETMQ` filter by signal kind. A method can emit multiple signals. Compare `signalCount` with `seedCount` for directly matched methods. The methods array also includes neighbors. Use Back in the viewer to restore the previous filters and expanded rows.
+
 ## 2. Maps and evidence
 
 Open qa/knowledge/project-viewer.html. Filter by module, expand handlers, trace callers and callees, inspect SQL field hints, export selections and compare another map-snapshot.json. The raw outputs are data-flow.json and DATA_FLOW.md. The existing atlas-viewer.html remains available. Pass `--no-html` to skip HTML generation.

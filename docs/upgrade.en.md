@@ -1,6 +1,10 @@
-# v5.x / v6.x to v6.9 Upgrade & Migration Guide (`upgrade.en.md`)
+# v5.x / v6.x to v6.10 Upgrade & Migration Guide (`upgrade.en.md`)
 
 > [简体中文 (默认)](./upgrade.md) · [Version Compatibility Matrix](../VERSION.en.md) · [Governance Guide](./governance.en.md) · [ADR-0007 Graph Sidecar](./adr/0007-external-code-graph-engine.en.md) · [Changelog](../CHANGELOG.en.md)
+
+**Upgrading from 6.9 to 6.10**　Run `npx ai-test-workbench@6.10.0 map --target . --force --engine builtin` once to generate the data flow, offline viewer and checkpoint. Existing API fields remain available. Handle `UNKNOWN` and broaden regression when `analysisIncomplete` is true. Static links and verified business executions are reported separately. An older ledger without a signed scope cannot establish business execution.
+
+Before using the enhanced engine, verify the version with `doctor`. The default pin is 0.13.0. If `AITEST_CBM_BIN` points at a previous installation, check the path and follow the local CLI guidance before rebuilding. See [source verification](./source-verification.en.md).
 
 This guide documents all breaking changes from **`v5.1.1` / `v6.1.0` / `v6.6.0`** to **`v6.7.0`**, backward-compatibility aliases retained throughout `v6.x` (removed in `v7.0.0`), the `v6.5 → v6.7` polyglot monorepo / CodeMap v5.1 / sidecar graph engine migration, and `@playwright/test` maintenance steps.
 

@@ -4,7 +4,7 @@
 
 收到自主测试目标后，调用 `aitest_verify_change(target=".", autonomous=true)`，或运行 `aitw auto run --target . --json`。持续任务使用 `continuous=true`。核对 `data.ai.mode`、`coverageGaps`、实际执行数和判决。保留失败证据，依赖未就绪时继续执行其他独立任务。
 
-> [English Version](./AGENTS.en.md) · [治理与四层防假绿内核](./docs/governance.md) · [升级指南 (v5 → v6.9)](./docs/upgrade.md) · [活体数据与语义图谱 ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) · [快速上手与首次提示词](./docs/ai-agent-quickstart.md) · [主文档 README](./README.md)
+> [English Version](./AGENTS.en.md) · [治理与四层防假绿内核](./docs/governance.md) · [升级指南 (v5 → v6.10)](./docs/upgrade.md) · [活体数据与语义图谱 ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) · [快速上手与首次提示词](./docs/ai-agent-quickstart.md) · [主文档 README](./README.md)
 
 本仓库 **`ai-test-workbench`** 是面向 AI 编码 Agent 的独立可信验证内核与原生多协议 MCP 服务端（支持 `stdio` / `Streamable HTTP (/mcp)` / `Legacy SSE (/sse)`，兼容 MCP `2024-11-05` 至 `2025-11-25`，内置子进程作业隔离、进度流、进程树级取消与 8 大支柱 MCP 中枢）。
 

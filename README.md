@@ -280,14 +280,14 @@ npm run check:vendor && npm run lint:docs && npm run typecheck && npm test && np
 
 ---
 
-## 5. v6.9 分层架构与图谱融合
+## 5. v6.10 分层架构与图谱融合
 
-`v6.9` 在零循环四层单向依赖与零运行时依赖内核之上，构建 **CodeMap v5.2**（L0 多语言全栈提取 + L1 解耦锁版本 `codebase-memory-mcp@0.13.0` 侧车 + L2 反腐败融合）、**Data Atlas v1**、**Feature Map v1 / Metrics Cookbook v1 / Map Evolution v1**、**Diff-Impact v3.1**、**8 大支柱 MCP Hub** 与受 `.aitest/governance.lock` 封签的 `.aitest/mcp.lock` / `.aitest/engine-manifest.json`，全仓所有 `src/**/*.mjs` 保持 `<= 450` 行（详见 [ARCHITECTURE.md](./ARCHITECTURE.md)、[ADR-0007](./docs/adr/0007-external-code-graph-engine.md)、[ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) 与 [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)）：
+`v6.10` 在零循环四层单向依赖与零运行时依赖内核之上，构建 **CodeMap v5.2**（L0 多语言全栈提取 + L1 解耦锁版本 `codebase-memory-mcp@0.13.0` 侧车 + L2 反腐败融合）、**Data Atlas v1**、**Feature Map v1 / Metrics Cookbook v1 / Map Evolution v1**、**Diff-Impact v3.1**、**8 大支柱 MCP Hub** 与受 `.aitest/governance.lock` 封签的 `.aitest/mcp.lock` / `.aitest/engine-manifest.json`，全仓所有 `src/**/*.mjs` 保持 `<= 450` 行（详见 [ARCHITECTURE.md](./ARCHITECTURE.md)、[ADR-0007](./docs/adr/0007-external-code-graph-engine.md)、[ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) 与 [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md)）：
 
 ```mermaid
 flowchart TB
     L4["Layer 4: 协议与交互层 — src/cli/ (CommandResult v2) · src/mcp/ (17 权威工具 + 17 类只读资源 + 7 个 Prompt + 帧化 IPC)"]
-    L3["Layer 3: 应用门面与领域层 — src/app/ · codemap v5.2 (L0/L1/L2 + Data Atlas + Feature Map + Metrics Cookbook + Blast Radius + Evolution) · impact v3.1 · parity · memory · verdict · mcp-hub (8 支柱)"]
+    L3["Layer 3: 应用门面与领域层 — src/app/ · codemap v5.2 (L0/L1/L2 + Data Atlas + Feature Map + Data Flow + Metrics Cookbook + Blast Radius + Evolution) · impact v3.1 · parity · memory · verdict · mcp-hub (8 支柱)"]
     L2["Layer 2: 权威验证内核 SSoT — src/kernel/ (target-guard · schema-validator · diff-oracle · gate/ SymbolTable + G101..G118 + mcp.lock/engine-manifest 治理锁)"]
     L1["Layer 1: 零依赖基础叶模块 — src/core/ (version · outcome · config · stream-sse · redact v3 · glob · proc) · src/types/*.d.ts"]
     CBM["可选 L1 解耦侧车 (工作区外短路径隔离) — DeusData/codebase-memory-mcp@0.13.0 (SHA-256 + --ui=false)"]
@@ -348,7 +348,7 @@ flowchart TB
 
 | 文档主题 | 简体中文（默认） | English |
 |---|---|---|
-| **升级与迁移指南（v5 → v6.9）** | [docs/upgrade.md](./docs/upgrade.md) | [docs/upgrade.en.md](./docs/upgrade.en.md) |
+| **升级与迁移指南（v5 → v6.10）** | [docs/upgrade.md](./docs/upgrade.md) | [docs/upgrade.en.md](./docs/upgrade.en.md) |
 | **四层防假绿门禁与治理指南** | [docs/governance.md](./docs/governance.md) | [docs/governance.en.md](./docs/governance.en.md) |
 | **v6 重构评估与交付报告** | [v6-refactor-assessment.md](./docs/review/v6-refactor-assessment.md) · [v6 留出集报告](./bench/real-world/results/SUMMARY-v6-holdout.md) · [试跑报告](./bench/real-world/results/SUMMARY.md) · [预登记方案](./bench/real-world/PREREGISTRATION.md) | [v6-refactor-assessment.en.md](./docs/review/v6-refactor-assessment.en.md) · [Holdout Summary (EN)](./bench/real-world/results/SUMMARY-v6-holdout.en.md) · [Pilot Summary (EN)](./bench/real-world/results/SUMMARY.en.md) · [Pre-Reg (EN)](./bench/real-world/PREREGISTRATION.en.md) |
 | **架构决策记录 (ADR-0001..0009)** | [ADR-0001 MCP 零依赖](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.md) · [ADR-0002 内核单源与升级](./docs/adr/0002-kernel-ssot-vendor-mirror-and-upgrade.md) · [ADR-0003 严格类型安全](./docs/adr/0003-strict-checkjs-type-safety.md) · [ADR-0004 AST 门禁与降误报](./docs/adr/0004-pluggable-ast-gate-and-fp-governance.md) · [ADR-0005 工具面/结果/配置](./docs/adr/0005-mcp-surface-outcome-and-config.md) · [ADR-0006 差分先知与形状指纹](./docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.md) · [ADR-0007 外部图谱侧车与 Diff-Impact v3](./docs/adr/0007-external-code-graph-engine.md) · [ADR-0008 活体数据与语义图谱](./docs/adr/0008-living-data-atlas-and-semantic-layer.md) · [ADR-0009 功能地图/指标菜谱/爆炸半径](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.md) | [ADR-0001](./docs/adr/0001-mcp-protocol-stack-and-zero-dep-kernel.en.md) · [ADR-0002](./docs/adr/0002-kernel-ssot-vendor-mirror-and-upgrade.en.md) · [ADR-0003](./docs/adr/0003-strict-checkjs-type-safety.en.md) · [ADR-0004](./docs/adr/0004-pluggable-ast-gate-and-fp-governance.en.md) · [ADR-0005](./docs/adr/0005-mcp-surface-outcome-and-config.en.md) · [ADR-0006](./docs/adr/0006-differential-parity-oracle-and-shape-fingerprints.en.md) · [ADR-0007](./docs/adr/0007-external-code-graph-engine.en.md) · [ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.en.md) · [ADR-0009](./docs/adr/0009-feature-map-metrics-cookbook-and-blast-radius.en.md) |

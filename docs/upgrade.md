@@ -1,6 +1,10 @@
-# v5.x / v6.x 到 v6.9 升级与迁移指南 (`upgrade.md`)
+# v5.x / v6.x 到 v6.10 升级与迁移指南 (`upgrade.md`)
 
 > [English Version](./upgrade.en.md) · [版本兼容矩阵](../VERSION.md) · [四层门禁与治理指南](./governance.md) · [ADR-0007 外部图谱侧车](./adr/0007-external-code-graph-engine.md) · [更新日志](../CHANGELOG.md)
+
+**从 6.9 升级到 6.10**　运行一次 `npx ai-test-workbench@6.10.0 map --target . --force --engine builtin --lang zh` 生成新的数据流、离线页面和缓存校验记录。旧 API 保留，风险消费者需支持 `UNKNOWN`。当 `analysisIncomplete` 为真时应扩大验证范围。静态关联和经过账本核验的业务执行分开统计。旧账本缺少已签名的验收范围时，不据此声明业务通过。
+
+使用增强引擎前用 `doctor` 确认版本。默认锁定 0.13.0，环境变量 `AITEST_CBM_BIN` 可能仍指向之前的安装。发现不匹配时检查该路径，按本地终端提示更新后再重建。详见[数据流与源码验收](./source-verification.md)。
 
 本文档完整列出 `ai-test-workbench` 从 **`v5.1.1` / `v6.1.0` / `v6.6.0`** 升级到 **`v6.7.0`** 的破坏性变更、兼容性窗口（旧别名保留至 `v6.x` 结束，将于 `v7.0.0` 移除）、`v6.5 → v6.7` 多语言 Monorepo / 图谱侧车 / 治理锁迁移步骤，以及 `@playwright/test` 日常升级流程。
 

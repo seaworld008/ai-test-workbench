@@ -4,7 +4,7 @@
 
 For an autonomous goal, call `aitest_verify_change(target=".", autonomous=true)` or use `aitw auto run --target . --json`. Use `continuous=true` for a persistent worker. Read `data.ai.mode`, `coverageGaps`, actual execution counts and the verdict. Preserve failed tests. Continue independent tasks when a dependency is unavailable.
 
-> [简体中文 (默认)](./AGENTS.md) · [Governance & 4-Layer Gate Kernel](./docs/governance.en.md) · [Upgrade Guide (v5 -> v6.9)](./docs/upgrade.en.md) · [Living Data Atlas ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.en.md) · [AI Agent Quickstart](./docs/ai-agent-quickstart.en.md) · [README (EN)](./README.en.md)
+> [简体中文 (默认)](./AGENTS.md) · [Governance & 4-Layer Gate Kernel](./docs/governance.en.md) · [Upgrade Guide (v5 -> v6.10)](./docs/upgrade.en.md) · [Living Data Atlas ADR-0008](./docs/adr/0008-living-data-atlas-and-semantic-layer.en.md) · [AI Agent Quickstart](./docs/ai-agent-quickstart.en.md) · [README (EN)](./README.en.md)
 
 **`ai-test-workbench`** is a standalone trustworthy verification kernel and native multi-protocol MCP server (`stdio` / `Streamable HTTP (/mcp)` / `Legacy SSE (/sse)`, negotiating MCP `2024-11-05` through `2025-11-25`) with subprocess job isolation, progress streaming, process-tree cancellation, and an 8-pillar MCP Hub.
 
