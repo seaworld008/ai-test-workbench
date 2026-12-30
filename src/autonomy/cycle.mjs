@@ -14,9 +14,8 @@ import { evaluateTargetSafety, loadMergedQaEnv } from '../origin-guard.mjs';
 import { syncLivingCodeMap } from '../codemap/sync.mjs';
 import { mapReadiness, readRecord, replaceFile } from '../codemap/checkpoint.mjs';
 import { resolveImpactRepos } from '../impact/java-support.mjs';
-import { verifyLedgerBindingInQaDir } from '../kernel/gate/ledger-verify.mjs';
+import { currentExecution } from '../codemap/execution-summary.mjs';
 import { flattenPlaywrightResults } from '../core/playwright-results.mjs';
-import { computeWorkspaceInputHash } from '../kernel/gate/workspace-hash.mjs';
 import { runProcess } from '../core/proc.mjs';
 import { buildPlaywrightChildEnv } from '../runner/env-and-failures.mjs';
 import { decide, fingerprint, learn } from './planner.mjs';
@@ -24,19 +23,6 @@ import { discoverCases, recordKnowledge, stageCases, unstageNewCases } from './c
 import { ensureServer, exploreLive, sandboxLease } from './runtime.mjs';
 import { collectMetadata } from './metadata.mjs';
 import { handleFailures } from './repair.mjs';
-
-/** @param {string} qa @param {string} target @param {string} runId */
-function validatedResults(qa, target, runId) {
-  const file = path.join(qa, 'reports/results.json');
-  const raw = readRecord(file);
-  if (!runId || !raw || raw.config?.metadata?.runId !== runId) return [];
-  const bound = verifyLedgerBindingInQaDir(qa, file, raw, {
-    expectedRunId: runId,
-    requireT1Mac: true,
-    currentWorktreeHash: computeWorkspaceInputHash(qa, target),
-  });
-  return bound.ok && bound.trustTier === 'T1' ? flattenPlaywrightResults(raw) : [];
-}
 
 /** @param {string} qa @param {string[]} files @param {string} baseUrl @param {AbortSignal} signal */
 async function qualify(qa, files, baseUrl, signal) {
@@ -143,7 +129,7 @@ export async function runCycle(opts) {
     signal.throwIfAborted();
     const repos = resolveImpactRepos(target, qa);
     const before = mapReadiness(qa, repos);
-    const mapOptions = { lang: opts.lang, refreshStale: true, skipWriteIfUnchanged: true, schemaPath: report.metadata.schemaPath };
+    const mapOptions = { workspaceRoot:target, lang: opts.lang, refreshStale: true, skipWriteIfUnchanged: true, schemaPath: report.metadata.schemaPath };
     if (before.status !== 'fresh' || report.metadata.schemaPath || opts.full) await syncLivingCodeMap(qa, mapOptions);
     report.initialFreshness = before.status;
     if (!base) throw Error('No live target; static maps retained');
@@ -312,7 +298,9 @@ export async function runCycle(opts) {
       }
     }
     phase('learn');
-    const results = validatedResults(qa, target, verdict.runId);
+    const host = path.resolve(qa) === path.resolve(target) ? path.dirname(qa) : target;
+    const run = verdict.runId ? currentExecution(qa, host, verdict.runId) : null;
+    const results = run && run.scope === verdict.acceptanceScope && trial ? run.tests : [];
     if (
       results.length &&
       verdict.gates?.governance === 'pass' &&
@@ -324,6 +312,8 @@ export async function runCycle(opts) {
       report.learning = next.review;
     }
     report.knowledge = recordKnowledge(qa, observations, staged, verdict, results);
+    const execution = read('code-map')?.execution;
+    if (execution?.verified && execution.runId === verdict.runId && results.length) report.execution = execution;
     Object.assign(report, {
       verdict: verdict.verdict,
       exitCode: verdict.exitCode,

@@ -33,7 +33,7 @@ export async function prepareImpact(target, qa, options) {
   const repos = resolveImpactRepos(target,qa,options);
   const before = mapReadiness(qa,repos);
   if (before.status !== 'fresh') {
-    try { await syncLivingCodeMap(qa,{ refreshStale:true, skipWriteIfUnchanged:true }); }
+    try { await syncLivingCodeMap(qa,{ workspaceRoot:target, refreshStale:true, skipWriteIfUnchanged:true }); }
     catch {
       return {mode:/** @type {const} */ ('full'), reason:'Map refresh failed', fallbackReason:'refresh-failed',
         freshness:before, graphEngine:undefined, specs:[], why:[], changedFiles:[], totalSpecsCount:undefined,
@@ -276,10 +276,18 @@ export async function executeSuiteCore(options = {}) {
     }
   }
 
+  // Bind the same scope used by the verdict to the signed results, before map sync.
+  const hasNonSmokeFiles =
+    fileTargets.length > 0 && fileTargets.some((f) => !f.replace(/\\/g, '/').includes('tests/smoke'));
+  const remoteTarget = Boolean(safety.baseURL && !isLoopbackHttpUrl(safety.baseURL));
+  const remoteApplication = remoteTarget && suite !== 'seed' && (suite !== 'smoke' || hasNonSmokeFiles);
+  const explicitApplication = !options.autonomous && safety.baseURL && ['e2e', 'api', 'all'].includes(suite);
+  const acceptanceScope = remoteApplication || explicitApplication ? 'business-e2e' : 'local-workbench';
   const ledgerFinal = skipGlobalLedgerLatest
     ? null
     : finalizeRunLedger(qaDir, ledgerBegin.runId, {
         exitCode: pwRes.code,
+        acceptanceScope,
       });
   const partialSummary = skipGlobalLedgerLatest
     ? summarizePlaywrightResultsFile(isolatedResultsAbs || defaultResultsPath)
@@ -296,7 +304,7 @@ export async function executeSuiteCore(options = {}) {
   let codeMapSummary = null;
   if (!skipGlobalLedgerLatest && fs.existsSync(path.join(qaDir, 'knowledge', 'code-map.json'))) {
     try {
-      codeMapSummary = await syncLivingCodeMap(qaDir, { lang, syncImpact: false, skipWriteIfUnchanged: true });
+      codeMapSummary = await syncLivingCodeMap(qaDir, { workspaceRoot:repoDir, lang, syncImpact: false, skipWriteIfUnchanged: true });
     } catch {
       // non-fatal knowledge sync warning
     }
@@ -333,17 +341,7 @@ export async function executeSuiteCore(options = {}) {
     resolvedCounts?.executed ??
       Number(resolvedCounts?.passed ?? 0) + Number(resolvedCounts?.failed ?? 0) + Number(resolvedCounts?.flaky ?? 0)
   );
-  const hasNonSmokeFiles =
-    fileTargets.length > 0 && fileTargets.some((f) => !f.replace(/\\/g, '/').includes('tests/smoke'));
-  const ranNonSeedTests =
-    suite !== 'seed' &&
-    (suite !== 'smoke' || hasNonSmokeFiles) &&
-    (executedCount > 0 || (resolvedCounts === null && pwRes.code === 0));
-  const isRemoteBusiness = Boolean(safety.baseURL && !isLoopbackHttpUrl(safety.baseURL) && ranNonSeedTests);
-  const acceptanceScope =
-    isRemoteBusiness || (!options.autonomous && safety.baseURL && ['e2e', 'api', 'all'].includes(suite))
-      ? 'business-e2e'
-      : 'local-workbench';
+  const ranApplication = executedCount > 0 || (resolvedCounts === null && pwRes.code === 0);
 
   return {
     ok: finalCode === 0,
@@ -354,7 +352,7 @@ export async function executeSuiteCore(options = {}) {
     partialScope: skipGlobalLedgerLatest,
     qaDir,
     suite,
-    acceptanceScope,
+    acceptanceScope: explicitApplication || ranApplication ? acceptanceScope : 'local-workbench',
     impact: impactResult,
     counts: resolvedCounts,
     failures: failedSpecs,

@@ -187,7 +187,7 @@ export function createCbmGraphProvider() {
 
     /** @param {GraphProviderContext} [ctx] */
     async probe(ctx = {}) {
-      const health = await probeEngineHealth(DEFAULT_GRAPH_ENGINE_ID, ctx);
+      const health = await probeEngineHealth(DEFAULT_GRAPH_ENGINE_ID, { ...ctx, requirePinnedVersion: true });
       return {
         ...health,
         capabilities: {

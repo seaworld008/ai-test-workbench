@@ -205,7 +205,7 @@ class Order extends Backend {
   assert.equal(buildFeatureMap({ codeMap: {} }).summary.features, 0);
   assert.equal(buildMetricsCookbook({ entities: [] }).summary.recipeCount, 0);
   assert.equal(matchMetricQuestion('', null).matches.length, 0);
-  assert.equal(computeBlastRadius('nothing_here', { codeMap: {} }).risk.level, 'NONE');
+  assert.equal(computeBlastRadius('nothing_here', { codeMap: {} }).risk.level, 'UNKNOWN');
 });
 
 test('v6.9 map sync: feature map, metrics cookbook, ask, blast radius, evolution, freshness and MCP resources on a git-tracked repo', async () => {

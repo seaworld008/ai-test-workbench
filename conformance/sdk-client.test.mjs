@@ -294,7 +294,7 @@ async function negotiateVersionOverLegacySse(baseUrl, requestedVersion) {
   }
 }
 
-test('MCP SDK 1.32.2 Reference Client interoperability across stdio, Streamable HTTP, and Legacy SSE', async (t) => {
+test('MCP SDK 1.32.3 Reference Client interoperability across stdio, Streamable HTTP, and Legacy SSE', async (t) => {
   const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aitest-sdk-conf-'));
   const httpServer = createMcpHttpServer({
     host: '127.0.0.1',

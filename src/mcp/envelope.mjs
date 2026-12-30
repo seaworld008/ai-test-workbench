@@ -61,8 +61,19 @@ export function buildBoundedTextPayload(structuredContent) {
     compactData.gateErrors = rawData.gateErrors.slice(0, 5);
   }
   if (rawData.freshness) compactData.freshness = { status:rawData.freshness.status, advice:rawData.freshness.advice };
-  if (rawData.blastResult) compactData.blastResult = { risk:rawData.blastResult.risk, counts:rawData.blastResult.counts,
-    incomplete:rawData.blastResult.incomplete, mustTest:rawData.blastResult.mustTest?.slice(0,3) };
+  if (rawData.flowQuery) {
+    const q=rawData.flowQuery;
+    compactData.flowQuery={status:q.status,signal:q.signal,signalCount:q.signalCount,seedCount:q.seedCount,methods:q.methods?.length,edges:q.edges?.length,
+      displayTruncated:q.displayTruncated,partialFiles:q.partialFiles?.length,findings:q.findings?.length};
+  }
+  const br = rawData.blastResult;
+  const blastSummary = br && {
+    risk: { level: br.risk?.level }, matchStatus: br.matchStatus, recommendedMode: br.recommendedMode,
+    incomplete: br.incomplete, analysisIncomplete: br.analysisIncomplete, displayTruncated: br.displayTruncated,
+    analysisReasons: br.analysisReasons?.slice(0, 8),
+  };
+  if (br) compactData.blastResult = { ...blastSummary, risk: br.risk, counts: br.counts,
+    displayReasons: br.displayReasons, mustTest: br.mustTest?.slice(0, 3) };
   for (const key of ['fallbackReason','phase','cycleId','blockerKind','autonomyStatus']) if (rawData[key]) compactData[key] = rawData[key];
   compactData._truncated = true;
 
@@ -75,14 +86,24 @@ export function buildBoundedTextPayload(structuredContent) {
     nextRecommendedActions: structuredContent.nextRecommendedActions,
   });
   if (Buffer.byteLength(trimmed) <= MAX_TEXT_ENVELOPE_BYTES) return trimmed;
-  return JSON.stringify({
+  const minimal = JSON.stringify({
     ok: structuredContent.ok,
     exitCode: structuredContent.exitCode,
     tool: structuredContent.tool,
     summary: structuredContent.summary.slice(0,250),
     data: { _truncated: true, jobId:rawData.jobId, cycleId:rawData.cycleId, phase:rawData.phase, verdict:rawData.verdict,
-      freshness:rawData.freshness?.status, risk:rawData.blastResult?.risk?.level, blockerKind:rawData.blockerKind },
+      freshness:rawData.freshness?.status, risk:br?.risk?.level, blastResult:blastSummary, blockerKind:rawData.blockerKind },
     nextRecommendedActions:structuredContent.nextRecommendedActions.slice(0,1).map(a=>a.slice(0,240)),
+  });
+  if (Buffer.byteLength(minimal) <= MAX_TEXT_ENVELOPE_BYTES) return minimal;
+  // Arbitrary user strings can exceed the byte budget even after slicing by character.
+  return JSON.stringify({
+    ok: structuredContent.ok, exitCode: structuredContent.exitCode, tool: structuredContent.tool.slice(0, 80),
+    summary: structuredContent.summary.slice(0, 80), nextRecommendedActions: [],
+    data: { _truncated: true, blastResult: br && {
+      risk: { level: String(br.risk?.level || 'UNKNOWN').slice(0, 16) },
+      recommendedMode: 'full', incomplete: true, analysisReasons: ['response-limit'],
+    } },
   });
 }
 

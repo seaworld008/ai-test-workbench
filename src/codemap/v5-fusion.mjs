@@ -2,10 +2,12 @@
 import { redactSecrets } from '../core/redact.mjs';
 import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 import { buildJavaDbChainIndex } from './correlator.mjs';
+import { componentLinks } from './component-links.mjs';
+import { createJavaChainResolver } from './java-graph.mjs';
 import { getStrippedApiCandidates } from './route-api-linker.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 
-const MAX_SERVICE_CHAINS = 2000;
+const MAX_SERVICE_CHAINS = 20000;
 
 /** @param {string} a @param {string} b @returns {number} */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -113,8 +115,12 @@ export function prepareExternalGraphSignals(snapshot, sourceIndex) {
  * @param {Map<string, Set<string>>} apiToSpecs
  * @param {string[]} gatewayPrefixes
  * @param {Map<string, string>} cbmMethodByCtrlRoute
+ * @param {Map<string,import('./component-uses.mjs').ApiSite[]>} [routeSites]
  */
-export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, apiToSpecs, gatewayPrefixes, cbmMethodByCtrlRoute) {
+export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, apiToSpecs, gatewayPrefixes, cbmMethodByCtrlRoute, routeSites = new Map()) {
+  const resolveJava = sourceIndex.javaGraph ? createJavaChainResolver(sourceIndex.javaGraph) : null;
+  /** @type {Map<string,any>} */
+  const methodChains = new Map();
   /** @type {Map<string, { method: string, path: string, controllerFile: string | null, controllerMethod: string | null, frontendApiFiles: Set<string>, frontendFnNames: Set<string>, linkedRoutes: Set<string>, linkedDbTables: Set<string>, crossServiceTargets: Set<string>, coveringSpecs: Set<string> }>} */
   const apiMap = new Map();
   /** @type {Map<string, string[]>} */
@@ -157,9 +163,16 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
       keysByPath.set(normAp, list);
     }
     if (cf) {
-      const chain = javaDbChain.resolveChainForBackendFile(cf);
+      const method = cm && resolveJava ? resolveJava(cf, cm) : null;
+      const controller = javaDbChain.resolveChainForBackendFile(cf);
+      const chain = method || controller;
+      if (method) methodChains.set(rec.method + ' ' + rec.path, method);
       for (const t of chain.tables) rec.linkedDbTables.add(t);
       for (const cs of chain.crossServiceTargets) rec.crossServiceTargets.add(cs);
+      if (method && cbmMethodByCtrlRoute.has(cf)) {
+        for (const t of controller.tables) rec.linkedDbTables.add(t);
+        for (const cs of controller.crossServiceTargets) rec.crossServiceTargets.add(cs);
+      }
     }
   }
 
@@ -202,44 +215,48 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
   const seenChain = new Set();
   const chainedControllers = new Set();
 
-  for (const entry of Object.values(routesObj)) {
-    if (entry.stale) continue;
-    for (const rawApi of entry.linkedApis || []) {
-      for (const k of findMatchingKeys(rawApi)) {
-        const rec = apiMap.get(k);
-        if (!rec) continue;
-        rec.linkedRoutes.add(entry.route);
-        for (const sp of entry.uiSpecs || entry.coveringSpecs || []) rec.coveringSpecs.add(sp);
-        if (rec.controllerFile && serviceChains.length < MAX_SERVICE_CHAINS) {
-          chainedControllers.add(rec.controllerFile);
-          const chainKey = `${entry.route}|${k}|${rec.controllerFile}`;
-          if (!seenChain.has(chainKey)) {
-            seenChain.add(chainKey);
-            const ch = javaDbChain.resolveChainForBackendFile(rec.controllerFile);
-            const xmlFiles = [...new Set(ch.mappers.flatMap((m) => xmlByMapper.get(m) || []))].sort(cmp);
-            const feFiles = [...rec.frontendApiFiles].sort(cmp);
-            const fnNames = [...rec.frontendFnNames].sort(cmp);
-            serviceChains.push({
-              route: entry.route,
-              viewFile: entry.frontendFile || null,
-              apiMethod: rec.method,
-              apiPath: rec.path,
-              frontendApiFile: feFiles[0] || null,
-              apiFnName: fnNames[0] || null,
-              controllerFile: rec.controllerFile,
-              controllerMethod: rec.controllerMethod,
-              serviceFiles: [...ch.services].sort(cmp),
-              feignFiles: [...ch.crossServiceTargets].sort(cmp),
-              mapperFiles: [...ch.mappers].sort(cmp),
-              xmlFiles,
-              dbTables: [...new Set(ch.tables.length > 0 ? ch.tables : entry.linkedDbTables || [])].sort(cmp),
-              coveringSpecs: [...(entry.uiSpecs || entry.coveringSpecs || [])].sort(cmp),
-            });
-          }
-        }
-      }
+  const linkedKeys = new Set();
+  let chainsTruncated = false;
+  /** @param {string} key @param {import('./component-links.mjs').ComponentLink} [link] */
+  function addChain(key, link) {
+    const rec = apiMap.get(key);
+    if (!rec) return;
+    const route = link?.route || null;
+    const entry = route ? routesObj[route] : null;
+    if (route && entry) {
+      rec.linkedRoutes.add(route);
+      for (const sp of entry.uiSpecs || entry.coveringSpecs || []) rec.coveringSpecs.add(sp);
     }
+    if (!rec.controllerFile) return;
+    const site = link?.site;
+    const viewFile = link?.viewFile ? cleanGraphStr(link.viewFile) : null;
+    const frontendApiFile = site?.file ? cleanGraphStr(site.file) : null;
+    const apiFnName = site?.fnName ? cleanGraphStr(site.fnName, 120) : null;
+    const id = JSON.stringify([key, route, viewFile, frontendApiFile, apiFnName]);
+    if (seenChain.has(id)) return;
+    if (serviceChains.length >= MAX_SERVICE_CHAINS) { chainsTruncated = true; return; }
+    seenChain.add(id);
+    chainedControllers.add(rec.controllerFile);
+    linkedKeys.add(key);
+    const method = methodChains.get(key);
+    const ch = method || javaDbChain.resolveChainForBackendFile(rec.controllerFile);
+    const xmlFiles = method?.xmlFiles || [...new Set(ch.mappers.flatMap((/** @type {string} */ m) => xmlByMapper.get(m) || []))].sort(cmp);
+    serviceChains.push({
+      route, viewFile, apiMethod: rec.method, apiPath: rec.path, frontendApiFile, apiFnName,
+      ...(site?.helperFnName ? {helperFnName:cleanGraphStr(site.helperFnName,120)} : {}),
+      evidence: link?.evidence || method?.evidence || 'C', through: link?.through || 'backend-method',
+      viewLine: link?.viewLine || null, apiLine: site?.line || null, controllerLine: method?.controllerLine || null,
+      backendEvidence: method?.evidence || 'C', partial: link?.evidence==='D' || (method?.partial ?? true),
+      controllerFile: rec.controllerFile, controllerMethod: rec.controllerMethod,
+      serviceFiles: [...ch.services].sort(cmp), feignFiles: [...ch.crossServiceTargets].sort(cmp),
+      mapperFiles: [...ch.mappers].sort(cmp), xmlFiles,
+      dbTables: [...rec.linkedDbTables].sort(cmp),
+      coveringSpecs: [...(entry?.uiSpecs || entry?.coveringSpecs || [])].sort(cmp),
+    });
   }
+
+  for (const link of componentLinks(sourceIndex, routesObj, routeSites, findMatchingKeys)) addChain(link.key, link);
+  for (const key of methodChains.keys()) if (!linkedKeys.has(key)) addChain(key);
 
   // Emit 1 representative chain for backend-only PHP controllers (e.g. REST /api controllers) with DB/model links
   /** @type {Map<string, any>} */
@@ -253,7 +270,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     }
   }
   for (const cf of [...unlinkedPhpByCtrl.keys()].sort(cmp)) {
-    if (serviceChains.length >= MAX_SERVICE_CHAINS) break;
+    if (serviceChains.length >= MAX_SERVICE_CHAINS) { chainsTruncated = true; break; }
     const rec = unlinkedPhpByCtrl.get(cf);
     const ch = javaDbChain.resolveChainForBackendFile(cf);
     if (ch.services.length === 0 && ch.mappers.length === 0 && ch.tables.length === 0) continue;
@@ -262,8 +279,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
       viewFile: null,
       apiMethod: rec.method,
       apiPath: rec.path,
-      frontendApiFile: [...rec.frontendApiFiles].sort(cmp)[0] || null,
-      apiFnName: [...rec.frontendFnNames].sort(cmp)[0] || null,
+      frontendApiFile: null, apiFnName: null, evidence: 'C', through: 'backend-method',
       controllerFile: cf,
       controllerMethod: rec.controllerMethod,
       serviceFiles: [...ch.services].sort(cmp),
@@ -294,6 +310,7 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
       path: r.path,
       controllerFile: r.controllerFile,
       controllerMethod: r.controllerMethod,
+      ...(methodChains.has(k) ? { controllerLine: methodChains.get(k).controllerLine, partial: methodChains.get(k).partial, backendEvidence: methodChains.get(k).evidence } : {}),
       frontendApiFiles: [...r.frontendApiFiles].sort(cmp),
       frontendFnNames: [...r.frontendFnNames].sort(cmp),
       linkedRoutes: [...r.linkedRoutes].sort(cmp),
@@ -306,7 +323,8 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     const key = ch.apiMethod + ' ' + ch.apiPath;
     ch.coveringSpecs = [...new Set([...ch.coveringSpecs, ...(apis[key]?.coveringSpecs || [])])].sort(cmp);
   }
-  serviceChains.sort((a, b) => cmp(a.route, b.route) || cmp(a.apiPath, b.apiPath) || cmp(a.controllerFile || '', b.controllerFile || ''));
+  serviceChains.sort((a, b) => cmp(a.route || '', b.route || '') || cmp(a.apiPath, b.apiPath) ||
+    cmp(a.apiMethod,b.apiMethod) || cmp(a.viewFile || '', b.viewFile || '') || cmp(a.controllerFile || '', b.controllerFile || ''));
 
   const crossServiceBridges = {
     feignCount: (sourceIndex.feignBridges || []).length,
@@ -320,5 +338,5 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     ),
   };
 
-  return { apis, serviceChains, crossServiceBridges };
+  return { apis, serviceChains, crossServiceBridges, chainsTruncated };
 }

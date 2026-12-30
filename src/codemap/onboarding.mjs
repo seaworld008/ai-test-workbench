@@ -30,13 +30,14 @@ export function generateOnboardingMarkdown(input) {
   lines.push(
     '',
     `- ${L('源码文件', 'Source files')}: ${cm.meta?.scannedFiles ?? '-'} | APIs: ${Object.keys(cm.apis || {}).length} | ${L('前端路由', 'Frontend routes')}: ${cm.coverage?.totalRoutes ?? 0} | ${L('全栈调用链', 'Full-stack chains')}: ${(cm.serviceChains || []).length} | ${L('数据表', 'Tables')}: ${ds.totalEntities ?? 0}`,
-    `- ${L('路由测试覆盖', 'Route coverage')}: ${cm.coverage?.coveredRoutes ?? 0}/${cm.coverage?.totalRoutes ?? 0} (${cm.coverage?.coveragePct ?? 0}%)${fm ? ` | ${L('功能测试覆盖', 'Feature coverage')}: ${fm.summary.testedFeatures}/${fm.summary.features} (${fm.summary.featureCoveragePct}%)` : ''}`,
+    `- ${L('路由关联用例', 'Routes with linked specs')} ${cm.coverage?.coveredRoutes ?? 0}/${cm.coverage?.totalRoutes ?? 0} (${cm.coverage?.coveragePct ?? 0}%)${fm ? ` | ${L('功能关联用例', 'Features with linked specs')} ${fm.summary.testedFeatures}/${fm.summary.features} (${fm.summary.featureCoveragePct}%)` : ''}`,
+    `- ${L('脚手架文件','Scaffold specs')} ${cm.execution?.scaffoldSpecs || 0} | ${L('业务执行','Business executions')} ${cm.execution?.businessExecuted || 0} | ${L('业务通过','Business passes')} ${cm.execution?.businessPassed || 0}`,
     ''
   );
   if (fm) {
     lines.push(`## 2. ${L('业务模块地图（前 15）', 'Business Modules (top 15)')}`, '', `| ${L('仓库', 'Repo')} | ${L('模块', 'Module')} | ${L('功能', 'Features')} | APIs | ${L('代表功能', 'Examples')} |`, '| --- | --- | --- | --- | --- |');
     for (const m of fm.modules.slice(0, 15)) lines.push(`| ${m.repo || '-'} | \`${m.module}\` | ${m.features} | ${m.apis} | ${m.names.slice(0, 4).join('、') || '-'} |`);
-    lines.push('', `## 3. ${L('最关键且无测试的功能（先补这些）', 'Most Critical Untested Features (test these first)')}`, '');
+    lines.push('', `## 3. ${L('最关键且无关联用例的功能（先补这些）', 'Most Critical Features Without Linked Specs')}`, '');
     for (const q of fm.regressionQueue.slice(0, 10)) lines.push(`${q.rank}. **[${q.tier}] ${q.name}** — \`${q.entry}\` (${q.signals.join(', ')}) → ${q.suggestedTest}`);
     lines.push('');
   }
@@ -60,11 +61,12 @@ export function generateOnboardingMarkdown(input) {
     '',
     '```bash',
     'aitw map --target <repo> --blast "<file | table | /api/path | feature name>" --json',
+    'aitw map --target <repo> --flow "OrderService#submit" --json',
     'aitw map --target <repo> --query "<symbol or keyword>" --json',
     'aitw verify-change --target <repo> --json',
     '```',
     '',
-    L('知识产物：`SYSTEM_MAP.md`、`FEATURE_MAP.md`、`DATA_ATLAS.md`、`METRICS_COOKBOOK.md`、`MAP_CHANGELOG.md`、`atlas-viewer.html`。', 'Knowledge artifacts: `SYSTEM_MAP.md`, `FEATURE_MAP.md`, `DATA_ATLAS.md`, `METRICS_COOKBOOK.md`, `MAP_CHANGELOG.md`, `atlas-viewer.html`.'),
+    L('知识产物：`SYSTEM_MAP.md`、`FEATURE_MAP.md`、`DATA_FLOW.md`、`project-viewer.html`、`DATA_ATLAS.md`、`METRICS_COOKBOOK.md`、`MAP_CHANGELOG.md`、`atlas-viewer.html`。', 'Knowledge artifacts: `SYSTEM_MAP.md`, `FEATURE_MAP.md`, `DATA_FLOW.md`, `project-viewer.html`, `DATA_ATLAS.md`, `METRICS_COOKBOOK.md`, `MAP_CHANGELOG.md`, `atlas-viewer.html`.'),
     ''
   );
   return lines.join('\n');

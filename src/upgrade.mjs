@@ -394,26 +394,33 @@ export async function runUpgradeCommand(options = {}) {
   });
 
   const exitCode = res.ok ? 0 : 1;
-  if (!options.json) {
-    console.log(
-      `\n=== ${lang === 'zh' ? 'AI Test Workbench 模板内核安全升级 (upgrade)' : 'AI Test Workbench Kernel Upgrade'}${res.dryRun ? ' [DRY-RUN]' : ''} ===`
-    );
-    console.log(`QA Dir: ${res.qaDir} · Scope: ${res.scope} · Version: ${res.fromVersion} -> ${res.toVersion}`);
+  const zh = lang === 'zh';
+  const inspect = res.scope === 'engines';
+  const appliedCount = res.dryRun || inspect ? 0 : res.changedCount;
+  const version = `(${res.scope} ${res.fromVersion} -> ${res.toVersion})`;
+  const summary = inspect
+    ? (zh ? '引擎版本检查，未安装或更改引擎' : 'Engine inspection only, no engine installed or changed')
+    : res.dryRun
+      ? (zh ? `升级预览，计划变更 ${res.changedCount} 项，冲突 ${res.conflictCount} 项，未写入文件`
+        : `Upgrade preview, ${res.changedCount} planned changes, ${res.conflictCount} conflicts, no files written`)
+      : !res.ok
+        ? (zh ? `已应用 ${appliedCount} 项，冲突 ${res.conflictCount} 项。请检查 *.aitest-new`
+          : `Applied ${appliedCount} changes with ${res.conflictCount} conflicts. Inspect *.aitest-new`)
+        : appliedCount ? (zh ? '已升级 QA 工作区' : 'Upgraded QA workspace')
+          : (zh ? '没有需要升级的模板文件' : 'No template files need updating');
+  if (!asJson) {
+    console.log(`\n${summary} ${version}${res.dryRun ? ' [DRY-RUN]' : ''}`);
+    console.log(`QA Dir: ${res.qaDir}`);
     for (const act of res.actions) {
       console.log(`  [${act.action}] ${act.file}${act.sidecar ? ` -> ${act.sidecar}` : ''}`);
     }
-    if (res.conflictCount > 0) {
-      console.warn(
-        lang === 'zh'
-          ? `\n[CONFLICT] 检测到 ${res.conflictCount} 处本地自定义文件冲突，已写入 *.aitest-new 保留人工修改；确认后可手动合并或使用 --force 覆盖。`
-          : `\n[CONFLICT] ${res.conflictCount} customized file(s) preserved; incoming copies written to *.aitest-new. Merge manually or pass --force.`
-      );
-    }
-    if (res.requiresGovernanceApprove) {
+    if (res.requiresGovernanceApprove && res.dryRun) {
+      console.log(zh ? '实际应用后需由维护者审批治理锁。' : 'Governance approval will be required after applying the changes.');
+    } else if (res.requiresGovernanceApprove) {
       console.log(
-        lang === 'zh'
-          ? `\n[NEXT] 受保护的内核文件已变更；请在终端由人类审批更新治理锁：\n  npx ai-test-workbench@${WORKBENCH_VERSION} governance approve --target "${target}" --by <你的姓名> --reason "upgrade kernel to v${WORKBENCH_VERSION}"`
-          : `\n[NEXT] Protected kernel files changed; a human must approve the governance lock in terminal:\n  npx ai-test-workbench@${WORKBENCH_VERSION} governance approve --target "${target}" --by <your-name> --reason "upgrade kernel to v${WORKBENCH_VERSION}"`
+        zh
+          ? `\n[NEXT] 受保护的内核文件已变更，请由维护者在终端审批治理锁。\n  npx ai-test-workbench@${WORKBENCH_VERSION} governance approve --target "${target}" --by <你的姓名> --reason "upgrade kernel to v${WORKBENCH_VERSION}"`
+          : `\n[NEXT] Protected kernel files changed. A maintainer must approve the governance lock in a terminal.\n  npx ai-test-workbench@${WORKBENCH_VERSION} governance approve --target "${target}" --by <your-name> --reason "upgrade kernel to v${WORKBENCH_VERSION}"`
       );
     }
     console.log('');
@@ -424,10 +431,8 @@ export async function runUpgradeCommand(options = {}) {
       outcome: res.ok ? 'pass' : 'fail',
       ok: res.ok,
       exitCode,
-      summary: res.ok
-        ? `Upgraded QA workspace (${res.scope}: ${res.fromVersion} -> ${res.toVersion})`
-        : `Upgrade had ${res.conflictCount} conflict(s); inspect *.aitest-new or pass --force`,
-      data: res,
+      summary: `${summary} ${version}`,
+      data: { ...res, appliedCount },
     }),
     { asJson: Boolean(options.json) }
   );

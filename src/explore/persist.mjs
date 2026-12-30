@@ -35,9 +35,9 @@ function loadJsonIfValid(filePath) {
  * Writes the explore reports first and treats the failure trace and API schemas as optional
  * artifacts, so a failing secondary write is reported instead of suppressing the reports.
  * @param {string} qaDir @param {Record<string, any>} topology
- * @param {{ lang: string, emitSmokeDraft?: boolean, noSyncImpact?: boolean }} options
+ * @param {{ workspaceRoot?: string, lang: string, emitSmokeDraft?: boolean, noSyncImpact?: boolean }} options
  */
-export async function persistExploreRun(qaDir, topology, { lang, emitSmokeDraft, noSyncImpact }) {
+export async function persistExploreRun(qaDir, topology, { workspaceRoot, lang, emitSmokeDraft, noSyncImpact }) {
   const reportsDir = path.join(qaDir, 'reports');
   const defectsDir = path.join(reportsDir, 'defects');
   const specsDir = path.join(qaDir, 'specs');
@@ -89,7 +89,7 @@ export async function persistExploreRun(qaDir, topology, { lang, emitSmokeDraft,
   /** @type {Awaited<ReturnType<typeof syncLivingCodeMap>> | null} */
   let codeMapSync = null;
   try {
-    codeMapSync = await syncLivingCodeMap(qaDir, { lang, syncImpact: !noSyncImpact });
+    codeMapSync = await syncLivingCodeMap(qaDir, { workspaceRoot, lang, syncImpact: !noSyncImpact });
   } catch (err) {
     artifactErrors.push({ artifact: 'code-map', error: redactSecrets(String(/** @type {Error} */ (err)?.message || err)).slice(0, 240) });
   }

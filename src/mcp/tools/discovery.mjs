@@ -272,6 +272,7 @@ export const DISCOVERY_TOOLS = [
           enum: ['auto', 'builtin', 'codebase-memory-mcp'],
           description: 'Optional CodeMap graph engine mode (auto | builtin | codebase-memory-mcp)',
         },
+        flow: { type: 'string', description: 'Find component calls, methods, message and database signals by name, path, topic or table' },
         query: {
           type: 'string',
           description: 'Optional composite graph + data atlas query (routes, APIs, chains, tables, enums, metrics, warnings)',
@@ -318,6 +319,7 @@ export const DISCOVERY_TOOLS = [
       pushOpt(a, '--max-scan-files', args.maxScanFiles);
       pushOpt(a, '--engine', args.engine);
       pushOpt(a, '--query', args.query);
+      pushOpt(a, '--flow', args.flow);
       pushOpt(a, '--ask', args.ask);
       pushOpt(a, '--blast', args.blast);
       pushOpt(a, '--schema', args.schemaPath);

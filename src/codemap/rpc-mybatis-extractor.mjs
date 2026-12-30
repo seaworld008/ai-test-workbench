@@ -1,4 +1,6 @@
 // @ts-check
+import { registerMapper, resolveMapperIncludes, stripMapperComments } from './mybatis-fragments.mjs';
+import { sqlColumns, extractSqlTablesFromSnippet } from './sql-columns.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import {
   extractJavaStringConstants,
@@ -7,17 +9,6 @@ import {
   splitJavaTopLevel,
   unescapeJavaString,
 } from './spring-prefix-resolver.mjs';
-
-const SQL_KEYWORDS = new Set([
-  'select', 'set', 'where', 'values', 'dual', 'lateral', 'unnest', 'json_table', 'information_schema',
-  'as', 'on', 'and', 'or', 'null', 'true', 'false', 'case', 'when', 'then', 'else', 'end', 'if', 'in',
-  'is', 'not', 'like', 'exists', 'between', 'distinct', 'all', 'any', 'some', 'union', 'order', 'group',
-  'having', 'limit', 'offset', 'inner', 'left', 'right', 'outer', 'full', 'cross', 'using', 'by', 'asc',
-  'desc', 'into', 'table', 'index', 'view', 'cursor', 'fetch', 'first', 'next', 'only', 'row', 'rows',
-  'with', 'recursive', 'temp', 'temporary', 'each', 'new', 'old', 'result', 'count', 'sum', 'avg', 'min',
-  'max', 'from', 'join', 'update', 'delete', 'insert', 'replace', 'truncate', 'alter', 'create', 'drop',
-  'force', 'use', 'ignore', 'key', 'partition', 'virtual',
-]);
 
 const BASE_MAPPER_EXTENDS_RE =
   /\bextends\s+(?:[A-Za-z0-9_.]+\.)?(?:BaseMapperX|BaseMapper|MPJBaseMapper|CrudRepository|JpaRepository|PagingAndSortingRepository|ReactiveCrudRepository|Mapper)\s*<\s*([A-Z][A-Za-z0-9_$]*)/g;
@@ -32,7 +23,7 @@ const BASE_MAPPER_EXTENDS_RE =
  * @typedef {{ file: string, className: string, fqcn: string, topic: string, consumerGroup: string, selectorExpression?: string, line: number }} MqListenerEntry
  * @typedef {{ file: string, className: string, fqcn: string, topic: string, sendMethod: string, line: number }} MqProducerEntry
  * @typedef {{ file: string, className: string, fqcn: string, jobName: string, methodName: string, line: number }} XxlJobEntry
- * @typedef {{ id: string, kind: 'select' | 'insert' | 'update' | 'delete', startLine: number, endLine: number, tables: string[] }} MybatisXmlStatement
+ * @typedef {{ id: string, kind: 'select' | 'insert' | 'update' | 'delete', startLine: number, endLine: number, columns?:ReturnType<typeof sqlColumns>, partial?:boolean, includes?:import('./mybatis-fragments.mjs').Source[], tables: string[] }} MybatisXmlStatement
  * @typedef {{ file: string, namespace: string, mapperFile: string | null, tables: string[], statements: MybatisXmlStatement[] }} MybatisXmlLink
  */
 
@@ -246,18 +237,6 @@ export function extractRpcAndJobSignals(relFile, stripped, globalConsts = new Ma
   return { dubboServices, dubboReferences, mqListeners, mqProducers, xxlJobs };
 }
 
-/** @param {string} rawSql @returns {string[]} */
-function extractSqlTablesFromSnippet(rawSql) {
-  const cleaned = rawSql.replace(/<!--[\s\S]*?-->/g, ' ').replace(/#\{[^}]*\}|\$\{[^}]*\}/g, ' ').replace(/<[^>]+>/g, ' ');
-  /** @type {Set<string>} */
-  const tables = new Set();
-  for (const m of cleaned.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+[`"']?([A-Za-z_][A-Za-z0-9_.]{1,63})[`"']?/gi)) {
-    const raw = m[1].includes('.') ? m[1].split('.').pop() || m[1] : m[1];
-    if (raw.length >= 2 && !SQL_KEYWORDS.has(raw.toLowerCase())) tables.add(raw);
-  }
-  return [...tables];
-}
-
 /**
  * Parses MyBatis `*Mapper.xml`: `<mapper namespace="...">`, every `<select|insert|update|delete id="...">`
  * with 1-based line ranges and extracted SQL tables.
@@ -267,6 +246,8 @@ function extractSqlTablesFromSnippet(rawSql) {
  */
 export function extractMybatisXmlDetails(relFile, ext, text) {
   if (ext !== '.xml' || !/<mapper\b/i.test(text)) return null;
+  text=stripMapperComments(text);
+  /** @type {Map<object,string>} */ const bodies=new Map();
   const nsMatch = text.match(/<mapper\b[^>]*\bnamespace\s*=\s*["']([^"']+)["']/i);
   const namespace = nsMatch ? nsMatch[1].trim() : '';
   /** @type {MybatisXmlStatement[]} */
@@ -285,14 +266,17 @@ export function extractMybatisXmlDetails(relFile, ext, text) {
       kind: /** @type {'select' | 'insert' | 'update' | 'delete'} */ (m[1].toLowerCase()),
       startLine: lineNumberAt(text, startIdx),
       endLine: lineNumberAt(text, startIdx + m[0].length),
+      columns: sqlColumns(m[3], m[1].toLowerCase()),
       tables,
     });
+    if(/<include\b/i.test(m[3]))bodies.set(statements[statements.length-1],m[3]);
   }
   for (const t of extractSqlTablesFromSnippet(text)) allTables.add(t);
-  const tableList = [...allTables];
+  const mapper={file:relFile,namespace,tables:[...allTables],statements};
+  registerMapper(mapper,text,bodies);
   return {
-    entities: tableList.map((table) => ({ table, file: relFile, source: 'mybatis-xml', ...(namespace ? { namespace } : {}) })),
-    mapper: namespace ? { file: relFile, namespace, tables: tableList, statements } : null,
+    entities: mapper.tables.map((table) => ({ table, file: relFile, source: 'mybatis-xml', ...(namespace ? { namespace } : {}) })),
+    mapper: namespace ? mapper : null,
   };
 }
 
@@ -440,6 +424,7 @@ export function buildMqEdges(listeners, producers) {
  * @returns {MybatisXmlLink[]}
  */
 export function buildMybatisXmlLinks(mybatisMappers, javaFileInfos) {
+  resolveMapperIncludes(mybatisMappers || []);
   /** @type {Map<string, string>} */
   const fqcnToFile = new Map();
   for (const meta of Object.values(javaFileInfos || {})) if (meta?.fqcn) fqcnToFile.set(meta.fqcn, meta.relFile);

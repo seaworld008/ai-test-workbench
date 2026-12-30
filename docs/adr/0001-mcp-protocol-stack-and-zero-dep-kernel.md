@@ -21,7 +21,7 @@
 | **供应链攻击面** | 承担上游传递依赖 CVE 与锁文件漂移风险 | 运行时零第三方依赖；仅 `devDependencies` 与隔离 `conformance/` 锁定精确开发版本 |
 | **多协议向后兼容** | SDK 对 Legacy SSE、Streamable HTTP 与 `2025-06-18+` 禁批处理的版本行为随主版本变动 | 单一模块化内核稳定协商 `2024-11-05`、`2025-03-26`、`2025-06-18`、`2025-11-25` |
 | **子进程隔离与进程树取消** | SDK 不自带 Playwright 子进程树清理，仍需自建 Job 层 | `src/jobs.mjs` 原生隔离长耗时任务、推送进度并支持跨平台进程树强杀 |
-| **协议互操作性保证** | 依赖 SDK 自身实现 | 隔离 `conformance/` 锁定 `@modelcontextprotocol/conformance@0.1.16` 与 `@modelcontextprotocol/sdk@1.32.2` 在 CI 实测全部三种传输 |
+| **协议互操作性保证** | 依赖 SDK 自身实现 | 隔离 `conformance/` 锁定 `@modelcontextprotocol/conformance@0.1.16` 与 `@modelcontextprotocol/sdk@1.32.3` 在 CI 实测全部三种传输 |
 
 ---
 
@@ -31,7 +31,7 @@
 
 1. **根包零运行时依赖**：`package.json` 不含 `dependencies`，`src/mcp/` 按职责拆分为 `protocol.mjs`、`registry.mjs`、`tools/{shared,discovery,verification,stateful}.mjs`、`resources.mjs`、`security.mjs`、`transport-stdio.mjs`、`transport-http.mjs`（单文件均 `<= 500` 行，零循环依赖）。
 2. **隔离的官方合规与参考客户端测试**：在独立的 `conformance/` 子目录中运行官方 `@modelcontextprotocol/conformance` 场景以及 `@modelcontextprotocol/sdk` 参考客户端三传输测试（`StdioClientTransport`、`StreamableHTTPClientTransport`、`SSEClientTransport`），并在 CI 的 `mcp-conformance` 任务中强制把关。
-3. **特权隔离铁律**：人工治理审批命令 `npx ai-test-workbench@6.9.13 governance approve` 永不注册到 `src/mcp/registry.mjs`，且在 `AITEST_MCP_CHILD=1` 环境下硬阻断。
+3. **特权隔离铁律**：人工治理审批命令 `npx ai-test-workbench@6.10.0 governance approve` 永不注册到 `src/mcp/registry.mjs`，且在 `AITEST_MCP_CHILD=1` 环境下硬阻断。
 
 ---
 

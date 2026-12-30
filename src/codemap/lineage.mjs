@@ -1,6 +1,7 @@
 // @ts-check
 import path from 'node:path';
 import { redactSecrets } from '../core/redact.mjs';
+import { buildCallerLookup } from './blast-resolver.mjs';
 
 /** @param {unknown} s */
 const lower = (s) =>
@@ -41,32 +42,8 @@ export function resolveRelations(entities, links) {
  * @param {string} file @param {string} method @param {any} index @param {Array<[string, any]>} apis
  */
 export function endpointsForMethod(file, method, index, apis) {
-  const direct = apis.filter(([, a]) => a.controllerFile === file && a.controllerMethod === method).map(([k]) => k);
-  const seen = new Set();
-  const queue = [
-    file + '#' + method,
-    ...(index?.fileSymbols?.[file] || []).filter((/** @type {any} */ s) => s.name === method).map((/** @type {any} */ s) => s.id),
-  ];
-  const bridges = index?.crossModuleBridges || {};
-  let partial = false;
-  for (let i = 0; i < queue.length; i++) {
-    const key = queue[i];
-    if (seen.has(key)) continue;
-    if (key === '*HIGH_FAN_IN*' || seen.size >= 512) {
-      partial = true;
-      break;
-    }
-    seen.add(key);
-    for (const ep of index?.controllerEndpoints?.[key] || []) {
-      for (const [k, a] of apis) {
-        if (a.path === ep.path && (a.method === ep.method || ep.method === 'ANY')) direct.push(k);
-      }
-    }
-    for (const map of [index?.symbolCallers, bridges.mybatisToMapper, bridges.implToFeign, bridges.feignToImpl]) {
-      for (const other of map?.[key] || []) if (!seen.has(other)) queue.push(other);
-    }
-  }
-  return { keys: [...new Set(direct)], partial };
+  const { keys, partial } = buildCallerLookup(index, apis).resolve(file, method);
+  return { keys, partial };
 }
 
 /** Build a bounded view, never use display limits for test selection.
@@ -76,6 +53,7 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
   const touched = new Set([...tables].map(lower));
   const declared = new Set();
   const inferred = new Set();
+  const ambiguous = new Set();
   const edges = [];
   for (const r of atlas?.relationships || []) {
     const left = [r.fromId, r.fromTable].some((t) => t && touched.has(lower(t)));
@@ -83,7 +61,7 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
     if (!left && !right) continue;
     const neighbor = left ? r.toTable : r.fromTable;
     const kind = r.evidence || 'ambiguous';
-    (kind === 'declared' ? declared : inferred).add(lower(neighbor));
+    (kind === 'declared' ? declared : kind === 'inferred' ? inferred : ambiguous).add(lower(neighbor));
     edges.push({
       from: clean(r.fromId || r.fromTable),
       to: clean(r.toId || r.toTable),
@@ -104,7 +82,7 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
         ? 'declared'
         : links.some((/** @type {string} */ t) => inferred.has(t))
           ? 'inferred'
-          : null;
+          : links.some((/** @type {string} */ t) => ambiguous.has(t)) ? 'ambiguous' : null;
     if (!kind) continue;
     const specs = [
       ...new Set([
@@ -112,17 +90,24 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
         ...(a.linkedRoutes || []).flatMap((/** @type {string} */ r) => cm.routes?.[r]?.coveringSpecs || []),
       ]),
     ];
-    if (!specs.length) missing.push(clean(api));
     for (const spec of specs) candidates.push({ spec: String(spec), via: 'data-' + kind + ': ' + clean(api) });
     paths.push({
       api: clean(api),
       kind,
       handler: clean([a.controllerFile, a.controllerMethod].filter(Boolean).join('#')),
+      line: Number(a.controllerLine) || null,
+      evidence: kind === 'direct' ? a.backendEvidence || 'UNKNOWN' : kind === 'declared' ? 'C' : 'D',
+      partial: Boolean(a.partial),
       routes: (a.linkedRoutes || []).slice(0, 12).map(clean),
       tables: links.slice(0, 24),
       specs: specs.slice(0, 20).map(clean),
     });
   }
+  // Sort the complete set before bounding the presentation. Test candidates stay unbounded.
+  const order = ['direct', 'declared', 'inferred', 'ambiguous'];
+  paths.sort((a,b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.api.localeCompare(b.api, 'en'));
+  edges.sort((a,b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.source.localeCompare(b.source, 'en'));
+  for (const p of paths) if (!p.specs.length) missing.push(p.api);
   return { paths, edges, missing, candidates };
 }
 

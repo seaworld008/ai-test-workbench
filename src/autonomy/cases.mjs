@@ -33,14 +33,14 @@ export function discoverCases(map, topology, schemas, features, prior) {
   }
   for (const p of topology?.pages || []) {
     const route = p.route;
-    if (
-      !safePath(route) ||
-      p.hasPasswordInput ||
-      p.archetype === 'auth-portal' ||
-      (p.actualPath && p.actualPath !== route) ||
-      topology.brokenRoutes?.some((/** @type {any} */ r) => r.route === route)
-    ) {
-      gaps.push({ kind: 'unconfirmed-arrival', id: fingerprint(route || '').slice(0, 12) });
+    const unconfirmed = (p.actualPath && p.actualPath !== route) ||
+      topology.brokenRoutes?.some((/** @type {any} */ r) => r.route === route);
+    const unsafe = !safePath(route);
+    const auth = p.hasPasswordInput || p.archetype === 'auth-portal' ||
+      (unsafe && typeof route === 'string' && /\/(?:auth|login|sso)(?:\/|$)/i.test(route));
+    if (unconfirmed || auth || unsafe) {
+      const kind = unconfirmed ? 'unconfirmed-arrival' : auth ? 'auth-portal-excluded' : 'unsafe-path-excluded';
+      gaps.push({ kind, id: fingerprint(route || '').slice(0, 12) });
       continue;
     }
     const apis = (p.observedOperations || []).filter((/** @type {string} */ k) => safePath(k.split(' ')[1]));
@@ -200,23 +200,24 @@ export function recordKnowledge(qa, observations, staged, verdict, results) {
   ]);
   const live = new Set(observations.cases.map((/** @type {any} */ c) => c.id));
   for (const [id, r] of Object.entries(staged.records)) {
-    const t = results.find(
+    const matched = results.filter(
       (x) =>
         x.specTitle?.includes('[' + id + ']') &&
         String(x.file)
           .replaceAll('\\', '/')
           .replace(/^tests\//, '') === r.file.replace(/^tests\//, '')
     );
-    r.state = !live.has(id)
-      ? 'stale'
-      : !t || t.status === 'skipped'
-        ? 'unverified'
-        : t.status !== 'expected'
-          ? 'failed'
-          : verdict.ok && verdict.trustTier !== 'T0'
-            ? 'verified'
-            : 'executed';
-    r.runId = t ? verdict.runId : null;
+    // One successful browser project cannot hide a failure in a different project.
+    const ran = matched.filter(t => t.status !== 'skipped' &&
+      t.results?.some((/** @type {any} */ a) => a.status && a.status !== 'skipped'));
+    const failed = ran.some(t => t.status !== 'expected' || t.results.at(-1)?.status !== 'passed');
+    const trusted = verdict.ok && ['T1', 'T2'].includes(verdict.trustTier) && Boolean(verdict.runId);
+    if (!live.has(id)) r.state = 'stale';
+    else if (failed) r.state = 'failed';
+    else if (!ran.length || ran.length !== matched.length) r.state = 'unverified';
+    else r.state = trusted ? 'verified' : 'executed';
+    r.runId = ran.length ? verdict.runId : null;
+    r.acceptanceScope = r.runId ? verdict.acceptanceScope : null;
   }
   const changedFields = [...new Set([...Object.keys(fields), ...Object.keys(prev?.fields || {})])].filter(
     (k) => prev?.fields?.[k] !== fields[k]
@@ -228,6 +229,8 @@ export function recordKnowledge(qa, observations, staged, verdict, results) {
     edgesChanged: prev?.edges !== edges,
   };
   const history = [...(prev?.history || []), ...(changedFields.length || delta.edgesChanged ? [delta] : [])].slice(-30);
+  const verified = Object.values(staged.records).filter(r => r.state === 'verified').length;
+  const businessVerified = verdict.acceptanceScope === 'business-e2e' ? verified : 0;
   replaceFile(
     file,
     JSON.stringify({
@@ -239,7 +242,8 @@ export function recordKnowledge(qa, observations, staged, verdict, results) {
       gaps: observations.gaps.slice(0, 200),
       tests: staged.records,
       runId: verdict.runId,
+      acceptanceScope: verdict.acceptanceScope, verified, businessVerified,
     })
   );
-  return { delta, verified: Object.values(staged.records).filter((r) => r.state === 'verified').length };
+  return { delta, verified, businessVerified, acceptanceScope: verdict.acceptanceScope };
 }

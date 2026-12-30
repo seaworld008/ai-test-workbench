@@ -379,6 +379,7 @@ export function createEmptySourceIndex(repoDir, repos) {
     viewFiles: /** @type {string[]} */ ([]),
     frontendImports: /** @type {Record<string, string[]>} */ ({}),
     frontendNamedImports: /** @type {Record<string, Record<string, string[]>>} */ ({}),
+    componentUses: /** @type {Record<string, import('./component-uses.mjs').ComponentUse[]>} */ ({}),
     axiosPrefixes: /** @type {string[]} */ ([]),
     axiosPrefixByFile: /** @type {Record<string, string>} */ ({}),
     springPackagePrefixes: /** @type {any[]} */ ([]),

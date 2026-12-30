@@ -224,7 +224,7 @@ export async function runPerfCommand(options = {}) {
   let codeMapSyncError = /** @type {string | null} */ (null);
   if (fs.existsSync(path.join(qaDir, 'knowledge', 'code-map.json'))) {
     try {
-      await syncLivingCodeMap(qaDir, { lang, engine: 'builtin', syncImpact: false });
+      await syncLivingCodeMap(qaDir, { workspaceRoot:options.target, lang, engine: 'builtin', syncImpact: false });
     } catch (err) {
       // The measurement is already persisted; a failed map refresh must not hide its verdict.
       codeMapSyncError = String(/** @type {Error} */ (err)?.message || err).slice(0, 240);

@@ -121,9 +121,7 @@ function readCodeMapSafe(qaDir) {
   try { return JSON.parse(fs.readFileSync(cmPath, 'utf8')); } catch { return null; }
 }
 
-/**
- * Hardened Impact v3 selector: Global Infra Guard + Pre-Synced Graph Index Reader (<20ms) +
- * Additive-Only Fail-Closed Symbol Narrowing + Native Reverse Import Graph fallback.
+/** Additive-only graph selection with conservative fallback.
  * @param {string[]} changedFiles @param {string} qaDir @param {string} repoDir
  * @param {{ canUseOnlyChanged?: boolean, repos?: string[], diffHunks?: Record<string, Array<{ startLine: number, endLine: number }>> | null }} [options]
  * @returns {ImpactResult}
@@ -230,8 +228,10 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
       for (const item of graphEval.why) addSpecReason(item.spec, item.via);
       graphNarrowed = true;
       activeGraphEngine = { ...graphEval.graphEngine, usedForNarrowing: true, touchedSymbols: graphEval.touchedSymbols, affectedControllers: graphEval.affectedControllers, affectedViews: graphEval.affectedViews };
-    } else if (/^unmapped-affected-/.test(graphEval.reason)) {
-      return makeFullImpactResult(`Graph-assisted impact proved uncovered blast radius (${graphEval.reason}) — failing closed to full suite.`, normalized, [{ spec: '*', via: `graph-fail-closed: ${graphEval.reason}` }], undefined, { ...baseGraphEngine, fallbackReason: graphEval.reason });
+    } else if (!/^no-diff-hunks:/.test(graphEval.reason) && !(graphEval.reason === 'graph-coverage-unclean' && baseGraphEngine.provider === 'builtin')) {
+      // A proven gap cannot be overridden by a looser filename, stem or manual match.
+      // Files without hunks and a disabled sidecar still use the complete native file closure.
+      return makeFullImpactResult(`Incomplete graph evidence (${graphEval.reason}) — failing closed to full suite.`, normalized, [{ spec: '*', via: `graph-fail-closed: ${graphEval.reason}` }], undefined, { ...baseGraphEngine, fallbackReason: graphEval.reason });
     } else {
       activeGraphEngine = { ...baseGraphEngine, fallbackReason: graphEval.reason };
     }
@@ -335,14 +335,16 @@ export async function computeImpact(targetDir, options = {}) {
   const enrich = (result) => {
     const specs = listAllSpecFiles(path.join(qaDir,'tests'),qaDir);
     const totalSpecsCount = specs.length;
-    // An explicit, hypothetical file list can still be analyzed in a non-Git workspace.
-    // Never pass its advisory-only selection to an executing runner.
+    // Explicit hypothetical lists in non-Git workspaces are advisory only.
     const hypothetical = options.files?.length && freshness.reason === 'unknown';
     if (managed && freshness.status !== 'fresh' && !hypothetical) {
       return { ...makeFullImpactResult('Map '+freshness.reason+'; refresh before narrowing.',result.changedFiles,[],result.baseRef), totalSpecsCount, freshness, fallbackReason:freshness.reason };
     }
     if (!managed) return { ...result, totalSpecsCount, freshness };
     const view = impactLinks(result.changedFiles, readCodeMapSafe(qaDir), readRecord(path.join(qaDir,'knowledge','data-atlas.json')));
+    if (result.mode === 'targeted' && view.paths.some(p => p.kind === 'direct' && p.partial)) {
+      return { ...makeFullImpactResult('Partial service chain requires full regression.',result.changedFiles,[],result.baseRef), totalSpecsCount, freshness, fallbackReason:'partial-service-chain' };
+    }
     const additions = view.candidates.filter(c => specs.includes(c.spec) && !result.specs.includes(c.spec));
     if (result.mode === 'targeted') {
       result.specs = [...new Set([...result.specs, ...additions.map(c=>c.spec)])].sort();

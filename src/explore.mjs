@@ -171,7 +171,7 @@ export async function runExploreCommand(options = {}) {
   const {
     persistedTopology, topologyPath, overviewPath, pagesSpecDir, defectsReportPath, smokeDraftPath,
     failureTracePath, schemaOut, codeMapSync, artifactErrors,
-  } = await persistExploreRun(qaDir, topology, { lang, emitSmokeDraft: options.emitSmokeDraft, noSyncImpact: options.noSyncImpact });
+  } = await persistExploreRun(qaDir, topology, { workspaceRoot: options.target, lang, emitSmokeDraft: options.emitSmokeDraft, noSyncImpact: options.noSyncImpact });
 
   const summary = {
     ...buildExploreCliSummary(persistedTopology, {

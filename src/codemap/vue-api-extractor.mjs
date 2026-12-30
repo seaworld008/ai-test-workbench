@@ -1,5 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
+import {linkLocalHelpers,objectMemberRanges} from './local-helpers.mjs';
+import { collectImportUses, vueScripts, lineNumbers } from './component-uses.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import { extractTopLevelObjectProps, findBalancedClose, parseStaticImports, stripJsComments } from './vue-extractor.mjs';
 import { extractLocalJsStringConsts, extractUrlPrefixHelpers } from './vue-template-factory.mjs';
@@ -167,10 +169,10 @@ function skipConciseArrowEnd(s, pos) {
 /**
  * Extracts enclosing exported function ranges in JS/TS source for API call attribution.
  * @param {string} stripped
- * @returns {Array<{ name: string, start: number, end: number }>}
+ * @returns {Array<{ name: string, start: number, body: number, end: number }>}
  */
 function findExportedFunctionRanges(stripped) {
-  /** @type {Array<{ name: string, start: number, end: number }>} */
+  /** @type {Array<{ name: string, start: number, body: number, end: number }>} */
   const ranges = [];
   const fnRe = /\b(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?=[<(])/g;
   for (const m of stripped.matchAll(fnRe)) {
@@ -187,12 +189,12 @@ function findExportedFunctionRanges(stripped) {
         let after = cl > b ? cl + 1 : -1;
         while (after > 0 && after < stripped.length && /\s/.test(stripped[after])) after += 1;
         const closeBrace = findBalancedClose(stripped, after > 0 && stripped[after] === '{' ? after : b, '{', '}');
-        if (closeBrace > start) ranges.push({ name: m[1], start, end: closeBrace });
+        if (closeBrace > start) ranges.push({ name: m[1], start, body: after > 0 && stripped[after] === '{' ? after : b, end: closeBrace });
         break;
       } else b += 1;
     }
   }
-  for (const m of stripped.matchAll(/\bexport\s+(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*:\s*[^=;\n{]+)?\s*=\s*(?:async\s+)?(?=[<(A-Za-z_$])/g)) {
+  for (const m of stripped.matchAll(/\b(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*:\s*[^=;\n{]+)?\s*=\s*(?:async\s+)?(?=[<(A-Za-z_$])/g)) {
     const start = m.index || 0;
     let c = skipDeclTypeArgs(stripped, start + m[0].length);
     while (c >= 0 && c < stripped.length && /\s/.test(stripped[c])) c += 1;
@@ -200,6 +202,8 @@ function findExportedFunctionRanges(stripped) {
     if (stripped[c] === '(') c = findBalancedClose(stripped, c, '(', ')') + 1;
     else if (/[A-Za-z_$]/.test(stripped[c])) while (c < stripped.length && /[A-Za-z0-9_$]/.test(stripped[c])) c += 1;
     else continue;
+    while(c>0 && /\s/.test(stripped[c]||''))c++;
+    if(c<=0 || !(stripped.startsWith('=>',c)||stripped[c]===':'))continue;
     while (c > 0 && c < stripped.length && !(stripped[c] === '=' && stripped[c + 1] === '>')) {
       if (stripped[c] === ';') { c = -1; break; }
       if (stripped[c] === '<') c = skipDeclTypeArgs(stripped, c);
@@ -210,7 +214,7 @@ function findExportedFunctionRanges(stripped) {
     c += 2;
     while (c < stripped.length && /\s/.test(stripped[c])) c += 1;
     const end = stripped[c] === '{' ? findBalancedClose(stripped, c, '{', '}') : skipConciseArrowEnd(stripped, c);
-    if (end > start) ranges.push({ name: m[1], start, end });
+    if (end > start) ranges.push({ name: m[1], start, body:c, end });
   }
   return ranges;
 }
@@ -341,13 +345,14 @@ function parseCommonJsRequires(stripped, specs, identifierToSpec, importBindings
  * }} ctx
  */
 export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, repoDir, fileIndex, resolveImportCandidate, externalPrefixHelpers }) {
-  /** @type {Array<{ method: string, path: string, rawPath?: string, file: string, fnName?: string, clientFile?: string }>} */
+  /** @type {Array<{ method: string, path: string, rawPath?: string, file: string, fnName?: string, clientFile?: string, line:number }>} */
   const apiCalls = [];
   /** @type {Record<string, string[]>} */
   const namedImports = {};
   if (!FRONTEND_API_EXTS.has(ext)) return { apiCalls, imports: /** @type {string[]} */ ([]), axiosPrefixes: /** @type {string[]} */ ([]), namedImports };
-  const scriptText = ext === '.vue' ? ([...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join('\n') || text) : text;
+  const scriptText = ext === '.vue' ? vueScripts(text) : text;
   const stripped = stripJsComments(scriptText), localConsts = extractLocalJsStringConsts(stripped);
+  const lineAt = lineNumbers(stripped);
   const { specs, identifierToSpec, namedImportsBySpec, importBindings } = parseStaticImports(stripped);
   if (/\brequire\s*\(/.test(stripped)) parseCommonJsRequires(stripped, specs, identifierToSpec, importBindings, namedImportsBySpec);
 
@@ -382,12 +387,15 @@ export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, re
     }
   }
 
-  const fnRanges = findExportedFunctionRanges(stripped), seenOffsets = new Set();
+  const masked=stripJsComments(stripped,true);
+  const moduleFile=/^\.(?:[cm]?js|ts)$/.test(ext);
+  const fnRanges = [...(moduleFile?objectMemberRanges(masked):[]), ...findExportedFunctionRanges(masked)];
+  const seenOffsets = new Set();
   const pushCall = (/** @type {string} */ method, /** @type {string | null} */ apiPath, /** @type {number} */ pos, /** @type {string | undefined} */ clientFile) => {
     if (!apiPath || seenOffsets.has(pos)) return;
     seenOffsets.add(pos);
     const fnName = fnRanges.find((r) => pos >= r.start && pos <= r.end)?.name;
-    apiCalls.push({ method, path: apiPath, rawPath: apiPath, file: relFile, ...(fnName ? { fnName } : {}), ...(clientFile ? { clientFile } : {}) });
+    apiCalls.push({ method, path: apiPath, rawPath: apiPath, file: relFile, line: lineAt(pos), ...(fnName ? { fnName } : {}), ...(clientFile ? { clientFile } : {}) });
   };
   for (const m of stripped.matchAll(/\bfetch\s*\(/g)) {
     const pos = m.index || 0, openIdx = pos + m[0].length - 1, closeIdx = findBalancedClose(stripped, openIdx, '(', ')');
@@ -433,5 +441,7 @@ export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, re
       if (methodLit && isAcceptableApiPath(rawUrl, relFile)) pushCall(methodLit[2].toUpperCase(), normalizeTemplateApiPath(/** @type {string} */ (rawUrl)), startIdx, clientFile);
     }
   }
-  return { apiCalls, imports, axiosPrefixes: extractAxiosPrefixes(relFile, text), namedImports };
+  const linked=moduleFile?linkLocalHelpers(masked,fnRanges,apiCalls):apiCalls;
+  return { apiCalls:linked, imports, axiosPrefixes: extractAxiosPrefixes(relFile, text), namedImports,
+    componentUses: collectImportUses(stripped, importBindings, specToResolved) };
 }

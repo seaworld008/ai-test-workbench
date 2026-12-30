@@ -676,6 +676,7 @@ test('v6.6.0 Round-2 polish (#37 items 1-7): runtime-route determinism, scopes c
     let tracedTarget = '';
     const qRes = await provider.queryComposite('TenantSecurityWebFilter', [{ path: path.join(os.tmpdir(), 'acme-cloud'), label: 'acme-cloud' }], {
       binaryPath: mockProbeBin,
+      pinnedVersion: '0.12.1', // Deliberately exercising the legacy trace response format.
       strictChecksum: false,
       runProcessImpl: async () => ({ ok: true, code: 0, stdout: 'codebase-memory-mcp v0.12.1\n', stderr: '' }),
       clientFactory: () => ({

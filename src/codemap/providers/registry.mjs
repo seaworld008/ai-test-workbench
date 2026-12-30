@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCbmGraphProvider } from './cbm-adapter.mjs';
 import { compareCodeUnit, createFallbackGraphSnapshot } from './cbm-normalizer.mjs';
-import { DEFAULT_GRAPH_ENGINE_ID } from './engine-manifest.mjs';
+import { DEFAULT_GRAPH_ENGINE_ID, PINNED_CBM_VERSION } from './engine-manifest.mjs';
 
 /**
  * Resolves a path (following existing symlinks/8.3 aliases) for containment checks.
@@ -262,4 +262,19 @@ export async function queryGraphComposite(query, repoSpecs, options = {}) {
       truncated: false,
     };
   }
+}
+
+/** Do not serve a previous enriched result under a different provider or version pin.
+ * @param {any} previous @param {string} engine @param {Record<string,any>} ctx
+ */
+export function compatibleGraphCache(previous, engine, ctx) {
+  if(!previous) return false;
+  if(engine==='builtin')return previous.provider==='builtin' && previous.mode==='builtin-fallback';
+  if(engine!=='auto' && (engine!==previous.provider || previous.mode!=='enriched'))return false;
+  if(previous.mode!=='enriched')return true;
+  if(previous.provider!==DEFAULT_GRAPH_ENGINE_ID)return true;
+  const env = ctx.env || process.env;
+  if(engine==='auto' && String(env.AITEST_DISABLE_EXTERNAL_GRAPH||'').trim()==='1')return false;
+  const pin=String(ctx.pinnedVersion || PINNED_CBM_VERSION).replace(/^v/i,'');
+  return previous.version===pin && (!ctx.binarySha256 || previous.binarySha256===ctx.binarySha256);
 }

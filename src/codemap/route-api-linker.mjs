@@ -1,5 +1,6 @@
 // @ts-check
 import { computeTopologySnapshotId } from './correlator.mjs';
+import { selectedSymbols, selectApiSites } from './component-uses.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import { matchRoutePathToViewFile, resolveDynamicMenuView } from './vue-template-factory.mjs';
 
@@ -169,7 +170,8 @@ function applyExactClientPrefix(rawPath, filePrefix) {
   return normalizeRoutePath(`${filePrefix}${norm}`);
 }
 
-/** @type {WeakMap<object, { len: number, map: Map<string, Array<{ path: string, fnName?: string }>> }>} */
+/** @typedef {import('./component-uses.mjs').ApiSite} ApiSite */
+/** @type {WeakMap<object, { len: number, map: Map<string, ApiSite[]> }>} */
 const richCallsCache = new WeakMap();
 
 /**
@@ -182,6 +184,8 @@ const richCallsCache = new WeakMap();
  * @param {Record<string, string>} axiosPrefixByFile
  * @param {{
  *   frontendNamedImports?: Record<string, Record<string, string[]>>,
+ *   componentUses?: Record<string,import('./component-uses.mjs').ComponentUse[]>,
+ *   onSite?: (call:ApiSite) => void,
  *   frontendApiCalls?: Array<{ method?: string, path: string, file: string, fnName?: string }>,
  *   vueTemplateRefs?: Record<string, string[]>,
  * }} [options]
@@ -198,7 +202,7 @@ export function collectApisViaStaticImports(
   const cacheKey = hasRichArr ? options.frontendApiCalls : apiCallsByFile;
   const cacheLen = hasRichArr ? /** @type {any[]} */ (options.frontendApiCalls).length : apiCallsByFile.size;
   const hit = cacheKey ? richCallsCache.get(cacheKey) : undefined;
-  /** @type {Map<string, Array<{ path: string, fnName?: string }>>} */
+  /** @type {Map<string, ApiSite[]>} */
   let richCallsByFile;
   if (hit && hit.len === cacheLen) {
     richCallsByFile = hit.map;
@@ -208,14 +212,14 @@ export function collectApisViaStaticImports(
       for (const c of /** @type {any[]} */ (options.frontendApiCalls)) {
         if (!c?.file || !c?.path) continue;
         const list = richCallsByFile.get(c.file) || [];
-        list.push({ path: c.path, fnName: c.fnName });
+        list.push(c);
         richCallsByFile.set(c.file, list);
       }
     } else {
       for (const [f, list] of apiCallsByFile.entries()) {
         richCallsByFile.set(
           f,
-          (list || []).map((item) => (typeof item === 'string' ? { path: item } : { path: item.path, fnName: item.fnName }))
+          (list || []).map((item) => (typeof item === 'string' ? { path: item, file:f } : { ...item, file:f }))
         );
       }
     }
@@ -240,13 +244,10 @@ export function collectApisViaStaticImports(
     const calls = richCallsByFile.get(cur.file) || [];
     const filePrefix = axiosPrefixByFile[cur.file] || '';
     if (calls.length > 0) {
-      let chosen = calls;
-      if (cur.allowedFns && cur.allowedFns.size > 0) {
-        const matchedByFn = calls.filter((c) => c.fnName && cur.allowedFns?.has(c.fnName));
-        if (matchedByFn.length > 0) chosen = matchedByFn;
-      }
-      for (const c of chosen) {
-        collected.add(applyExactClientPrefix(c.path, filePrefix));
+      for (const c of selectApiSites(calls,cur.allowedFns)) {
+        const api = applyExactClientPrefix(c.path, filePrefix);
+        collected.add(api);
+        options.onSite?.({ ...c, path: api });
       }
     }
     if (cur.depth >= 2) continue;
@@ -254,11 +255,12 @@ export function collectApisViaStaticImports(
     const nextTargets = [...new Set([...(frontendImports[cur.file] || []), ...(templateRefs[cur.file] || [])])];
     const namedForCur = namedImports[cur.file] || {};
     for (const nextFile of nextTargets) {
-      const syms = namedForCur[nextFile];
+      const targetCallCount = richCallsByFile.get(nextFile)?.length || 0;
+      const syms = selectedSymbols(options.componentUses?.[cur.file], nextFile, cur.allowedFns, namedForCur[nextFile], targetCallCount > 0);
+      if (syms?.length === 0) continue;
       const isSelective = Array.isArray(syms) && syms.length > 0 && !syms.includes('*') && !syms.includes('default');
       // Prevent depth>=1 helper modules (e.g. SearchSelect/options.js -> remote.js with 150+ APIs) from dumping barrel APIs
-      const targetCallCount = richCallsByFile.get(nextFile)?.length || 0;
-      if (cur.depth >= 1 && targetCallCount > 15 && (cur.allowedFns !== null || !isSelective)) continue;
+      if (cur.depth >= 1 && targetCallCount > 15 && (!isSelective || (cur.allowedFns !== null && !options.componentUses?.[cur.file]))) continue;
       if (!isSelective) {
         if (visitedAll.has(nextFile)) continue;
         visitedAll.add(nextFile);
@@ -281,6 +283,7 @@ export function collectApisViaStaticImports(
  * Convenience helper resolving a view's exact `fnName`-filtered APIs using all rich `sourceIndex` metadata.
  * @param {string} frontendFile
  * @param {{
+ *   componentUses?: Record<string,import('./component-uses.mjs').ComponentUse[]>,
  *   frontendImports?: Record<string, string[]>,
  *   frontendNamedImports?: Record<string, Record<string, string[]>>,
  *   frontendApiCalls?: Array<{ method?: string, path: string, file: string, fnName?: string }>,
@@ -297,6 +300,7 @@ export function collectRouteApisWithPrecision(frontendFile, sourceIndex) {
     sourceIndex.axiosPrefixByFile || {},
     {
       frontendNamedImports: sourceIndex.frontendNamedImports || {},
+      componentUses: sourceIndex.componentUses,
       frontendApiCalls: sourceIndex.frontendApiCalls || [],
       vueTemplateRefs: sourceIndex.vueTemplateRefs || {},
     }
@@ -314,7 +318,7 @@ export function collectRouteApisWithPrecision(frontendFile, sourceIndex) {
  * @returns {string[]}
  */
 export function matchBackendFilesForApi(apiPath, matchBackendApi, apiToBackend, prefixes) {
-  const norm = normalizeRoutePath(apiPath);
+  const norm = normalizeRoutePath(apiPath.replace(/^(?:GET|POST|PUT|PATCH|HEAD|OPTIONS|DELETE|ANY)\s+/i, ''));
   const directHits = apiToBackend.get(matchBackendApi(norm));
   if (directHits && directHits.length > 0) return directHits;
 
