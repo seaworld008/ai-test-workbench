@@ -1,5 +1,5 @@
 // @ts-check
-import { sqlColumns } from './sql-columns.mjs';
+import { sqlColumns, extractSqlTablesFromSnippet } from './sql-columns.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import {
   extractJavaStringConstants,
@@ -8,17 +8,6 @@ import {
   splitJavaTopLevel,
   unescapeJavaString,
 } from './spring-prefix-resolver.mjs';
-
-const SQL_KEYWORDS = new Set([
-  'select', 'set', 'where', 'values', 'dual', 'lateral', 'unnest', 'json_table', 'information_schema',
-  'as', 'on', 'and', 'or', 'null', 'true', 'false', 'case', 'when', 'then', 'else', 'end', 'if', 'in',
-  'is', 'not', 'like', 'exists', 'between', 'distinct', 'all', 'any', 'some', 'union', 'order', 'group',
-  'having', 'limit', 'offset', 'inner', 'left', 'right', 'outer', 'full', 'cross', 'using', 'by', 'asc',
-  'desc', 'into', 'table', 'index', 'view', 'cursor', 'fetch', 'first', 'next', 'only', 'row', 'rows',
-  'with', 'recursive', 'temp', 'temporary', 'each', 'new', 'old', 'result', 'count', 'sum', 'avg', 'min',
-  'max', 'from', 'join', 'update', 'delete', 'insert', 'replace', 'truncate', 'alter', 'create', 'drop',
-  'force', 'use', 'ignore', 'key', 'partition', 'virtual',
-]);
 
 const BASE_MAPPER_EXTENDS_RE =
   /\bextends\s+(?:[A-Za-z0-9_.]+\.)?(?:BaseMapperX|BaseMapper|MPJBaseMapper|CrudRepository|JpaRepository|PagingAndSortingRepository|ReactiveCrudRepository|Mapper)\s*<\s*([A-Z][A-Za-z0-9_$]*)/g;
@@ -247,18 +236,6 @@ export function extractRpcAndJobSignals(relFile, stripped, globalConsts = new Ma
   return { dubboServices, dubboReferences, mqListeners, mqProducers, xxlJobs };
 }
 
-/** @param {string} rawSql @returns {string[]} */
-function extractSqlTablesFromSnippet(rawSql) {
-  const cleaned = rawSql.replace(/<!--[\s\S]*?-->/g, ' ').replace(/#\{[^}]*\}|\$\{[^}]*\}/g, ' ').replace(/<[^>]+>/g, ' ');
-  /** @type {Set<string>} */
-  const tables = new Set();
-  for (const m of cleaned.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+[`"']?([A-Za-z_][A-Za-z0-9_.]{1,63})[`"']?/gi)) {
-    const raw = m[1].includes('.') ? m[1].split('.').pop() || m[1] : m[1];
-    if (raw.length >= 2 && !SQL_KEYWORDS.has(raw.toLowerCase())) tables.add(raw);
-  }
-  return [...tables];
-}
-
 /**
  * Parses MyBatis `*Mapper.xml`: `<mapper namespace="...">`, every `<select|insert|update|delete id="...">`
  * with 1-based line ranges and extracted SQL tables.
@@ -285,7 +262,8 @@ export function extractMybatisXmlDetails(relFile, ext, text) {
       id: idMatch[1].trim(),
       kind: /** @type {'select' | 'insert' | 'update' | 'delete'} */ (m[1].toLowerCase()),
       startLine: lineNumberAt(text, startIdx),
-      endLine: lineNumberAt(text, startIdx + m[0].length), columns:sqlColumns(m[3],m[1].toLowerCase()),
+      endLine: lineNumberAt(text, startIdx + m[0].length),
+      columns: sqlColumns(m[3], m[1].toLowerCase()),
       tables,
     });
   }

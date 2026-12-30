@@ -14,3 +14,26 @@ export function sqlColumns(input,operation) {
   const filters=[...new Set([...(sql.split(/\bwhere\b/i)[1]||'').matchAll(/\b(?:[a-z_]\w*\.)?([a-z_]\w{0,63})\s*(?:[=<>]|\b(?:in|is|like|between)\b)/gi)].map(m=>m[1]))].slice(0,64);
   return {selected,assigned,filters};
 }
+
+const SQL_KEYWORDS = new Set([
+  'select', 'set', 'where', 'values', 'dual', 'lateral', 'unnest', 'json_table', 'information_schema',
+  'as', 'on', 'and', 'or', 'null', 'true', 'false', 'case', 'when', 'then', 'else', 'end', 'if', 'in',
+  'is', 'not', 'like', 'exists', 'between', 'distinct', 'all', 'any', 'some', 'union', 'order', 'group',
+  'having', 'limit', 'offset', 'inner', 'left', 'right', 'outer', 'full', 'cross', 'using', 'by', 'asc',
+  'desc', 'into', 'table', 'index', 'view', 'cursor', 'fetch', 'first', 'next', 'only', 'row', 'rows',
+  'with', 'recursive', 'temp', 'temporary', 'each', 'new', 'old', 'result', 'count', 'sum', 'avg', 'min',
+  'max', 'from', 'join', 'update', 'delete', 'insert', 'replace', 'truncate', 'alter', 'create', 'drop',
+  'force', 'use', 'ignore', 'key', 'partition', 'virtual',
+]);
+
+/** @param {string} rawSql @returns {string[]} */
+export function extractSqlTablesFromSnippet(rawSql) {
+  const cleaned = rawSql.replace(/<!--[\s\S]*?-->/g, ' ').replace(/#\{[^}]*\}|\$\{[^}]*\}/g, ' ').replace(/<[^>]+>/g, ' ');
+  /** @type {Set<string>} */
+  const tables = new Set();
+  for (const m of cleaned.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+[`"']?([A-Za-z_][A-Za-z0-9_.]{1,63})[`"']?/gi)) {
+    const raw = m[1].includes('.') ? m[1].split('.').pop() || m[1] : m[1];
+    if (raw.length >= 2 && !SQL_KEYWORDS.has(raw.toLowerCase())) tables.add(raw);
+  }
+  return [...tables];
+}
