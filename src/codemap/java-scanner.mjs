@@ -4,7 +4,7 @@
  * literal payloads and comments before looking for calls. It does not type-check
  * Java. Unbalanced input, overload ambiguity or work limits mark an index gap.
  * @typedef {{v:string,line:number,end:number,literal?:string}} Token
- * @typedef {{name:string, receiver:string, arity:number, line:number, topic?:string,signature?:string}} Call
+ * @typedef {{name:string, receiver:string, arity:number, line:number, topic?:string,signature?:string,localType?:string}} Call
  * @typedef {{name:string,line:number,value?:string}} Annotation
  * @typedef {{name:string,startLine:number,endLine:number,arity:number,signature:string,params:Map<string,string>,calls:Call[],annotations:Annotation[]}} Method
  */
@@ -94,9 +94,41 @@ function args(t,from,to,decl) {
 }
 /** @param {Token[]} t @param {number} from @param {number} to @param {Method} method */
 function collectCalls(t,from,to,method) {
+  // Resolve only explicit local declaration types. Retire each binding when
+  // leaving its block and never guess types for 'var' or factory expressions.
+  const locals=new Map(method.params);
+  /** @type {Array<{name:string,old?:string,end:number}>} */ const restore=[];
+  const scopes=[to];
   for(let i=from;i<to;i++) {
     const {v:name,line}=t[i];
+    if (name==='{') { scopes.push(t[i].end); continue; }
+    if (name==='}') {
+      scopes.pop();
+      while ((restore.at(-1)?.end??Infinity)<=i) {
+        const entry=restore.pop();
+        if(entry?.old) locals.set(entry.name,entry.old);
+        else if(entry) locals.delete(entry.name);
+      }
+      continue;
+    }
     if(!ID.test(name)||RESERVED.has(name)||t[i-1]?.v==='new'||t[i-1]?.v==='@')continue;
+    if (t[i+1]?.v==='='||t[i+1]?.v===';') {
+      let j=i-1;
+      if(t[j]?.v==='>') {
+        let depth=1;
+        for(j--;j>=from&&depth>0&&i-j<=64;j--) {
+          if(t[j].v==='>')depth++;
+          if(t[j].v==='<')depth--;
+        }
+        if(depth!==0)continue;
+      }
+      const type=t[j]?.v;
+      if(type && /^(?:[A-Z][\w$]*|long|int|boolean|float|double|short|byte|char)$/.test(type)) {
+        restore.push({name,old:locals.get(name),end:scopes.at(-1)??to});
+        locals.set(name,type);
+      }
+      continue;
+    }
     const ref=t[i-1]?.v==='::';
     if(t[i+1]?.v!=='('&&!ref)continue;
     const receiver=ref||t[i-1]?.v==='.' ? t[i-2]?.v : '';
@@ -105,8 +137,9 @@ function collectCalls(t,from,to,method) {
     const arity=ref||end-i>512 ? -1:args(t,i+2,end,false).arity;
     let topic=/^(?:send|publish|subscribe|syncSend|asyncSend|convertAndSend|format)/.test(name)?symbolic(t,i+2,end):undefined;
     if (name==='setQos' && end===i+3 && /^[012]$/.test(t[i+2].v)) topic=t[i+2].v;
-    const signature=arity===1&&i+3===end ? method.params.get(t[i+2].v) : undefined;
-    method.calls.push({name,line,receiver,arity,...(topic?{topic}:{}),...(signature?{signature}:{})});
+    const signature=arity===1&&i+3===end ? locals.get(t[i+2].v) : undefined;
+    const localType=t[i-3]?.v==='.' ? undefined : locals.get(receiver);
+    method.calls.push({name,line,receiver,arity,...(localType?{localType}:{}),...(topic?{topic}:{}),...(signature?{signature}:{})});
     if(method.calls.length>=1024)return false;
   }
   return true;

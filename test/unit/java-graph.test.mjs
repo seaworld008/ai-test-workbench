@@ -115,3 +115,13 @@ test('overloads resolve using declared argument types and MQTT topic format is n
   assert.equal(signals.some(s=>s.kind==='MQTT'&&s.operation==='topicPattern'&&s.value==='org%s/%s'),true);
   assert.equal(signals.some(s=>s.kind==='MQTT'&&s.operation==='setQos'&&s.value==='1'),true);
 });
+test('local generic declaration disambiguates a same-arity overload and survives scope exit',()=>{
+  const src=fixture({'Actions.java':[
+    'class Actions {',
+    ' void next(List<String> values) {}',
+    ' void next(String value) {}',
+    ' void route() { Set<String> labels = getLabels(); { List<String> inputs = toInputs(labels); next(inputs); } String inputs = "reset"; next(inputs); }',
+    '}'
+  ].join('\n')});
+  assert.deepEqual(src.javaGraph.edges.map(e=>[e.toId,e.evidence]),[['Actions.java#next@2','B'],['Actions.java#next@3','B']]);
+});

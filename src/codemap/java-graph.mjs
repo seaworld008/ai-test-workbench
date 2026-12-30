@@ -189,7 +189,7 @@ export function buildJavaGraph(src) {
       const hasMqtt=method.calls.some(c=>c.name==='publish'&&/mqtt/i.test(info.unit.fields.get(c.receiver)||c.receiver));
       for(const c of method.calls) {
         const {receiver,name,line,arity}=c;
-        const type=method.params.get(receiver)||info.unit.fields.get(receiver)||receiver;
+        const type=c.localType||info.unit.fields.get(receiver)||receiver;
         if (name==='format' && c.topic && info.unit.topics.has(c.topic) && /mqtt/i.test(method.name+' '+c.topic))
           emit(node.signals,'MQTT','topicPattern',line,info.unit.topics.get(c.topic),'C');
         else if (name==='setQos' && hasMqtt && c.topic) emit(node.signals,'MQTT',name,line,c.topic,'C');
