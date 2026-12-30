@@ -228,3 +228,43 @@ test('inherited CRUD through injected receivers uses a unique binding and respec
   assert.ok(ambiguous.partial);
   assert.deepEqual(ambiguous.tables,[]);
 });
+
+test('interface dispatch reaches inherited implementations and keeps missing implementations partial',()=>{
+ const src=fixture({
+  'Web.java':'@RestController class Web { CatalogService api; OtherService other; void read(){api.fetch();} void notBound(){other.fetch();} }',
+  'CatalogService.java':'interface CatalogService { void fetch(); }',
+  'OtherService.java':'interface OtherService { void fetch(); }',
+  'CatalogServiceImpl.java':'class CatalogServiceImpl extends BaseService implements CatalogService {}',
+  'BaseService.java':'class BaseService { ProductMapper db; public void fetch(){db.selectList(null);} }',
+  'Product.java':'class Product {}',
+  'ProductMapper.java':'interface ProductMapper extends BaseMapper<Product> {}'
+ },{dbEntities:[{file:'Product.java',table:'catalog_product'}]});
+ const resolve=createJavaChainResolver(src.javaGraph);
+ const read=resolve('Web.java','read');
+ assert.deepEqual(read.tables,['catalog_product']);
+ assert.ok(read.services.includes('BaseService.java'));
+ assert.equal(read.partial,false);
+ assert.equal(resolve('Web.java','notBound').partial,true);
+ const edge=src.javaGraph.edges.filter(e=>e.fromId==='CatalogService.java#fetch');
+ assert.deepEqual(edge.map(e=>e.toId),['BaseService.java#fetch']);
+ const index=buildGraphImpactIndex(src);
+ assert.ok(index.symbolCallers['BaseService.java#fetch'].includes('CatalogService.java#fetch'));
+});
+test('a local override takes precedence, a default has a body and ambiguous dispatch remains partial',()=>{
+ const files={
+  'Controller.java':'@RestController class Controller { CatalogService api; void read(){api.fetch();} void status(){api.status();} }',
+  'Parent.java':'interface Parent { void fetch(); }',
+  'CatalogService.java':'interface CatalogService extends Parent { default void status(){} }',
+  'CatalogServiceImpl.java':'class CatalogServiceImpl extends BaseService implements CatalogService { public void fetch(){} }',
+  'BaseService.java':'class BaseService { ProductMapper db; public void fetch(){db.selectList(null);} }',
+  'Product.java':'class Product {}',
+  'ProductMapper.java':'interface ProductMapper extends BaseMapper<Product> {}'
+ };
+ const graph=()=>fixture(files,{dbEntities:[{file:'Product.java',table:'catalog_product'}]}).javaGraph;
+ const start=graph();
+ assert.deepEqual(createJavaChainResolver(start)('Controller.java','read').tables,[]);
+ assert.equal(createJavaChainResolver(start)('Controller.java','status').partial,false);
+ files['Alternative.java']='class Alternative extends BaseService implements CatalogService {}';
+ const second=graph();
+ assert.equal(createJavaChainResolver(second)('Controller.java','read').partial,true);
+});

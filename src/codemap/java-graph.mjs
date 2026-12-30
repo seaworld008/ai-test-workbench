@@ -109,14 +109,14 @@ function resolveType(byType,info,type) {
   const wildcard=candidates.filter(c=>imports.includes(c.meta.packageName+'.*'));
   return wildcard.length ? wildcard : candidates;
 }
-/** @param {ClassInfo} owner @param {string} name @param {number} arity */
-function methodsFor(owner,name,arity) {
+/** @param {ClassInfo} owner @param {string} name @param {number} arity @param {boolean} [classesOnly] */
+function methodsFor(owner,name,arity,classesOnly=false) {
   let level=[owner];
   const visited=new Set();
   for(let i=0;i<8&&level.length;i++) {
     const found=level.flatMap(c=>c.methods.get(name)||[]).filter(d=>arity<0||d.method.arity===arity);
     if(found.length)return found;
-    level=level.flatMap(c=>c.parents).filter(c=>!visited.has(c)&&visited.add(c));
+    level=level.flatMap(c=>c.parents).filter(c=>(!classesOnly||!c.unit.isInterface)&&!visited.has(c)&&visited.add(c));
   }
   return [];
 }
@@ -200,8 +200,31 @@ export function buildJavaGraph(src) {
   /** @type {Map<string,ReturnType<typeof serviceBinding>>} */ const bindings=new Map();
   for(const info of byFile.values()){
     bindings.set(info.file,serviceBinding(byType,info,tables));
+    // Search the contract as well as the concrete class. An implementation can
+    // inherit every method, leaving its own list of declarations empty.
+    if(!info.unit.isInterface){
+      const pending=[...info.parents],visited=new Set();
+      for(const contract of pending){
+        if(visited.has(contract))continue;
+        if(visited.size>=64){partial.add(info.file);break;}
+        visited.add(contract);
+        pending.push(...contract.parents);
+        if(!contract.unit.isInterface)continue;
+        append(implementations,contract.file,info);
+        for(const [name,required] of contract.methods)for(const req of required){
+          const candidates=methodsFor(info,name,req.method.arity,true);
+          const exact=candidates.filter(d=>d.method.signature===req.method.signature);
+          for(const d of exact.length?exact:candidates){
+            if(!d.method.hasBody)continue;
+            if(contract.meta.isFeignClient)d.node.role='rpc';
+            const dispatched=dispatch.get(req.node.id);
+            if(!dispatched?.includes(d))append(dispatch,req.node.id,d);
+          }
+        }
+      }
+    }
     for(const parent of info.parents) {
-      if(parent.unit.isInterface && !info.unit.isInterface && info.meta.implementsTypes?.includes(parent.meta.className))append(implementations,parent.file,info);
+      if(parent.unit.isInterface)continue;
       for(const [name,decls] of info.methods){
         for(const d of decls){
           if(parent.meta.isFeignClient)d.node.role='rpc';
@@ -216,7 +239,10 @@ export function buildJavaGraph(src) {
     const bound=bindings.get(info.file);
     for(const decls of info.methods.values())for(const {node,method} of decls){
       const impls=dispatch.get(node.id)||[];
-      if(impls.length>1)partial.add(node.file);
+      if(impls.length>1 || (!method.hasBody && !impls.length && !info.meta.isMapper)){
+        partial.add(node.file);
+        node.partial=true;
+      }
       for(const impl of impls.slice(0,32)){
         edge(node,impl.node,node.role==='rpc'?'RPC':'IMPLEMENTS',node.startLine,impls.length===1?'C':'D');
       }

@@ -7,7 +7,7 @@ import { extractSqlTablesFromSnippet } from './sql-columns.mjs';
  * @typedef {{v:string,line:number,end:number,literal?:string,fragment?:string}} Token
  * @typedef {{name:string, receiver:string, arity:number, line:number, topic?:string,signature?:string,localType?:string}} Call
  * @typedef {{name:string,line:number,value?:string,sql?:{tables:string[],partial:boolean}}} Annotation
- * @typedef {{name:string,startLine:number,endLine:number,arity:number,signature:string,params:Map<string,string>,calls:Call[],annotations:Annotation[]}} Method
+ * @typedef {{name:string,startLine:number,endLine:number,hasBody:boolean,arity:number,signature:string,params:Map<string,string>,calls:Call[],annotations:Annotation[]}} Method
  */
 const ID = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 const MOD = new Set('private public static final protected native synchronized abstract default strictfp transient volatile'.split(' '));
@@ -242,7 +242,7 @@ export function extractJavaUnit(file,text) {
     if(t[after]?.v==='throws')while(after<stop&&t[after].v!=='{'&&t[after].v!==';')after++;
     if(after>=stop||!['{',';'].includes(t[after].v)){unit.partial=true;i=tok.end;continue;}
     const end=t[after].end;
-    const method={name:last,startLine:declStart,endLine:t[end].line,...args(t,i+1,tok.end,true),annotations,calls:/** @type {Call[]} */([])};
+    const method={name:last,startLine:declStart,endLine:t[end].line,hasBody:t[after].v==='{',...args(t,i+1,tok.end,true),annotations,calls:/** @type {Call[]} */([])};
     if(!collectCalls(t,after+1,end,method))unit.partial=true;
     unit.methods.push(method);
     i=end;reset=true;
