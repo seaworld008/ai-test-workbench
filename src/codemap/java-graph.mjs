@@ -283,7 +283,10 @@ export function buildJavaGraph(src) {
     const mapper=byFile.get(xml.mapperFile);
     if(!mapper)continue;
     for(const statement of xml.statements||[])for(const {node} of mapper.methods.get(statement.id)||[]) {
-      for(const table of statement.tables||[])node.signals.push({kind:'DB',line:statement.startLine,operation:statement.kind==='select'?'read':statement.kind,table,file:xml.file,evidence:'B'});
+      if(statement.partial){node.partial=true;partial.add(node.file);}
+      for(const table of statement.tables||[])node.signals.push({kind:'DB',line:statement.startLine,
+        operation:statement.kind==='select'?'read':statement.kind,table,file:xml.file,
+        evidence:statement.includes?.length||statement.partial?'C':'B'});
     }
   }
   for(const node of nodes)if(byFile.get(node.file)?.unit.partial)node.partial=true;

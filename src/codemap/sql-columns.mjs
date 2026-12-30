@@ -28,7 +28,9 @@ const SQL_KEYWORDS = new Set([
 
 /** @param {string} rawSql @returns {string[]} */
 export function extractSqlTablesFromSnippet(rawSql) {
-  const cleaned = rawSql.replace(/<!--[\s\S]*?-->/g, ' ').replace(/#\{[^}]*\}|\$\{[^}]*\}/g, ' ').replace(/<[^>]+>/g, ' ');
+  const cleaned = rawSql.replace(/<!--[\s\S]*?-->/g,' ').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,' $1 ')
+    .replace(/'(?:''|[^'])*'|\/\*[\s\S]*?\*\/|--[^\r\n]*/g,' ')
+    .replace(/[#$]\{[^}]*\}/g, '?').replace(/<\/?[A-Za-z][^>]*>/g,' ');
   /** @type {Set<string>} */
   const tables = new Set();
   for (const m of cleaned.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+[`"']?([A-Za-z_][A-Za-z0-9_.]{1,63})[`"']?/gi)) {

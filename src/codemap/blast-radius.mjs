@@ -82,6 +82,7 @@ export function computeBlastRadius(rawTarget, ctx) {
   const linkedFiles = new Set();
   const seeds = { files: new Set(), tables: new Set(), apis: new Set(), features: new Set(), unmatched: /** @type {string[]} */ ([]) };
   const fileList = new Set();
+  const tableNames = new Set(apisAll.flatMap(([,a])=>a?.linkedDbTables||[]));
   for (const [, a] of apisAll) {
     if (a?.controllerFile) fileList.add(norm(a.controllerFile));
     for (const file of a?.frontendApiFiles || []) fileList.add(norm(file));
@@ -94,6 +95,15 @@ export function computeBlastRadius(rawTarget, ctx) {
     const filepart = t.split('#')[0];
     if (entityByTable.has(tl) && !entityByTable.get(tl)) ambiguities.push(t);
     if (tl.includes('.') && entityByTable.get(tl)) { seeds.tables.add(tl); continue; }
+    // An exact lowercase table is more specific than guessing a Java suffix.
+    // Keep the collision visible, require full validation and accept Type.java explicitly.
+    if(SAFE_IDENT_RE.test(t) && t===tl && (tableNames.has(t)||entityByTable.get(tl)?.table===t)){
+      const entity=entityByTable.get(tl);
+      seeds.tables.add(tl);
+      if(entity?.shardingBase)seeds.tables.add(lc(entity.shardingBase));
+      if(matchSource(t,fileList).files.length || features.some((/** @type {any} */ f)=>lc(f.name)===tl)) ambiguities.push(t);
+      continue;
+    }
     let matched = false;
     if (filepart && !filepart.startsWith('/') && !/^[A-Z]+\s+\//i.test(t)) {
       const result = matchSource(t, fileList);

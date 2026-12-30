@@ -122,6 +122,13 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
       if (!xf || !st?.id) continue;
       const id = `${xf}#${st.id}`;
       addSym(xf, { id, name: st.id, kind: 'mybatis-statement', startLine: st.startLine || 1, endLine: st.endLine || st.startLine || 1 });
+      for (const part of st.includes || []) {
+        const file = normPath(part.file), fragment = file + '#' + part.id;
+        if (!file || !part.id || !mf) continue;
+        addSym(file, {id:fragment, name:part.id, kind:'mybatis-fragment', startLine:part.startLine, endLine:part.endLine});
+        pushUniq(symbolCallers, fragment, id);
+        pushUniq(mybatisToMapper, fragment, mf+'#'+st.id);
+      }
       if (mf) { pushUniq(mybatisToMapper, id, `${mf}#${st.id}`); pushUniq(symbolCallers, id, `${mf}#${st.id}`); }
       if (xml.namespace) pushUniq(mybatisToMapper, id, `${xml.namespace}.${st.id}`);
     }
