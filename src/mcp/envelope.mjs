@@ -63,7 +63,7 @@ export function buildBoundedTextPayload(structuredContent) {
   if (rawData.freshness) compactData.freshness = { status:rawData.freshness.status, advice:rawData.freshness.advice };
   if (rawData.flowQuery) {
     const q=rawData.flowQuery;
-    compactData.flowQuery={status:q.status,seedCount:q.seedCount,methods:q.methods?.length,edges:q.edges?.length,
+    compactData.flowQuery={status:q.status,signal:q.signal,signalCount:q.signalCount,seedCount:q.seedCount,methods:q.methods?.length,edges:q.edges?.length,
       displayTruncated:q.displayTruncated,partialFiles:q.partialFiles?.length,findings:q.findings?.length};
   }
   const br = rawData.blastResult;

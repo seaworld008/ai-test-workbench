@@ -1,5 +1,6 @@
 // @ts-check
 import path from 'node:path';
+import { formatMapBrief } from './codemap/map-brief.mjs';
 import { resolveQaDirectory } from './agents.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { WORKBENCH_VERSION } from './core/version.mjs';
@@ -191,32 +192,7 @@ export async function runMapCommand(options = {}) {
 
   if (!options.json) {
     for (const w of out.warnings || []) console.warn(`[CodeMap WARN] ${w}`);
-    const ge = out.graphEngine || { provider: 'builtin', mode: 'builtin-fallback' };
-    const ds = out.dataAtlasSummary;
-    console.log(
-      lang === 'zh'
-        ? `\n[CodeMap v5] 活体代码知识图谱已更新至 Revision #${out.revision} (引擎=${ge.provider}/${ge.mode})。共 ${out.coverage.totalRoutes} 条活跃路由，关联用例 ${out.coverage.coveredRoutes} 条 (${out.coverage.coveragePct}%)，API ${out.apisCount} 个，调用链 ${out.serviceChainsCount} 条，数据实体 ${ds?.totalEntities ?? 0} 个，开放缺陷 ${out.openDefects} 项。`
-        : `\n[CodeMap v5] Living Code Map updated to Revision #${out.revision} (engine=${ge.provider}/${ge.mode}). ${out.coverage.coveredRoutes}/${out.coverage.totalRoutes} active routes linked to specs (${out.coverage.coveragePct}%), ${out.apisCount} APIs, ${out.serviceChainsCount} service chains, ${ds?.totalEntities ?? 0} data entities, ${out.openDefects} open defect(s).`
-    );
-    console.log(`  JSON Knowledge : ${out.codeMapPath}`);
-    console.log(`  System Map MD  : ${out.systemMapMdPath}`);
-    console.log(`  Graph Index    : ${out.graphImpactIndexPath}`);
-    if (out.dataAtlasPath) console.log(`  Data Atlas     : ${out.dataAtlasPath}`);
-    if (out.dataAtlasMdPath) console.log(`  Data Atlas MD  : ${out.dataAtlasMdPath}`);
-    if (out.atlasViewerPath) console.log(`  Atlas Viewer   : ${out.atlasViewerPath}`);
-    if (out.featureMapMdPath) console.log(`  Feature Map MD : ${out.featureMapMdPath}`);
-    if (out.dataFlowPath) console.log(`  Data Flow JSON : ${out.dataFlowPath}`);
-    if (out.dataFlowMdPath) console.log(`  Data Flow MD   : ${out.dataFlowMdPath}`);
-    if (out.projectViewerPath) console.log(`  Project Viewer : ${out.projectViewerPath}`);
-    if (out.flowQuery) {
-      console.log(`  Flow: status=${out.flowQuery.status} methods=${out.flowQuery.methods.length} edges=${out.flowQuery.edges.length}`);
-    }
-    if (out.metricsCookbookMdPath) console.log(`  Metrics MD     : ${out.metricsCookbookMdPath}`);
-    if (out.onboardingMdPath) console.log(`  Onboarding MD  : ${out.onboardingMdPath}`);
-    if (out.featureMapSummary) {
-      const fs0 = out.featureMapSummary;
-      console.log(`  Features       : ${fs0.features} (P0 ${fs0.byTier.P0}, P1 ${fs0.byTier.P1}, linked specs ${fs0.testedFeatures}, unlinked P0 ${fs0.untestedP0})`);
-    }
+    console.log(formatMapBrief(out,lang));
     if (out.freshness && out.freshness.status !== 'fresh') console.log(`  Freshness      : ${out.freshness.status} — ${out.freshness.advice}`);
     if (out.askResult) {
       console.log(`  Ask("${out.askResult.question}"): ${out.askResult.matches.length} recipe(s), window=${out.askResult.window.label || 'default'}`);
@@ -242,6 +218,7 @@ export async function runMapCommand(options = {}) {
       ok: true,
       exitCode: 0,
       summary: `Living Code Map v5 synced rev #${out.revision} (${out.coverage.coveredRoutes}/${out.coverage.totalRoutes} routes linked to specs, ${out.coverage.coveragePct}%, engine=${out.graphEngine?.mode || 'builtin-fallback'})`
+        + (out.flowQuery ? ` Flow ${out.flowQuery.status} seeds=${out.flowQuery.seedCount} truncated=${out.flowQuery.displayTruncated}` : '')
         + (out.blastResult ? ` Blast risk=${out.blastResult.risk.level} match=${out.blastResult.matchStatus} regression=${out.blastResult.recommendedMode}` : ''),
       nextRecommendedActions: out.blastResult?.nextActions,
       data: out,

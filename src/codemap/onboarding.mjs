@@ -61,11 +61,12 @@ export function generateOnboardingMarkdown(input) {
     '',
     '```bash',
     'aitw map --target <repo> --blast "<file | table | /api/path | feature name>" --json',
+    'aitw map --target <repo> --flow "OrderService#submit" --json',
     'aitw map --target <repo> --query "<symbol or keyword>" --json',
     'aitw verify-change --target <repo> --json',
     '```',
     '',
-    L('知识产物：`SYSTEM_MAP.md`、`FEATURE_MAP.md`、`DATA_ATLAS.md`、`METRICS_COOKBOOK.md`、`MAP_CHANGELOG.md`、`atlas-viewer.html`。', 'Knowledge artifacts: `SYSTEM_MAP.md`, `FEATURE_MAP.md`, `DATA_ATLAS.md`, `METRICS_COOKBOOK.md`, `MAP_CHANGELOG.md`, `atlas-viewer.html`.'),
+    L('知识产物：`SYSTEM_MAP.md`、`FEATURE_MAP.md`、`DATA_FLOW.md`、`project-viewer.html`、`DATA_ATLAS.md`、`METRICS_COOKBOOK.md`、`MAP_CHANGELOG.md`、`atlas-viewer.html`。', 'Knowledge artifacts: `SYSTEM_MAP.md`, `FEATURE_MAP.md`, `DATA_FLOW.md`, `project-viewer.html`, `DATA_ATLAS.md`, `METRICS_COOKBOOK.md`, `MAP_CHANGELOG.md`, `atlas-viewer.html`.'),
     ''
   );
   return lines.join('\n');

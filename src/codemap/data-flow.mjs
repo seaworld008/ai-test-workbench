@@ -1,5 +1,6 @@
 // @ts-check
 import {inspectMethod} from './flow-checks.mjs';
+import {flowSelector,localFinding} from './flow-search.mjs';
 import crypto from 'node:crypto';
 
 /** @param {any} index @param {any} cm @param {any} fm @param {any} atlas @param {any[]} specs */
@@ -50,16 +51,24 @@ export function buildDataFlow(index,cm,fm,atlas,specs) {
 /** Two independent traversals never follow a caller back down an unrelated branch.
  * @param {any} flow @param {string} query */
 export function lookupFlow(flow,query) {
-  const term=query.toLowerCase().trim().slice(0,256);
-  /** @param {any} s */const matches=s=>Boolean(term&&String(s||'').toLowerCase().includes(term));
+  const raw=query.trim().slice(0,512);
+  const term=raw.toLowerCase();
+  const selector=flowSelector(raw);
+  const targeted=Boolean(selector.method||selector.signal);
+  /** @param {any} s */const matches=s=>Boolean(!targeted&&term&&String(s||'').toLowerCase().includes(term));
   const links=flow.components.filter((/** @type {any} */ c)=>[c.fn,c.view,c.apiFile,c.route,c.api].some(matches));
+  const matchingLinks=new Set(links);
   const targets=new Set(links.map((/** @type {any} */ c)=>c.api));
   const eps=flow.endpoints.filter((/** @type {any} */ e)=>targets.has(e.api)||[e.api,e.feature,e.handler,e.file].some(matches));
+  const matchingEps=new Set(eps);
   const entries=new Set(eps.flatMap((/** @type {any} */ e)=>e.methodIds));
   /** @type {Map<string,any>} */const nodes=new Map(flow.nodes.map((/** @type {any} */ n)=>[n.id,n]));
-  const seeds=flow.nodes.filter((/** @type {any} */ n)=>entries.has(n.id)||[n.id,n.name,n.className].some(matches)||
+  const seeds=flow.nodes.filter((/** @type {any} */ n)=>targeted?selector.accepts(n.id,n.signals):entries.has(n.id)||[n.id,n.name,n.className].some(matches)||
     n.signals.some((/** @type {any} */ s)=>[s.table,s.kind,s.value].some(matches)));
-  /** @type {Set<string>} */const selected=new Set(seeds.slice(0,80).map((/** @type {any} */ n)=>n.id));
+  const seedIds=seeds.slice(0,80).map((/** @type {any} */ n)=>n.id);
+  const signalCount=selector.signal?seeds.reduce((/** @type {number} */ count,/** @type {any} */ n)=>
+    count+n.signals.filter((/** @type {any} */ s)=>s.kind===selector.signal).length,0):undefined;
+  /** @type {Set<string>} */const selected=new Set(seedIds);
   /** @type {Set<any>} */const edges=new Set();
   let truncated=seeds.length>80;
   for(const [a,b] of [['toId','fromId'],['fromId','toId']]){
@@ -81,15 +90,23 @@ export function lookupFlow(flow,query) {
     }
   }
   const methods=[...selected].map(id=>nodes.get(id)).filter(Boolean);
-  const endpoints=flow.endpoints.filter((/** @type {any} */ e)=>e.methodIds.some((/** @type {string} */ id)=>selected.has(id))||eps.includes(e));
+  const endpoints=flow.endpoints.filter((/** @type {any} */ e)=>e.methodIds.some((/** @type {string} */ id)=>selected.has(id))||matchingEps.has(e));
   const related=new Set(endpoints.map((/** @type {any} */ e)=>e.api));
-  const cs=flow.components.filter((/** @type {any} */ c)=>related.has(c.api)||links.includes(c));
-  const findings=flow.findings.filter((/** @type {any} */ f)=>selected.has(f.method)||matches(f.rule));
-  const statements=(flow.statements||[]).filter((/** @type {any} */ st)=>matches(JSON.stringify(st)));
-  const routes=(flow.routes||[]).filter((/** @type {any} */ r)=>matches(JSON.stringify(r)));
+  const cs=flow.components.filter((/** @type {any} */ c)=>related.has(c.api)||matchingLinks.has(c));
+  const directlyMatched=new Set(seedIds);
+  const findings=flow.findings.filter((/** @type {any} */ f)=>selected.has(f.method)||matches(f.rule))
+    .sort((/** @type {any} */ a,/** @type {any} */ b)=>Number(directlyMatched.has(b.method))-Number(directlyMatched.has(a.method)));
+  const sqlSites=new Set();
+  for(const n of methods)for(const signal of n.signals){
+    if(signal.kind==='DB'&&signal.file?.endsWith('.xml'))sqlSites.add(signal.file+'#'+signal.line);
+  }
+  const statements=(flow.statements||[]).filter((/** @type {any} */ st)=>
+    sqlSites.has(st.file+'#'+st.startLine)||[st.file,st.id,st.mapper,...(st.tables||[])].some(matches)||
+    Object.values(st.columns||{}).flat().some(matches));
+  const routes=(flow.routes||[]).filter((/** @type {any} */ r)=>[r.kind,r.id,r.service,r.file,...(r.paths||[])].some(matches));
   const partial=new Set(flow.partialFiles);
   return {query:term,status:seeds.length||endpoints.length||findings.length||routes.length||cs.length||statements.length?'matched':'unmatched',
-    seedCount:seeds.length,methods,edges:[...edges],endpoints:endpoints.slice(0,80),components:cs.slice(0,80),
+    seedCount:seeds.length,seedIds,...(selector.signal?{signal:selector.signal,signalCount}:{}),methods,edges:[...edges],endpoints:endpoints.slice(0,80),components:cs.slice(0,80),
     statements:statements.slice(0,40),findings:findings.slice(0,40),routes:routes.slice(0,40),partialFiles:[...new Set(methods.filter(n=>partial.has(n.file)).map(n=>n.file))],
     displayTruncated:truncated||endpoints.length>80||cs.length>80||findings.length>40||routes.length>40||statements.length>40};
 }
@@ -105,7 +122,8 @@ export function flowMarkdown(f,lang){
     '  '+[s.methods,s.edges,s.findings,s.businessExecuted].join(' / '),'',
     '[JSON](data-flow.json)  ·  '+Object.entries(s.signals).map(([k,v])=>k+' '+v).join(' · '),'',
     zh?'## 需要复查的代码':'## Review queue',''];
-  for(const x of f.findings) {
+  for(const item of f.findings) {
+    const x=localFinding(item,lang);
     lines.push('- **'+x.rule+'** ['+x.evidence+'] '+x.file.replace(/[<>\x60\[\]]/g,'')+' L'+x.line+' — '+x.reason+' '+x.verify);
     if(x.replay)lines.push('  - '+x.replay.samples.map((/** @type {any} */ r)=>r.rows+' → ['+r.pages.join(',')+']').join(' · '));
   }

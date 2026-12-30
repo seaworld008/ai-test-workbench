@@ -91,7 +91,9 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
   const apisCount = codeMap.apis && typeof codeMap.apis === 'object' ? Object.keys(codeMap.apis).length : 0;
   const chains = Array.isArray(codeMap.serviceChains) ? codeMap.serviceChains : [];
 
-  const engineBadge = ge
+  const explicitBuiltin=ge?.degradedReason==='builtin-engine-requested';
+  const engineBadge = explicitBuiltin ? (isZh?'内置引擎':'built-in engine')
+    : ge?.mode==='builtin-fallback' ? (isZh?'内置引擎（回退）':'built-in fallback') : ge
     ? `${ge.provider || 'builtin'} (${ge.mode || 'builtin-fallback'}${ge.version ? ` v${ge.version}` : ''}, coverage=${ge.coverage?.clean ? 'clean' : `partial/fallback ratio=${ge.coverage?.unresolvedRatio ?? 1}`})`
     : 'builtin (builtin-fallback)';
 
@@ -103,7 +105,7 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
     isZh
       ? `> 自动同步演进 (Schema v${codeMap.schemaVersion || 5}) · 引擎：\`${engineBadge}\` · 更新时间：\`${codeMap.updatedAt}\` · 目标：\`${codeMap.baseURL || '未绑定远端 URL'}\``
       : `> Auto-evolving Agent Memory (Schema v${codeMap.schemaVersion || 5}) · Engine: \`${engineBadge}\` · Updated: \`${codeMap.updatedAt}\` · Target: \`${codeMap.baseURL || 'local/unconfigured'}\``,
-    ...(ge?.degradedReason
+    ...(ge?.degradedReason && !explicitBuiltin
       ? [isZh ? `> 降级说明：\`${ge.degradedReason}\`` : `> Engine Degraded Reason: \`${ge.degradedReason}\``]
       : []),
     '',
@@ -138,8 +140,11 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
             : `- **Indexed Source Repos (${codeMap.meta.sourceRepos.length})**: ${codeMap.meta.sourceRepos.map((/** @type {string} */ r) => `\`${r}\``).join(', ')}`,
         ]
       : []),
+    ...(codeMap.flowSummary ? [isZh
+      ? `- **静态待复核线索**　${codeMap.flowSummary.findings} 项，详见 [数据流](DATA_FLOW.md)。这些线索尚未确认为缺陷。`
+      : `- **Static review candidates**　${codeMap.flowSummary.findings} in [Data flow](DATA_FLOW.md), pending confirmation.`] : []),
     isZh
-      ? `- **待治理隐患（Open / Candidate）**：\`${defects.length}\` 项`
+      ? `- **已登记缺陷（开放或候选）**：\`${defects.length}\` 项`
       : `- **Active Defects (Open / Candidate)**: \`${defects.length}\``,
     '',
     isZh ? '## 2. 全链路路由 ↔ 源码 ↔ 接口 ↔ 用例映射表' : '## 2. Full-Link Route ↔ Code ↔ API ↔ Spec Matrix',
