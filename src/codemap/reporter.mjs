@@ -112,8 +112,11 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
       ? `- **当前地图修订号**：\`Revision #${codeMap.revision}\`（累计历史记录 \`${(codeMap.history || []).length}\` 次）`
       : `- **Knowledge Revision**: \`#${codeMap.revision}\` (${(codeMap.history || []).length} recorded revisions)`,
     isZh
-      ? `- **路由与源码规模**：已测绘 \`${cov.totalRoutes}\` 条活跃路由 · 已覆盖 \`${cov.coveredRoutes}\` 条（覆盖率 **${cov.coveragePct}%**）· 扫描仓库源码 \`${codeMap.sourceSummary?.repoFilesScanned ?? 0}\` 个${codeMap.sourceSummary?.truncated ? ' *(已达扫描上限截断)*' : ''} · 规范 API \`${apisCount}\` 个 · 后端端点 \`${codeMap.sourceSummary?.backendEndpointsCount ?? 0}\` 个 · 数据表 \`${(codeMap.sourceSummary?.dbEntities || []).length}\` 张`
-      : `- **Topology & Source Scale**: ${cov.totalRoutes} active routes (${cov.coveredRoutes} covered, **${cov.coveragePct}%**) · ${codeMap.sourceSummary?.repoFilesScanned ?? 0} repo files${codeMap.sourceSummary?.truncated ? ' *(TRUNCATED)*' : ''} · ${apisCount} normalized APIs · ${codeMap.sourceSummary?.backendEndpointsCount ?? 0} backend endpoints · ${(codeMap.sourceSummary?.dbEntities || []).length} DB entities`,
+      ? `- **路由与源码规模**　已测绘 \`${cov.totalRoutes}\` 条活跃路由 · 已关联用例 \`${cov.coveredRoutes}\` 条（**${cov.coveragePct}%**）· 扫描仓库源码 \`${codeMap.sourceSummary?.repoFilesScanned ?? 0}\` 个${codeMap.sourceSummary?.truncated ? ' *(已达扫描上限截断)*' : ''} · 规范 API \`${apisCount}\` 个 · 后端端点 \`${codeMap.sourceSummary?.backendEndpointsCount ?? 0}\` 个 · 数据实体 \`${(codeMap.sourceSummary?.dbEntities || []).length}\` 个`
+      : `- **Topology & Source Scale** ${cov.totalRoutes} active routes (${cov.coveredRoutes} with linked specs, **${cov.coveragePct}%**) · ${codeMap.sourceSummary?.repoFilesScanned ?? 0} repo files${codeMap.sourceSummary?.truncated ? ' *(TRUNCATED)*' : ''} · ${apisCount} normalized APIs · ${codeMap.sourceSummary?.backendEndpointsCount ?? 0} backend endpoints · ${(codeMap.sourceSummary?.dbEntities || []).length} DB entities`,
+    isZh
+      ? `- **运行账本**　${codeMap.execution?.binding || 'missing'} · 范围 ${codeMap.execution?.scope || 'unknown'} · 脚手架文件 ${codeMap.execution?.scaffoldSpecs || 0} · 业务执行 ${codeMap.execution?.businessExecuted || 0} · 业务通过 ${codeMap.execution?.businessPassed || 0}`
+      : `- **Run ledger** ${codeMap.execution?.binding || 'missing'} · scope ${codeMap.execution?.scope || 'unknown'} · scaffold specs ${codeMap.execution?.scaffoldSpecs || 0} · business executions ${codeMap.execution?.businessExecuted || 0} · business passes ${codeMap.execution?.businessPassed || 0}`,
     ...(bridges
       ? [
           isZh
@@ -141,8 +144,8 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
     '',
     isZh ? '## 2. 全链路路由 ↔ 源码 ↔ 接口 ↔ 用例映射表' : '## 2. Full-Link Route ↔ Code ↔ API ↔ Spec Matrix',
     isZh
-      ? '| 路由 | 原型 | 前端源文件 | 关联 API / 后端 | 覆盖用例 | 最近状态 |'
-      : '| Route | Archetype | Frontend File | Linked APIs / Backend | Covering Specs | Last Status |',
+      ? '| 路由 | 原型 | 前端源文件 | 关联 API / 后端 | 关联用例 | 关联用例状态 |'
+      : '| Route | Archetype | Frontend File | Linked APIs / Backend | Linked Specs | Linked Spec Status |',
     '|---|---|---|---|---|---|',
   ];
 
@@ -176,7 +179,7 @@ export function generateLivingSystemMapMarkdown(codeMap, lang = 'zh') {
 
   lines.push(isZh ? '## 4. 未覆盖优先探索目标 (Uncovered Queue)' : '## 4. Uncovered High-Priority Targets', '');
   if ((cov.uncoveredRoutes || []).length === 0) {
-    lines.push(isZh ? '- 所有已测绘活跃路由均已有测试覆盖。' : '- All active mapped routes have spec coverage.', '');
+    lines.push(isZh ? '- 所有已测绘活跃路由均有关联用例。' : '- All active mapped routes have linked specs.', '');
   } else {
     for (const u of cov.uncoveredRoutes.slice(0, 25)) {
       lines.push(`- \`${u}\``);

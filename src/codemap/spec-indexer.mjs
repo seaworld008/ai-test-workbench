@@ -124,7 +124,7 @@ function extractWaitForArgBlocks(text) {
 /** @param {string} qaDir */
 export function indexQaSpecs(qaDir) {
   const testsDir = path.join(qaDir, 'tests');
-  /** @type {Array<{ specFile: string, uiRoutes: string[], apiPaths: string[], apiMethods: Record<string,string[]> }>} */
+  /** @type {Array<{ specFile: string, scaffold?: boolean, uiRoutes: string[], apiPaths: string[], apiMethods: Record<string,string[]> }>} */
   const specs = [];
   if (!fs.existsSync(testsDir)) return specs;
 
@@ -180,7 +180,8 @@ export function indexQaSpecs(qaDir) {
             apiPaths.add(normalizeRoutePath(rm[1].replace(/\\\//g, '/')));
           }
         }
-        specs.push({ specFile: rel, uiRoutes: [...uiRoutes], apiPaths: [...apiPaths], apiMethods });
+        specs.push({ specFile: rel, ...(/@scaffold\b/.test(text) ? { scaffold: true } : {}),
+          uiRoutes: [...uiRoutes], apiPaths: [...apiPaths], apiMethods });
       }
     }
   };

@@ -312,7 +312,8 @@ export function buildFeatureMap(input) {
     titledFeatures: features.filter((f) => f.titled).length,
     modules: moduleList.length,
     apis: features.reduce((s, f) => s + f.apiCount, 0),
-    testedFeatures: tested,
+    // Preserve the legacy tested* aliases for consumers of v1. These are static links.
+    testedFeatures: tested, linkedFeatures: tested, coverageBasis: 'spec-link',
     featureCoveragePct: features.length ? Math.round((tested / features.length) * 1000) / 10 : 0,
     byTier,
     untestedP0: features.filter((f) => !f.tested && f.criticality.tier === 'P0').length,
@@ -349,17 +350,17 @@ export function generateFeatureMapMarkdown(fm, lang = 'zh') {
       : '> One backend controller = one business feature. Names come from `@Api(tags)` / `@Tag` / PHP class docblocks; criticality combines money, auth/tenant, PII, write APIs, core tables, cross-service calls and cron-shared tables.',
     '',
     `- **${zh ? '功能' : 'Features'}**: ${s.features} (${zh ? '有业务名' : 'titled'} ${s.titledFeatures}) | **${zh ? '模块' : 'Modules'}**: ${s.modules} | **APIs**: ${s.apis}`,
-    `- **${zh ? '功能测试覆盖' : 'Feature coverage'}**: ${s.testedFeatures}/${s.features} (${s.featureCoveragePct}%) | **P0/P1/P2/P3**: ${s.byTier.P0}/${s.byTier.P1}/${s.byTier.P2}/${s.byTier.P3} | **${zh ? '未覆盖 P0/P1' : 'Untested P0/P1'}**: ${s.untestedP0}/${s.untestedP1}`,
+    `- **${zh ? '有关联用例的功能' : 'Features with linked specs'}** ${s.testedFeatures}/${s.features} (${s.featureCoveragePct}%) | **P0/P1/P2/P3** ${s.byTier.P0}/${s.byTier.P1}/${s.byTier.P2}/${s.byTier.P3} | **${zh ? '未关联用例 P0/P1' : 'Unlinked P0/P1'}** ${s.untestedP0}/${s.untestedP1}`,
     '',
     zh ? '## 1. 模块总览（按 API 数排序，前 40）' : '## 1. Modules (by API count, top 40)',
     '',
-    zh ? '| 仓库 | 模块 | 功能数 | API | 表 | P0 | P1 | 覆盖率 | 代表功能 |' : '| Repo | Module | Features | APIs | Tables | P0 | P1 | Coverage | Sample Features |',
+    zh ? '| 仓库 | 模块 | 功能数 | API | 表 | P0 | P1 | 用例关联率 | 代表功能 |' : '| Repo | Module | Features | APIs | Tables | P0 | P1 | Spec links | Sample Features |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
   for (const m of fm.modules.slice(0, 40)) {
     lines.push(`| ${md(m.repo || '-')} | \`${md(m.module)}\` | ${m.features} | ${m.apis} | ${m.tables} | ${m.p0} | ${m.p1} | ${m.coveragePct}% | ${md(m.names.slice(0, 4).join('、') || '-')} |`);
   }
-  lines.push('', zh ? '## 2. 回归测试优先队列（未覆盖且关键度最高，前 30）' : '## 2. Regression Queue (untested, highest criticality, top 30)', '');
+  lines.push('', zh ? '## 2. 回归测试优先队列（没有关联用例且关键度最高，前 30）' : '## 2. Regression Queue (unlinked, highest criticality, top 30)', '');
   lines.push(zh ? '| # | 等级 | 分数 | 功能 | 建议测试 | 入口 | 关键表 | 信号 |' : '| # | Tier | Score | Feature | Suggested Test | Entry | Key Tables | Signals |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const q of fm.regressionQueue.slice(0, 30)) {
     lines.push(`| ${q.rank} | ${q.tier} | ${q.score} | ${md(q.name)}${q.variants.length ? ` (×${q.variants.length})` : ''} | \`${q.suggestedTest}\` | \`${md(q.entry)}\` | ${q.keyTables.map((/** @type {string} */ t) => `\`${md(t)}\``).join(', ') || '-'} | ${q.signals.join(', ')} |`);
@@ -368,7 +369,7 @@ export function generateFeatureMapMarkdown(fm, lang = 'zh') {
   lines.push('', zh ? '## 3. P0 关键功能明细（前 25）' : '## 3. P0 Critical Features (top 25)', '');
   for (const f of p0) {
     lines.push(`### ${f.name} (\`${f.id}\`)`, '');
-    lines.push(`- controller: \`${f.controllerFile}\` | APIs: ${f.apiCount} (${zh ? '写' : 'write'} ${f.writeApiCount}) | ${zh ? '已测' : 'tested'}: ${f.tested ? 'yes' : '**no**'} | score: ${f.criticality.score} (${f.criticality.signals.join(', ')})`);
+    lines.push(`- controller: \`${f.controllerFile}\` | APIs: ${f.apiCount} (${zh ? '写' : 'write'} ${f.writeApiCount}) | ${zh ? '已关联用例' : 'spec linked'} ${f.tested ? 'yes' : '**no**'} | score: ${f.criticality.score} (${f.criticality.signals.join(', ')})`);
     if (f.tables.length) lines.push(`- tables: ${f.tables.slice(0, 10).map((/** @type {any} */ t) => `\`${t.table}\`${t.role === 'ACTIVITY_SIGNAL_PRIMARY' ? '★' : ''}${t.pii.length ? '🔒' : ''}`).join(', ')}`);
     if (f.views.length) lines.push(`- views: ${f.views.slice(0, 5).map((/** @type {string} */ v) => `\`${v}\``).join(', ')}`);
     const titledOps = f.operations.filter((/** @type {any} */ o) => o.title).slice(0, 8);

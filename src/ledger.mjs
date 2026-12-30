@@ -113,7 +113,7 @@ export function beginRunLedger(qaDir, meta) {
  * workspace hash, and T1 out-of-workspace HMAC tamper-evidence (`T-03`).
  * @param {string} qaDir
  * @param {string} runId
- * @param {{ exitCode: number, resultsPath?: string }} outcome
+ * @param {{ exitCode: number, resultsPath?: string, acceptanceScope?: 'local-workbench' | 'business-e2e' }} outcome
  */
 export function finalizeRunLedger(qaDir, runId, outcome) {
   const runsRoot = path.join(qaDir, '.aitest', 'runs');
@@ -133,6 +133,7 @@ export function finalizeRunLedger(qaDir, runId, outcome) {
     finishedAt,
     durationMs,
     exitCode: outcome.exitCode,
+    ...(outcome.acceptanceScope ? { acceptanceScope: outcome.acceptanceScope } : {}),
   };
   delete coreManifest.mac;
   delete coreManifest.macs;
