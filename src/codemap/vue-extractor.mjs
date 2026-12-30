@@ -47,7 +47,7 @@ export function stripJsComments(source, maskLiterals = false) {
         if (q !== '`' && (c === '\n' || c === '\r')) break;
         i += 1;
       }
-      out.push(maskLiterals ? ' ' : s.slice(start, i));
+      out.push(maskLiterals ? s.slice(start, i).replace(/[^\n]/g, ' ') : s.slice(start, i));
       lastNonWs = q;
       lastWord = '';
       continue;
@@ -59,12 +59,13 @@ export function stripJsComments(source, maskLiterals = false) {
       continue;
     }
     if (ch === '/' && next === '*') {
+      const start = i;
       i += 2;
       while (i < len) {
         if (s[i] === '*' && i + 1 < len && s[i + 1] === '/') { i += 2; break; }
         i += 1;
       }
-      out.push(' ');
+      out.push(s.slice(start, i).replace(/[^\n]/g, ' '));
       continue;
     }
     if (ch === '/' && canStartRegex()) {
@@ -87,7 +88,7 @@ export function stripJsComments(source, maskLiterals = false) {
         j += 1;
       }
       if (closed) {
-        out.push(maskLiterals ? ' ' : s.slice(start, j));
+        out.push(maskLiterals ? ' '.repeat(j - start) : s.slice(start, j));
         i = j;
         lastNonWs = '/';
         lastWord = '';
@@ -291,7 +292,7 @@ export function parseStaticImports(stripped) {
       if (m) bind(m[2] || m[1], spec, m[1]);
     }
   };
-  for (const m of stripped.matchAll(/\bimport\s+([\s\S]{1,400}?)\s+from\s*['"]([^'"]+)['"]/g)) {
+  for (const m of stripped.matchAll(/\bimport\s+([^;'"()]{1,8192}?)\s+from\s*['"]([^'"]+)['"]/g)) {
     const clause = m[1].trim(), spec = m[2].trim();
     specs.push(spec);
     if (clause.startsWith('*')) {

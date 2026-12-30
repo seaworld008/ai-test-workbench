@@ -47,7 +47,7 @@ export function qaInputs(qa) {
   return hash.digest('hex');
 }
 
-const artifacts = [
+const legacyArtifacts = [
   'code-map.json',
   'graph-impact-index.json',
   'data-atlas.json',
@@ -55,15 +55,28 @@ const artifacts = [
   'map-evolution.json',
   'metrics-cookbook.json',
 ];
-/** @param {string} dir */
-function digest(dir) {
+const artifacts = [...legacyArtifacts, 'data-flow.json'];
+/** @param {string} dir @param {string[]} [names] */
+function digest(dir, names = artifacts) {
   const h = crypto.createHash('sha256');
-  for (const name of artifacts) {
+  for (const name of names) {
     const file = path.join(dir, name);
     if (!fs.lstatSync(file).isFile()) throw new Error('Incomplete map');
     h.update(name).update(fs.readFileSync(file));
   }
   return h.digest('hex');
+}
+
+/** Check the published generation even for read-only queries without a Git refresh.
+ * @param {string} qa */
+export function hasCompleteMap(qa) {
+  const dir = path.join(qa, 'knowledge');
+  const mark = readRecord(path.join(dir, 'sync-state.json'));
+  try {
+    return mark?.artifactsVersion === 2 && mark.digest === digest(dir);
+  } catch {
+    return false;
+  }
 }
 
 /** @param {string} qa @param {string[]} repos @param {string[]} [roots] */
@@ -111,10 +124,11 @@ export function publishMap(qa, cm, inputs, qaDigest) {
     path.join(dir, 'sync-state.json'),
     JSON.stringify({
       revision: cm.revision,
+      artifactsVersion: 2,
       qa: qaDigest,
       inputs,
       digest: digest(dir),
-      truncated: Boolean(cm.meta?.truncated || cm.serviceChains.length >= 2000),
+      truncated: Boolean(cm.meta?.truncated || cm.meta?.chainsTruncated),
     })
   );
 }
@@ -123,15 +137,17 @@ export function publishMap(qa, cm, inputs, qaDigest) {
 export function preserveMap(dir) {
   const mark = readRecord(path.join(dir, 'sync-state.json'));
   if (!mark) return;
+  const previous = mark.artifactsVersion === 2 ? artifacts : legacyArtifacts;
   try {
-    if (mark.digest !== digest(dir)) return;
+    if (mark.digest !== digest(dir, previous)) return;
   } catch {
     return;
   }
   const backup = path.join(dir, 'previous');
   if (fs.lstatSync(backup, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Invalid backup path');
   fs.mkdirSync(backup, { recursive: true });
-  for (const name of [...artifacts, 'map-snapshot.json', 'sync-state.json']) {
+  const extra = mark.artifactsVersion === 2 ? ['DATA_FLOW.md', 'project-viewer.html'] : [];
+  for (const name of [...previous, ...extra, 'map-snapshot.json', 'sync-state.json']) {
     if (fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile()) {
       replaceFile(path.join(backup, name), fs.readFileSync(path.join(dir, name), 'utf8'));
     }

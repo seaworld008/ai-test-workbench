@@ -4,20 +4,16 @@ import path from 'node:path';
 import { buildJavaDbChainIndex } from './correlator.mjs';
 import { buildCombinedDbChainIndex } from './php-chain.mjs';
 import { createEmptySourceIndex } from './data-extractor.mjs';
+import { extractJavaUnit } from './java-graph.mjs';
+import { extractConfigHints } from './java-config.mjs';
 import { extractPhpDatabasePrefix } from './php-extractor.mjs';
 import {
-  getCodeMapAdapters,
-  listCodeMapAdapters,
-  registerCodeMapAdapter,
-  resolveImportCandidate,
-  unregisterCodeMapAdapter,
+  getCodeMapAdapters, listCodeMapAdapters, registerCodeMapAdapter,
+  resolveImportCandidate, unregisterCodeMapAdapter,
 } from './registry.mjs';
 import {
-  convertBracketSegment,
-  createRoutePatternMatcher,
-  matchRuntimeRouteToPattern,
-  normalizeRoutePath,
-  normalizeSlash,
+  convertBracketSegment, createRoutePatternMatcher, matchRuntimeRouteToPattern,
+  normalizeRoutePath, normalizeSlash,
 } from './route-matcher.mjs';
 import {
   buildFeignAndDubboBridges,
@@ -112,6 +108,8 @@ export function extractFrontendData(filePath, relFile, text, repoDir, fileIndex)
   const imports = [], axiosPrefixes = [];
   /** @type {Record<string, string[]>} */
   const namedImports = {};
+  /** @type {import('./component-uses.mjs').ComponentUse[]} */
+  const componentUses = [];
   const ctx = { filePath, relFile, ext: path.extname(relFile).toLowerCase(), text, repoDir, fileIndex };
   for (const adapter of getCodeMapAdapters().frontend) {
     const out = adapter.extract(ctx);
@@ -122,11 +120,12 @@ export function extractFrontendData(filePath, relFile, text, repoDir, fileIndex)
     if (out.imports?.length) imports.push(...out.imports);
     if (out.axiosPrefixes?.length) axiosPrefixes.push(...out.axiosPrefixes);
     const outNamed = /** @type {any} */ (out).namedImports;
+    if ('componentUses' in out && Array.isArray(out.componentUses)) componentUses.push(...out.componentUses);
     if (outNamed && typeof outNamed === 'object') {
       for (const [k, v] of Object.entries(outNamed)) namedImports[k] = [...new Set([...(namedImports[k] || []), ...(Array.isArray(v) ? v : [])])];
     }
   }
-  return { routes, brokenImports, apiCalls, imports: [...new Set(imports)], axiosPrefixes: [...new Set(axiosPrefixes)], namedImports };
+  return { routes, brokenImports, apiCalls, imports: [...new Set(imports)], axiosPrefixes: [...new Set(axiosPrefixes)], namedImports, componentUses };
 }
 
 /** @param {string} relFile @param {string} text @param {{ tablePrefix?: string }} [extraCtx] */
@@ -228,6 +227,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     }
     if (FRONTEND_EXTS.has(ext)) {
       const fe = extractFrontendData(filePath, bareRel, text, repoDir, fileIndex);
+      if (fe.componentUses.length) part.componentUses[relFile] = fe.componentUses.map(u => ({ ...u, target: applyPrefix(repoPrefix, u.target) }));
       for (const r of fe.routes) {
         if (r.kind === 'router-layout') part.layoutRoutes[r.route] = applyPrefix(repoPrefix, r.file);
         else part.frontendRoutes.push({ ...r, file: applyPrefix(repoPrefix, r.file) });
@@ -293,6 +293,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     for (const job of be.scheduledJobs) part.scheduledJobs.push({ ...job, file: applyPrefix(repoPrefix, job.file) });
     if (be.endpoints.length > 0) part.backendFileTexts[relFile] = text;
     if (be.javaMeta) part.javaFileInfos[relFile] = { ...be.javaMeta, relFile };
+    if (be.javaMeta && ext === '.java') part.javaFileInfos[relFile].methodUnit = extractJavaUnit(relFile, text);
     if (be.mybatisMapper) part.mybatisMappers.push({ ...be.mybatisMapper, file: relFile });
     if (be.phpMeta) part.phpFileInfos[relFile] = { ...be.phpMeta, relFile };
   }
@@ -374,6 +375,7 @@ export function indexRepositoriesSource(repos, options = {}) {
     acc.viewFiles.push(...part.viewFiles);
     Object.assign(acc.frontendImports, part.frontendImports);
     Object.assign(acc.frontendNamedImports, part.frontendNamedImports);
+    Object.assign(acc.componentUses, part.componentUses);
     Object.assign(acc.axiosPrefixByFile, part.axiosPrefixByFile);
     for (const p of part.axiosPrefixes) axiosSet.add(p);
     Object.assign(acc.javaFileInfos, part.javaFileInfos);
@@ -393,6 +395,7 @@ export function indexRepositoriesSource(repos, options = {}) {
   });
 
   const globalJavaConsts = buildJavaConstantTable(allJavaConstDecls);
+  Object.assign(acc, { configHints: extractConfigHints(allPrefixConfigs) });
   for (const cfg of allPrefixConfigs) acc.springPackagePrefixes.push(...extractSpringPrefixRulesFromFile(cfg.relFile, cfg.text, globalJavaConsts));
   acc.springPrefixRules = acc.springPackagePrefixes;
   acc.axiosPrefixes = [...axiosSet];

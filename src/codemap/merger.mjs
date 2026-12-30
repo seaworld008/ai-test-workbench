@@ -194,6 +194,8 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
   const backendFileTexts = sourceIndex.backendFileTexts || {};
 
   const allRouteKeys = Object.keys(routesObj);
+  /** @type {Map<string,import('./component-uses.mjs').ApiSite[]>} */
+  const routeSites = new Map();
   for (const entry of Object.values(routesObj)) {
     if (!entry.frontendFile) {
       const pageMeta = pageMetaByRoute.get(entry.route) || { route: entry.route };
@@ -209,6 +211,9 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     }
 
     if (entry.frontendFile) {
+      /** @type {import('./component-uses.mjs').ApiSite[]} */
+      const sites = [];
+      routeSites.set(entry.route, sites);
       const calls = collectApisViaStaticImports(
         entry.frontendFile,
         sourceIndex.frontendImports || {},
@@ -216,6 +221,8 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
         sourceIndex.axiosPrefixByFile || {},
         {
           frontendNamedImports: sourceIndex.frontendNamedImports || {},
+          componentUses: sourceIndex.componentUses,
+          onSite: call => sites.push(call),
           frontendApiCalls: sourceIndex.frontendApiCalls || [],
           vueTemplateRefs: sourceIndex.vueTemplateRefs || {},
         }
@@ -262,8 +269,14 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     const matchedSpecs = new Set(routeToSpecs.get(entry.route) || []);
     entry.uiSpecs = [...matchedSpecs];
     for (const api of entry.linkedApis) {
-      for (const cand of [api, ...getStrippedApiCandidates(api, gatewayPrefixes)]) {
-        for (const method of ['ANY','GET','POST','PUT','PATCH','DELETE']) for (const sf of apiToSpecs.get(method+' '+cand) || []) matchedSpecs.add(sf);
+      const observed = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ANY)\s+/i.exec(api);
+      const path = observed ? api.slice(observed[0].length) : api;
+      const verbs = observed ? [observed[1].toUpperCase()] : (routeSites.get(entry.route) || [])
+        .filter(s => s.path === path).map(s => String(s.method || 'ANY').toUpperCase());
+      const methods = verbs.length && !verbs.some(v => ['ANY', 'FETCH', 'REQUEST'].includes(v))
+        ? ['ANY', ...verbs] : ['ANY','GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'];
+      for (const cand of [path, ...getStrippedApiCandidates(path, gatewayPrefixes)]) {
+        for (const method of methods) for (const sf of apiToSpecs.get(method+' '+cand) || []) matchedSpecs.add(sf);
       }
     }
     entry.coveringSpecs = [...matchedSpecs];
@@ -282,8 +295,8 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     }
   }
 
-  const { apis, serviceChains, crossServiceBridges } = buildApisAndServiceChains(
-    sourceIndex, routesObj, javaDbChain, apiToSpecs, gatewayPrefixes, cbmMethodByCtrlRoute
+  const { apis, serviceChains, crossServiceBridges, chainsTruncated } = buildApisAndServiceChains(
+    sourceIndex, routesObj, javaDbChain, apiToSpecs, gatewayPrefixes, cbmMethodByCtrlRoute, routeSites
   );
 
   const portalsByKey = new Map();
@@ -323,7 +336,8 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     meta: {
       sourceRepos: resolvedSourceRepos,
       scannedFiles: sourceIndex.fileCount || 0,
-      truncated: Boolean(sourceIndex.truncated),
+      truncated: Boolean(sourceIndex.truncated || chainsTruncated),
+      chainsTruncated,
       ...(typeof inputs.maxScanFiles === 'number' ? { maxScanFiles: inputs.maxScanFiles } : {}),
       ...(Array.isArray(inputs.apiPrefixes) && inputs.apiPrefixes.length > 0 ? { apiPrefixes: inputs.apiPrefixes } : {}),
       graphEngine,
@@ -335,7 +349,7 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     sourceSummary: {
       repoFilesScanned: sourceIndex.fileCount || base.sourceSummary?.repoFilesScanned || 0,
       truncated: Boolean(sourceIndex.truncated),
-      warnings: sourceIndex.warnings || [],
+      warnings: [...(sourceIndex.warnings || []), ...(chainsTruncated ? ['Service chains exceeded the indexing limit. Use full regression.'] : [])],
       backendEndpointsCount: (sourceIndex.backendEndpoints || []).length || base.sourceSummary?.backendEndpointsCount || 0,
       dbEntities: dbTables.length > 0 ? [...new Set(dbTables)] : base.sourceSummary?.dbEntities || [],
     },

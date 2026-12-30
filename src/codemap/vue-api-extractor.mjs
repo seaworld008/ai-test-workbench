@@ -1,5 +1,6 @@
 // @ts-check
 import fs from 'node:fs';
+import { collectImportUses, vueScripts, lineNumbers } from './component-uses.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
 import { extractTopLevelObjectProps, findBalancedClose, parseStaticImports, stripJsComments } from './vue-extractor.mjs';
 import { extractLocalJsStringConsts, extractUrlPrefixHelpers } from './vue-template-factory.mjs';
@@ -341,13 +342,14 @@ function parseCommonJsRequires(stripped, specs, identifierToSpec, importBindings
  * }} ctx
  */
 export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, repoDir, fileIndex, resolveImportCandidate, externalPrefixHelpers }) {
-  /** @type {Array<{ method: string, path: string, rawPath?: string, file: string, fnName?: string, clientFile?: string }>} */
+  /** @type {Array<{ method: string, path: string, rawPath?: string, file: string, fnName?: string, clientFile?: string, line:number }>} */
   const apiCalls = [];
   /** @type {Record<string, string[]>} */
   const namedImports = {};
   if (!FRONTEND_API_EXTS.has(ext)) return { apiCalls, imports: /** @type {string[]} */ ([]), axiosPrefixes: /** @type {string[]} */ ([]), namedImports };
-  const scriptText = ext === '.vue' ? ([...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join('\n') || text) : text;
+  const scriptText = ext === '.vue' ? vueScripts(text) : text;
   const stripped = stripJsComments(scriptText), localConsts = extractLocalJsStringConsts(stripped);
+  const lineAt = lineNumbers(stripped);
   const { specs, identifierToSpec, namedImportsBySpec, importBindings } = parseStaticImports(stripped);
   if (/\brequire\s*\(/.test(stripped)) parseCommonJsRequires(stripped, specs, identifierToSpec, importBindings, namedImportsBySpec);
 
@@ -387,7 +389,7 @@ export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, re
     if (!apiPath || seenOffsets.has(pos)) return;
     seenOffsets.add(pos);
     const fnName = fnRanges.find((r) => pos >= r.start && pos <= r.end)?.name;
-    apiCalls.push({ method, path: apiPath, rawPath: apiPath, file: relFile, ...(fnName ? { fnName } : {}), ...(clientFile ? { clientFile } : {}) });
+    apiCalls.push({ method, path: apiPath, rawPath: apiPath, file: relFile, line: lineAt(pos), ...(fnName ? { fnName } : {}), ...(clientFile ? { clientFile } : {}) });
   };
   for (const m of stripped.matchAll(/\bfetch\s*\(/g)) {
     const pos = m.index || 0, openIdx = pos + m[0].length - 1, closeIdx = findBalancedClose(stripped, openIdx, '(', ')');
@@ -433,5 +435,6 @@ export function extractFrontendImportsAndApis({ filePath, relFile, ext, text, re
       if (methodLit && isAcceptableApiPath(rawUrl, relFile)) pushCall(methodLit[2].toUpperCase(), normalizeTemplateApiPath(/** @type {string} */ (rawUrl)), startIdx, clientFile);
     }
   }
-  return { apiCalls, imports, axiosPrefixes: extractAxiosPrefixes(relFile, text), namedImports };
+  return { apiCalls, imports, axiosPrefixes: extractAxiosPrefixes(relFile, text), namedImports,
+    componentUses: collectImportUses(stripped, importBindings, specToResolved) };
 }
