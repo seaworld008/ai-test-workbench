@@ -175,3 +175,30 @@ test('SQL inferred from mapper annotations participates in endpoint and cached b
  assert.equal(cached.unchanged,true);
  assert.ok(cached.blastResult.affected.apis.includes(key));
 });
+
+test('table blast traces a controller calling an inherited service operation with explicit imports',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-service-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const qa=path.join(root,'qa');
+ fs.mkdirSync(qa);
+ const units={
+   'ItemDO':'package example.entity; @TableName("items") public class ItemDO {}',
+   'ItemMapper':'package example.repository; import example.entity.ItemDO; @Mapper public interface ItemMapper extends BaseMapper<ItemDO> {}',
+   'ItemService':[
+     'package example.service;',
+     'import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;',
+     'import example.repository.ItemMapper;',
+     'import example.entity.ItemDO;',
+     '@Service public class ItemService extends ServiceImpl<ItemMapper, ItemDO> {}',
+   ].join('\n'),
+   'ItemController':'package example.web; import example.service.ItemService; @RestController class ItemController { @Resource private ItemService items; @GetMapping("/items") public Object read(){ return items.list(); } }',
+ };
+ for(const [name,body] of Object.entries(units))fs.writeFileSync(path.join(root,name+'.java'),body);
+ const opts={engine:'builtin',workspaceRoot:root,blast:'items',skipWriteIfUnchanged:true};
+ const result=await syncLivingCodeMap(qa,opts);
+ const cm=JSON.parse(fs.readFileSync(result.codeMapPath,'utf8'));
+ assert.deepEqual(cm.apis['GET /items'].linkedDbTables,['items']);
+ assert.equal(cm.apis['GET /items'].backendEvidence,'C');
+ assert.ok(result.blastResult.affected.apis.includes('GET /items'));
+ assert.ok((await syncLivingCodeMap(qa,{...opts,blast:'ItemService.java'})).blastResult.affected.apis.includes('GET /items'));
+});

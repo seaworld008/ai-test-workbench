@@ -5,7 +5,7 @@ export { extractJavaUnit };
 /**
  * @typedef {import('./java-scanner.mjs').Method} Method
  * @typedef {ReturnType<typeof extractJavaUnit>} Unit
- * @typedef {{kind:string,operation:string,line:number,evidence:string,value?:string,table?:string,file?:string}} Signal
+ * @typedef {{kind:string,operation:string,line:number,evidence:string,value?:string,table?:string,file?:string,serviceFile?:string}} Signal
  * @typedef {{id:string,file:string,name:string,className:string,kind:string,role:string,interface:boolean,startLine:number,endLine:number,signals:Signal[],partial?:boolean}} JavaNode
  * @typedef {{fromId:string,toId:string,kind:string,line:number,evidence:string}} JavaEdge
  * @typedef {{nodes:JavaNode[],edges:JavaEdge[],partialFiles:string[],routes:import('./java-config.mjs').ConfigHint[]}} JavaGraph
@@ -196,8 +196,12 @@ export function buildJavaGraph(src) {
     }
   }
   /** @type {Map<string,Decl[]>} */ const dispatch=new Map();
+  /** @type {Map<string,ClassInfo[]>} */ const implementations=new Map();
+  /** @type {Map<string,ReturnType<typeof serviceBinding>>} */ const bindings=new Map();
   for(const info of byFile.values()){
+    bindings.set(info.file,serviceBinding(byType,info,tables));
     for(const parent of info.parents) {
+      if(parent.unit.isInterface && !info.unit.isInterface && info.meta.implementsTypes?.includes(parent.meta.className))append(implementations,parent.file,info);
       for(const [name,decls] of info.methods){
         for(const d of decls){
           if(parent.meta.isFeignClient)d.node.role='rpc';
@@ -209,7 +213,7 @@ export function buildJavaGraph(src) {
     }
   }
   for(const info of byFile.values()){
-    const bound=serviceBinding(byType,info,tables);
+    const bound=bindings.get(info.file);
     for(const decls of info.methods.values())for(const {node,method} of decls){
       const impls=dispatch.get(node.id)||[];
       if(impls.length>1)partial.add(node.file);
@@ -237,14 +241,33 @@ export function buildJavaGraph(src) {
         if(targets.length>1){partial.add(info.file);node.partial=true;continue;}
         const target=targets[0];
         if(!target)continue;
-        const candidates=methodsFor(target,name,arity);
+        let candidates=methodsFor(target,name,arity);
+        let indirect=inherited;
+        // A framework-provided method has no declaration in the project. Follow
+        // an unambiguous implementation, but never manufacture a Java symbol.
+        const op=serviceOperation(name);
+        if(!candidates.length && op && receiver && receiver!=='super' && receiver!=='this' && !inherited && !target.meta.isMapper){
+          const choices=target.unit.isInterface ? (implementations.get(target.file)||[]) : [target];
+          const service=choices.length===1 ? choices[0] : undefined;
+          if(service && service!==target){
+            candidates=methodsFor(service,name,arity);
+            indirect=true;
+          }
+          const binding=service && bindings.get(service.file);
+          if(!candidates.length && service && binding){
+            node.signals.push({kind:'DB',line,operation:op,table:binding.table,file:binding.mapper.file,
+              serviceFile:service.file,evidence:'C'});
+          } else if(!candidates.length && (target.meta.isService || choices.some(t=>t.unit.serviceMapper))){
+            node.partial=true;partial.add(node.file);
+          }
+        }
         const exact=candidates.filter(d=>c.signature&&c.signature===d.method.signature);
         const methods=exact.length?exact:candidates;
         if(methods.length>1){partial.add(info.file);node.partial=true;}
         if(methods.length>32){for(const d of methods)partial.add(d.node.file);continue;}
         const rpc=target.meta.isFeignClient;
         if(rpc)emit(node.signals,'RPC',name,line,target.meta.className,'C');
-        for(const m of methods)edge(node,m.node,rpc?'RPC':'CALL',line,methods.length===1?(rpc||inherited?'C':'B'):'D');
+        for(const m of methods)edge(node,m.node,rpc?'RPC':'CALL',line,methods.length===1?(rpc||indirect?'C':'B'):'D');
         if(target.meta.isMapper && target.tables.length && (!methods.length || methods.every(d=>d.node.file!==target.file))) {
           const op=sqlVerb(name);
           if(!op&&!methods.length){partial.add(info.file);node.partial=true;}
@@ -296,6 +319,7 @@ export function createJavaChainResolver(graph) {
       if(n.role==='mapper')mappers.add(n.file);
       for(const s of n.signals){
         if(s.kind==='DB'&&s.table){tables.add(s.table);if(s.evidence==='C')evidence='C';}
+        if(s.serviceFile)services.add(s.serviceFile);
         if(s.file?.endsWith('.xml'))xmlFiles.add(s.file);
         if(s.file?.endsWith('Mapper.java'))mappers.add(s.file);
       }

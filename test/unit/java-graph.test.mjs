@@ -193,3 +193,38 @@ test('bound mapper fields and getters preserve tables without overriding local b
   assert.deepEqual(resolve('WithOverride.java','call').tables,[]);
   assert.equal(resolve('Broken.java','read').partial,true);
 });
+
+test('inherited CRUD through injected receivers uses a unique binding and respects overrides',()=>{
+  const dbEntities=[{file:'Product.java',table:'catalog_product'}];
+  const units={
+    'Product.java':'package demo; class Product {}',
+    'CatalogMapper.java':'package demo; interface CatalogMapper extends BaseMapper<Product> {}',
+    'CatalogService.java':'package demo; import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl; class CatalogService extends ServiceImpl<CatalogMapper, Product> implements CatalogApi {}',
+    'CatalogApi.java':'package demo; interface CatalogApi extends IService<Product> {}',
+    'Owner.java':'package demo; import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl; class Owner extends ServiceImpl<CatalogMapper, Product>{ public void list(){} }',
+    'Endpoint.java':[
+     'package demo;',
+     '@RestController class Endpoint {',
+     ' CatalogService catalog; CatalogApi api; Owner owner;',
+     ' void lookup(){catalog.list();}',
+     ' void write(){catalog.updateById(row);}',
+     ' void byApi(){api.getById(id);}',
+     ' void override(){owner.list();}',
+     '}'
+    ].join('\n')
+  };
+  const g=fixture(units,{dbEntities}).javaGraph;
+  const resolve=createJavaChainResolver(g);
+  for(const name of ['lookup','write','byApi']){
+    const chain=resolve('Endpoint.java',name);
+    assert.deepEqual(chain.tables,['catalog_product'],name);
+    assert.ok(chain.services.includes('CatalogService.java'));
+    assert.equal(chain.evidence,'C');
+  }
+  assert.equal(g.nodes.find(n=>n.name==='write').signals[0].operation,'update');
+  assert.deepEqual(resolve('Endpoint.java','override').tables,[]);
+  const multiple=fixture({...units,'Other.java':'package demo; class Other implements CatalogApi {}'},{dbEntities});
+  const ambiguous=createJavaChainResolver(multiple.javaGraph)('Endpoint.java','byApi');
+  assert.ok(ambiguous.partial);
+  assert.deepEqual(ambiguous.tables,[]);
+});
