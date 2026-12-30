@@ -26,6 +26,27 @@ function sqlVerb(s) {
   if (/^(?:select|query|find|read|list|count|exists|get|page|fetch)/i.test(s))return 'read';
   return '';
 }
+// Only infer inherited CRUD for the exact framework superclass and a unique
+// mapper/entity binding. Explicit fields, parameters and overrides take precedence.
+/** @param {string} name */
+function serviceOperation(name){
+  if (/^(save|saveBatch)$/.test(name))return 'insert';
+  if (/^(saveOrUpdate|saveOrUpdateBatch)$/.test(name))return 'write';
+  if (/^(list|listByIds|listByMap|listMaps|listObjs|getById|getOne|getMap|getObj|page|pageMaps|count|exists)$/.test(name))return 'read';
+  if (/^(update|updateById|updateBatchById)$/.test(name))return 'update';
+  if (/^(remove|removeById|removeByIds|removeBatchByIds|removeByMap)$/.test(name))return 'delete';
+  return '';
+}
+/** @param {Map<string,ClassInfo[]>} byType @param {ClassInfo} info @param {Map<string,string[]>} tables */
+function serviceBinding(byType,info,tables) {
+  if(!info.unit.serviceMapper)return null;
+  const maps=resolveType(byType,info,info.unit.serviceMapper);
+  const entities=resolveType(byType,info,info.unit.serviceEntity);
+  const mapper=maps[0],table=mapper?.tables[0];
+  if(maps.length!==1||!mapper.meta.isMapper||entities.length!==1||!table||
+    mapper.tables.length!==1||!tables.get(entities[0].file)?.includes(table))return null;
+  return {mapper,table};
+}
 /** @param {Unit} unit @param {string|undefined} constant */
 function qualifyTopic(unit,constant) {
   if (!constant) return;
@@ -188,6 +209,7 @@ export function buildJavaGraph(src) {
     }
   }
   for(const info of byFile.values()){
+    const bound=serviceBinding(byType,info,tables);
     for(const decls of info.methods.values())for(const {node,method} of decls){
       const impls=dispatch.get(node.id)||[];
       if(impls.length>1)partial.add(node.file);
@@ -199,22 +221,19 @@ export function buildJavaGraph(src) {
       for(const c of method.calls) {
         const {receiver,name,line,arity}=c;
         const type=c.localType||info.unit.fields.get(receiver)||receiver;
-        // Only infer a write for a bound MyBatis Plus superclass. A generic
-        // saveBatch method in a different framework has no such guarantee.
-        if (receiver==='super' && info.unit.serviceMapper && (name==='saveBatch'||name==='save')) {
-          const maps=resolveType(byType,info,info.unit.serviceMapper);
-          const entities=resolveType(byType,info,info.unit.serviceEntity);
-          const mapper=maps[0], table=mapper?.tables[0];
-          if (maps.length===1 && mapper.meta.isMapper && entities.length===1 && table &&
-              mapper.tables.length===1 && tables.get(entities[0].file)?.includes(table)) {
-            node.signals.push({kind:'DB',line,operation:'insert',table,file:mapper.file,evidence:'C'});
-          } else {partial.add(info.file);node.partial=true;}
+        const inherited=receiver==='baseMapper' && !c.localType && !info.unit.fields.has(receiver)
+          || receiver==='getBaseMapper()' && !info.methods.has('getBaseMapper');
+        if(inherited && !bound){partial.add(info.file);node.partial=true;continue;}
+        if(info.unit.serviceMapper && (receiver==='super'||((!receiver||receiver==='this')&&!info.methods.has(name)))) {
+          const op=serviceOperation(name);
+          if(op&&bound)node.signals.push({kind:'DB',line,operation:op,table:bound.table,file:bound.mapper.file,evidence:'C'});
+          else if(op){partial.add(info.file);node.partial=true;}
         }
         if (name==='format' && c.topic && info.unit.topics.has(c.topic) && /mqtt/i.test(method.name+' '+c.topic))
           emit(node.signals,'MQTT','topicPattern',line,info.unit.topics.get(c.topic),'C');
         else if (name==='setQos' && hasMqtt && c.topic) emit(node.signals,'MQTT',name,line,c.topic,'C');
         else callSignals(info.unit,c,type,node.signals);
-        const targets=(!receiver||receiver==='this')?[info]:receiver==='super'?info.parents:resolveType(byType,info,type);
+        const targets=inherited&&bound?[bound.mapper]:(!receiver||receiver==='this')?[info]:receiver==='super'?info.parents:resolveType(byType,info,type);
         if(targets.length>1){partial.add(info.file);node.partial=true;continue;}
         const target=targets[0];
         if(!target)continue;
@@ -225,9 +244,10 @@ export function buildJavaGraph(src) {
         if(methods.length>32){for(const d of methods)partial.add(d.node.file);continue;}
         const rpc=target.meta.isFeignClient;
         if(rpc)emit(node.signals,'RPC',name,line,target.meta.className,'C');
-        for(const m of methods)edge(node,m.node,rpc?'RPC':'CALL',line,methods.length===1?(rpc?'C':'B'):'D');
+        for(const m of methods)edge(node,m.node,rpc?'RPC':'CALL',line,methods.length===1?(rpc||inherited?'C':'B'):'D');
         if(target.meta.isMapper && target.tables.length && (!methods.length || methods.every(d=>d.node.file!==target.file))) {
           const op=sqlVerb(name);
+          if(!op&&!methods.length){partial.add(info.file);node.partial=true;}
           if(op)for(const table of target.tables)node.signals.push({kind:'DB',line,operation:op,table,evidence:'C',file:target.file});
         }
       }
@@ -275,7 +295,7 @@ export function createJavaChainResolver(graph) {
       if(n.role==='rpc'&&!n.interface)crossServiceTargets.add(n.file);
       if(n.role==='mapper')mappers.add(n.file);
       for(const s of n.signals){
-        if(s.kind==='DB'&&s.table)tables.add(s.table);
+        if(s.kind==='DB'&&s.table){tables.add(s.table);if(s.evidence==='C')evidence='C';}
         if(s.file?.endsWith('.xml'))xmlFiles.add(s.file);
         if(s.file?.endsWith('Mapper.java'))mappers.add(s.file);
       }

@@ -159,3 +159,37 @@ test('annotated mapper SQL preserves direct tables, separates handlers and flags
   assert.equal(resolve('Endpoint.java','dynamic').partial,true);
   assert.doesNotMatch(JSON.stringify(g),/sensitive_sample|SELECT id FROM|SET removed/i);
 });
+
+test('bound mapper fields and getters preserve tables without overriding local bindings or inferring unrelated services',()=>{
+  const {javaGraph:g}=fixture({
+    'CatalogMapper.java':'interface CatalogMapper extends BaseMapper<Product> { @Select("select id from special_items") int special(); }',
+    'Product.java':'class Product {}',
+    'Catalog.java':[
+      'import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;',
+      'class Catalog extends ServiceImpl<CatalogMapper, Product> {',
+      ' void read(){baseMapper.selectList(null);}',
+      ' void write(){this.baseMapper.updateById(row);}',
+      ' void custom(){this.getBaseMapper().special();}',
+      ' void other(){client.getBaseMapper().selectList(null);}',
+      ' void shadow(Audit baseMapper){baseMapper.selectList(null);}',
+      ' void saveLocal(){saveBatch(rows);}',
+      ' void viaService(){this.list();}',
+      '}',
+    ].join('\n'),
+    'Qualified.java':'class Qualified extends com.baomidou.mybatisplus.extension.service.impl.ServiceImpl<CatalogMapper, Product> { void run(){baseMapper.selectById(id);} }',
+    'Wildcard.java':'import com.baomidou.mybatisplus.extension.service.impl.*; class Wildcard extends ServiceImpl<CatalogMapper, Product> { void run(){baseMapper.selectList(null);} }',
+    'Foreign.java':'import other.lib.ServiceImpl; class Foreign extends ServiceImpl<CatalogMapper, Product> { void read(){baseMapper.selectList(null);} }',
+    'Broken.java':'import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl; class Broken extends ServiceImpl<MissingMapper, Product> { void read(){baseMapper.selectList(null);} }',
+    'WithOverride.java':'import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl; class WithOverride extends ServiceImpl<CatalogMapper, Product> { void list(){} void call(){this.list();} }',
+    'Endpoint.java':'@RestController class Endpoint { Catalog service; void items(){service.read();} }',
+  },{dbEntities:[{file:'Product.java',table:'products'}]});
+  const resolve=createJavaChainResolver(g);
+  assert.deepEqual(resolve('Endpoint.java','items').tables,['products']);
+  for(const name of ['read','write','saveLocal','viaService'])assert.deepEqual(resolve('Catalog.java',name).tables,['products'],name);
+  assert.deepEqual(resolve('Catalog.java','custom').tables,['special_items']);
+  for(const name of ['other','shadow'])assert.deepEqual(resolve('Catalog.java',name).tables,[]);
+  for(const name of ['Qualified.java','Wildcard.java'])assert.deepEqual(resolve(name,'run').tables,['products']);
+  assert.deepEqual(resolve('Foreign.java','read').tables,[]);
+  assert.deepEqual(resolve('WithOverride.java','call').tables,[]);
+  assert.equal(resolve('Broken.java','read').partial,true);
+});

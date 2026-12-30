@@ -155,8 +155,10 @@ function collectCalls(t,from,to,method) {
     }
     const ref=t[i-1]?.v==='::';
     if(t[i+1]?.v!=='('&&!ref)continue;
-    const receiver=ref||t[i-1]?.v==='.' ? t[i-2]?.v : '';
-    if(receiver && !ID.test(receiver))continue;
+    const getter=t[i-1]?.v==='.' && t[i-2]?.v===')' && t[i-3]?.v==='(' && t[i-4]?.v==='getBaseMapper'
+      && (t[i-5]?.v!=='.' || t[i-6]?.v==='this' || t[i-6]?.v==='super');
+    const receiver=getter?'getBaseMapper()':ref||t[i-1]?.v==='.' ? t[i-2]?.v : '';
+    if(!getter && receiver && !ID.test(receiver))continue;
     const end=ref?i:t[i+1].end;
     const arity=ref||end-i>512 ? -1:args(t,i+2,end,false).arity;
     let topic=/^(?:send|publish|subscribe|syncSend|asyncSend|convertAndSend|format)/.test(name)?symbolic(t,i+2,end):undefined;
@@ -192,11 +194,18 @@ export function extractJavaUnit(file,text) {
       unit.isInterface=t[i].v==='interface';
       for(;i<t.length;i=t[i].end+1) {
         if(t[i].v==='{'){first=i;break;}
-        if(t[i].v==='extends' && t[i+1]?.v==='ServiceImpl' && t[i+2]?.v==='<' &&
-           t[i+4]?.v===',' && t[i+6]?.v==='>' &&
-           unit.imports.includes('com.baomidou.mybatisplus.extension.service.impl.ServiceImpl')) {
-          unit.serviceMapper=t[i+3].v;
-          unit.serviceEntity=t[i+5].v;
+        if(t[i].v==='extends') {
+          const prefix='com.baomidou.mybatisplus.extension.service.impl.';
+          let j=i+1;
+          while(t[j+1]?.v==='.' && t[j+2] && j-i<32)j+=2;
+          const type=t.slice(i+1,j+1).map(token=>token.v).join('');
+          const explicit=unit.imports.find(s=>s.endsWith('.ServiceImpl'));
+          const isPlus=type===prefix+'ServiceImpl' || (type==='ServiceImpl' &&
+            (explicit ? explicit===prefix+type : unit.imports.includes(prefix+'*')));
+          if(isPlus && t[j+1]?.v==='<' && t[j+3]?.v===',' && t[j+5]?.v==='>'){
+            unit.serviceMapper=t[j+2].v;
+            unit.serviceEntity=t[j+4].v;
+          }
         }
       }
       break;
