@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildJavaGraph, extractJavaUnit, createJavaChainResolver } from '../../src/codemap/java-graph.mjs';
+import { extractJavaMetadata, stripJavaComments } from '../../src/codemap/spring-extractor.mjs';
+import { buildGraphImpactIndex, evaluateGraphAssistedImpact } from '../../src/impact/graph-index.mjs';
+import { serializeGraphImpactIndex, hydrateGraphImpactIndex } from '../../src/impact/graph-index-codec.mjs';
+function fixture(files, more = {}) {
+  const javaFileInfos = {};
+  for (const [f, text] of Object.entries(files)) javaFileInfos[f] = {
+    ...extractJavaMetadata(f, stripJavaComments(text)), methodUnit: extractJavaUnit(f, text),
+  };
+  const src = { javaFileInfos, ...more };
+  src.javaGraph = buildJavaGraph(src);
+  return src;
+}
+test('Java methods keep ranges, overloaded ids, interface dispatch, calls and no comment/string ghosts', () => {
+  const files = {
+    'Endpoint.java': '@RestController class Endpoint { @Resource Store store; public void run() { store.save("x"); } }',
+    'Store.java': 'interface Store { void save(String value); }',
+    'StoreImpl.java': String.raw`/* first
+second */
+class StoreImpl implements Store {
+  @Override
+  public void save(
+       @Valid String value
+  ) throws IOException {
+    // wrong();
+    String x = "ghost() }";
+    this.persist(value);
+  }
+  private void persist(String value) { }
+  private void persist(String value, String mode) { }
+  private void wrong() {}
+  private void ghost() {}
+}`
+  };
+  const {javaGraph:g} = fixture(files);
+  assert.deepEqual(g.nodes.filter(n => n.file==='StoreImpl.java').map(n=>[n.name,n.startLine,n.endLine]),[
+    ['save',5,11],['persist',12,12],['persist',13,13],['wrong',14,14],['ghost',15,15]
+  ]);
+  assert.equal(g.edges.some(e=>e.fromId==='Endpoint.java#run' && e.toId==='Store.java#save'),true);
+  assert.equal(g.edges.some(e=>e.fromId==='Store.java#save' && e.toId==='StoreImpl.java#save'),true);
+  assert.deepEqual(g.edges.filter(e=>e.fromId==='StoreImpl.java#save').map(e=>e.toId),['StoreImpl.java#persist@12']);
+  assert.equal(JSON.stringify(g).includes('first'),false);
+  assert.deepEqual(g,fixture(Object.fromEntries(Object.entries(files).reverse())).javaGraph);
+});
+test('Java jobs, RPC, XML method tables, ORM writes, synchronous and async signals are indexed without raw payloads',()=>{
+  const src=fixture({
+    'Worker.java':'class Worker { Remote remote; @XxlJob("nightly") public void refresh() { remote.push(); }}',
+    'Remote.java':'@FeignClient("nodes") interface Remote { void push(); }',
+    'RemoteImpl.java':'class RemoteImpl implements Remote { ItemMapper db; IMqttClient client; ExecutorService pool; public void push(){ db.fetch(); pool.submit(() -> db.insert(null)); client.publish("devices/all", "top-secret-body"); } }',
+    'ItemMapper.java':'@Mapper interface ItemMapper extends BaseMapper<ItemDO> { void fetch(); void other(); }',
+    'ItemDO.java':'@TableName("items") class ItemDO {}',
+    'Endpoint.java':'@RestController class Endpoint { Remote r; void submit(){r.push();} }'
+  },{
+    dbEntities:[{file:'ItemDO.java',table:'items'}],
+    mybatisXmlLinks:[{file:'Item.xml',mapperFile:'ItemMapper.java',statements:[{id:'fetch',kind:'select',startLine:5,endLine:7,tables:['inv']},{id:'other',kind:'select',startLine:9,endLine:10,tables:['unexpected']}]}]
+  });
+  const graph=src.javaGraph, signals=graph.nodes.flatMap(n=>n.signals);
+  assert.equal(signals.some(s=>s.kind==='JOB'&&s.value==='nightly'),true);
+  assert.equal(signals.some(s=>s.kind==='MQTT'&&s.operation==='publish'),true);
+  assert.equal(signals.some(s=>s.kind==='ASYNC'),true);
+  assert.equal(signals.some(s=>s.kind==='DB'&&s.table==='items'&&s.operation==='insert'),true);
+  assert.equal(JSON.stringify(src.javaFileInfos['RemoteImpl.java'].methodUnit).includes('top-secret-body'),false);
+  const result=createJavaChainResolver(graph)('Endpoint.java','submit');
+  assert.deepEqual(result.tables,['inv','items']);
+  assert.deepEqual(result.xmlFiles,['Item.xml']);
+  assert.equal(result.crossServiceTargets.includes('RemoteImpl.java'),true);
+  const idx=hydrateGraphImpactIndex(JSON.parse(serializeGraphImpactIndex(buildGraphImpactIndex(src))));
+  assert.equal(idx.javaEntries['Worker.java#refresh'][0].kind,'JOB');
+  assert.equal(idx.symbolCallers['RemoteImpl.java#push'].includes('Remote.java#push'),true);
+  assert.equal(idx.symbolCallers['Remote.java#push'].includes('Worker.java#refresh'),true);
+});
+test('RocketMQ transaction and static topic imports reach the consumer with explicit topic evidence',()=>{
+  const src=fixture({
+    'Out.java':'import static lib.Topics.SETTLE;\nclass Out { RocketMQTemplate queue; void run(){queue.sendMessageInTransaction(SETTLE, o, arg);} }',
+    'In.java':'import lib.Topics;\n@RocketMQMessageListener(topic=Topics.SETTLE,consumerGroup="group") class In { void onMessage(Notice notice) { SseServer.sendMessage("refresh", 1); } }',
+    'Else.java':'import other.Topics;\n@RocketMQMessageListener(topic=Topics.SETTLE) class Else {void onMessage(Notice notice){}}'
+  });
+  assert.deepEqual(src.javaGraph.edges.filter(e=>e.kind==='ROCKETMQ').map(e=>e.toId),['In.java#onMessage']);
+  assert.equal(src.javaGraph.nodes.flatMap(n=>n.signals).some(s=>s.kind==='SSE'),true);
+});
+test('ambiguous overload has a gap, malformed class cannot grant narrowing',()=>{
+  const src=fixture({'C.java':'class C { void a(){b(x);} void b(String x){} void b(Number n){} }','Broken.java':'class Broken { void m( {'});
+  assert.deepEqual(src.javaGraph.partialFiles,['Broken.java','C.java']);
+  const idx=buildGraphImpactIndex(src,{meta:{coverage:{clean:true}}});
+  assert.equal(evaluateGraphAssistedImpact({graphIndex:idx,changedFiles:['C.java'],diffHunks:{'C.java':[{startLine:1,endLine:1}]}}).eligible,false);
+});
+
+test('explicit endpoint aliases share evidence, independent paths and background triggers require full testing',()=>{
+  const endpoint={file:'C.java',handler:'send',method:'POST',path:'/prefix/items',aliasedPaths:['/items']};
+  const sample=fixture({'C.java':'class C { void send(){ } }'}, {backendEndpoints:[endpoint]});
+  const cm={apis:{'POST /prefix/items':{path:'/prefix/items',coveringSpecs:['send.spec.ts']}}};
+  const impact=idx=>evaluateGraphAssistedImpact({graphIndex:idx,changedFiles:['C.java'],diffHunks:{'C.java':[{startLine:1,endLine:1}]}});
+  const index=buildGraphImpactIndex(sample,{meta:{coverage:{clean:true}}},cm);
+  assert.equal(impact(index).eligible,true);
+  index.javaEntries={'C.java#send':[{kind:'JOB'}]};
+  assert.equal(impact(index).eligible,false);
+  sample.backendEndpoints.push({...endpoint,path:'/other',aliasedPaths:[]});
+  assert.equal(impact(buildGraphImpactIndex(sample,{meta:{coverage:{clean:true}}},cm)).eligible,false);
+  const long=buildGraphImpactIndex(sample,{meta:{coverage:{clean:true}}},cm);
+  for(let i=0;i<12;i++)long.symbolCallers[i===0?'C.java#send':'C.java#m'+i]=['C.java#m'+(i+1)];
+  long.controllerEndpoints['C.java#send']=long.controllerEndpoints['C.java#send'].slice(0,1);
+  assert.match(impact(long).reason,/caller-traversal-limit/);
+});
+test('overloads resolve using declared argument types and MQTT topic format is never evaluated',()=>{
+  const src=fixture({
+    'Api.java':'class Api { Service s; void save(Input body){ s.run(body); } }',
+    'Service.java':'interface Service {\n void run(Input body);\n void run(Other request);\n}',
+    'ServiceImpl.java':'class ServiceImpl implements Service {\n void run(Input in){ }\n void run(Other other){ }\n}',
+    'EventBus.java':'class EventBus { static final String MQTT_TOPIC_PATTERN="org%s/%s"; IMqttClient mqtt; String topic(){return String.format(MQTT_TOPIC_PATTERN,x,y);} void publish(){msg.setQos(1);mqtt.publish(topic(),msg);} }'
+  });
+  assert.deepEqual(src.javaGraph.edges.filter(e=>e.fromId==='Api.java#save').map(e=>e.toId),['Service.java#run@2']);
+  const signals=src.javaGraph.nodes.flatMap(n=>n.signals);
+  assert.equal(signals.some(s=>s.kind==='MQTT'&&s.operation==='topicPattern'&&s.value==='org%s/%s'),true);
+  assert.equal(signals.some(s=>s.kind==='MQTT'&&s.operation==='setQos'&&s.value==='1'),true);
+});

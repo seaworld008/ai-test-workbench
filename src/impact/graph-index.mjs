@@ -55,6 +55,7 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
   /** @type {Record<string, { name: string, tags: string[], consumers: string[], complete: boolean }>} */ const globalComponents = {};
   /** @type {Record<string, string[]>} */ const viewToSpecs = {};
   /** @type {Record<string, string[]>} */ const endpointToSpecs = {};
+  /** @type {Record<string, string[]>} */ const endpointAliases = {};
 
   const addSym = (/** @type {string} */ rawFile, /** @type {any} */ sym) => {
     const file = normPath(rawFile || sym?.file);
@@ -106,6 +107,15 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
     else addCallerEdge(toId, fromId, toAlias, fromAlias);
   }
 
+  // Complete method ranges take precedence over the one-line RPC fallback
+  // locations below. Candidate edges are additive, never used to prove absence.
+  /** @type {Record<string,any[]>} */ const javaEntries = {};
+  for (const node of src.javaGraph?.nodes || []) {
+    addSym(node.file, node);
+    const triggers = node.signals.filter((/** @type {any} */ s) => s.kind === 'JOB' || s.operation === 'consume');
+    if (triggers.length) javaEntries[node.id] = triggers;
+  }
+  for (const e of src.javaGraph?.edges || []) addCallerEdge(e.toId, e.fromId, '', '');
   for (const xml of [...(src.mybatisXmlLinks || []), ...(src.mybatisMappers || [])]) {
     const xf = normPath(xml?.file); const mf = normPath(xml?.mapperFile || '');
     for (const st of xml?.statements || []) {
@@ -138,6 +148,8 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
   for (const ep of src.backendEndpoints || []) {
     const cf = normPath(ep?.file); const h = String(ep?.handler || ep?.methodName || '');
     for (const p of [ep?.path, ...(ep?.aliasedPaths || [])].filter(Boolean)) addEp(h ? `${cf}#${h}` : cf, cf, p, ep.method, h);
+    for (const alias of ep?.aliasedPaths || []) if (alias && ep.path && alias !== ep.path)
+      pushUniq(endpointAliases, `${(ep.method || 'ANY').toUpperCase()} ${normRoute(ep.path)}`, normRoute(alias));
   }
   const hasPrefixedEp = (/** @type {string} */ k, /** @type {string} */ rawPath) => {
     const p = normRoute(rawPath); const arr = p ? controllerEndpoints[k] : null;
@@ -228,7 +240,9 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
   return {
     schemaVersion: GRAPH_IMPACT_INDEX_SCHEMA_VERSION,
     graphEngine: { provider: String(meta.provider || 'builtin'), version: meta.version ? String(meta.version) : null, binarySha256: meta.binarySha256 ? String(meta.binarySha256) : null, mode: String(meta.mode || (meta.provider && meta.provider !== 'builtin' ? 'enriched' : 'builtin')), degradedReason: meta.degradedReason ? String(meta.degradedReason) : null },
-    coverage: { clean: cov.clean !== undefined ? Boolean(cov.clean) : Object.keys(sortedSyms).length > 0, ...(typeof cov.complete === 'boolean' ? { complete: cov.complete } : {}), parsePartialFiles: sortedNormSet(cov.parsePartialFiles), skippedFiles: sortedNormSet(cov.skippedFiles), unresolvedRatio: typeof cov.unresolvedRatio === 'number' ? cov.unresolvedRatio : 0 },
+    coverage: { clean: cov.clean !== undefined ? Boolean(cov.clean) : Object.keys(sortedSyms).length > 0, ...(typeof cov.complete === 'boolean' ? { complete: cov.complete } : {}), parsePartialFiles: sortedNormSet([...(cov.parsePartialFiles || []), ...(src.javaGraph?.partialFiles || [])]), skippedFiles: sortedNormSet(cov.skippedFiles), unresolvedRatio: typeof cov.unresolvedRatio === 'number' ? cov.unresolvedRatio : 0 },
+    ...(Object.keys(javaEntries).length ? { javaEntries: sortKeys(javaEntries) } : {}),
+    ...(Object.keys(endpointAliases).length ? { endpointAliases: sortMapArr(endpointAliases) } : {}),
     fileSymbols: sortedSyms, symbolCallers: cappedCallers,
     crossModuleBridges: { feignToImpl: sortMapArr(feignToImpl), implToFeign: sortMapArr(implToFeign), mybatisToMapper: sortMapArr(mybatisToMapper) },
     controllerEndpoints: sortKeys(controllerEndpoints), routeToVueApis: sortKeys(routeToVueApis),
@@ -270,7 +284,6 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
   const cov = graphIndex.coverage || {};
   if (cov.complete === false) return fail('graph-coverage-incomplete');
   const gapSet = new Set([...(cov.parsePartialFiles || []), ...(cov.skippedFiles || [])].map(normPath));
-  if (cov.clean === false && gapSet.size === 0) return fail('graph-coverage-unclean');
   const files = (changedFiles || []).map(normPath).filter(Boolean);
   if (files.length === 0) return fail('no-changed-files');
   for (const f of files) {
@@ -279,6 +292,7 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
     }
   }
 
+  if (cov.clean === false && (gapSet.size === 0 || cov.unresolvedRatio === 1)) return fail('graph-coverage-unclean');
   /** @type {Map<string, { file: string, name: string }> | null} */ let lazySymById = null;
   const resolveSymInfo = (/** @type {string} */ id) => {
     const hash = id.indexOf('#');
@@ -354,6 +368,8 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
         const cf = mSym.file;
         const cn = mSym.name;
         const key = cf && cn ? `${cf}#${cn}` : '';
+        if (gapSet.has(cf)) return fail(`coverage-gap-on-affected-file:${cf}`);
+        if (graphIndex.javaEntries?.[cur.id]) return fail(`unmapped-background-entry:${cur.id}`);
         if (cf.endsWith('.java') || cf.endsWith('.xml')) affectedJavaFiles.add(cf);
 
         const br = graphIndex.crossModuleBridges || {};
@@ -366,8 +382,9 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
         const eps = graphIndex.controllerEndpoints?.[cur.id] || (key ? graphIndex.controllerEndpoints?.[key] : null);
         if (Array.isArray(eps) && eps.length > 0) {
           resolved = true; affectedControllers.add(cf);
-          let methodEpCovered = false;
+          const covered = new Set();
           for (const ep of eps) {
+            let methodEpCovered = false;
             for (const va of graphIndex.routeToVueApis?.[ep.path] || []) {
               for (const vf of graphIndex.vueApiToViews?.[`${va.apiFile}#${va.fnName}`] || graphIndex.vueApiToViews?.[va.apiFile] || []) {
                 if (!resolveViewToSpecs(vf, `graph-v3: ${cur.chain.join(' -> ')} -> ${ep.path} -> ${va.fnName || va.apiFile}`)) return fail(`unmapped-affected-view:${vf}`);
@@ -375,8 +392,19 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
               }
             }
             for (const sp of graphIndex.endpointToSpecs?.[ep.path] || []) if (addWhy(sp, `graph-v3: ${cur.chain.join(' -> ')} -> ${ep.path}`)) methodEpCovered = true;
+            if (methodEpCovered) covered.add(ep.method+' '+ep.path);
           }
-          if (!methodEpCovered) return fail(`unmapped-affected-controller:${cur.id}(${eps[0].path})`);
+          // Explicit Spring aliases of the same HTTP operation share evidence.
+          // Different methods and independent paths still need their own proof.
+          for (const ep of eps) {
+            const k = ep.method+' '+ep.path;
+            const aliases = graphIndex.endpointAliases?.[k] || [];
+            if (covered.has(k) || aliases.some((/** @type {string} */ p) => covered.has(ep.method+' '+p))) {
+              covered.add(k);
+              for (const p of aliases) covered.add(ep.method+' '+p);
+            }
+          }
+          for (const ep of eps) if (!covered.has(ep.method+' '+ep.path)) return fail(`unmapped-affected-controller:${cur.id}(${ep.path})`);
         }
         const directViews = graphIndex.vueApiToViews?.[cur.id] || (key ? graphIndex.vueApiToViews?.[key] : null);
         if (Array.isArray(directViews) && directViews.length > 0) {
@@ -384,7 +412,10 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
           for (const vf of directViews) if (!resolveViewToSpecs(vf, `graph-v3: ${cur.chain.join(' -> ')}`)) return fail(`unmapped-affected-view:${vf}`);
         }
         if (cf.endsWith('.vue')) { resolved = true; if (!resolveViewToSpecs(cf, `graph-v3: ${cur.chain.join(' -> ')}`)) return fail(`unmapped-affected-view:${cf}`); }
-        for (const nxt of nextIds) if (!visited.has(nxt) && cur.chain.length < 10) { visited.add(nxt); q.push({ id: nxt, chain: [...cur.chain, nxt] }); }
+        for (const nxt of nextIds) if (!visited.has(nxt)) {
+          if (cur.chain.length >= 10 || visited.size >= 1024) return fail(`caller-traversal-limit:${cur.id}`);
+          visited.add(nxt); q.push({ id: nxt, chain: [...cur.chain, nxt] });
+        }
       }
       if (!resolved) return fail(`unresolved-symbol-callers:${startId}`);
     }
