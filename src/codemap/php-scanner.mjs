@@ -14,7 +14,7 @@ import {sanitizeUntrustedCodeMetadata} from '../mcp-hub/auditor.mjs';
  * @typedef {{line:number, reason:string, target:string, candidates:string[], evidence:string}} Gap
  * @typedef {{line:number,kind:string,condition:string}} ConditionalExit
  * @typedef {{id:string, name:string, file:string, repo:string, className:string, kind:string, role:string, origin?:'test', startLine:number, endLine:number, interface:boolean, signals:Signal[], title?:string, partial?:boolean, unresolved?:Gap[], earlyExits?:ConditionalExit[], earlyExitsTruncated?:boolean}} PhpNode
- * @typedef {{node:PhpNode, scope:Scope, owner?:Owner, start:number, end:number, params:Map<string,string>, public:boolean, first:string}} Decl
+ * @typedef {{node:PhpNode, scope:Scope, owner?:Owner, start:number, end:number, params:Map<string,string>, public:boolean, fixed:boolean, first:string}} Decl
  */
 const MOD = /^(?:public|private|protected|static|final|abstract)$/i;
 
@@ -107,6 +107,25 @@ function imports(t,start,scope,owner){
   return i;
 }
 
+/** A compound hint is a set of possible types, never the class closest to
+ * the variable. Keep the ambiguity marker even if one arm is a scalar.
+ * @param {Token[]} t @param {number} before @param {number} start @param {Scope} scope */
+function parameterType(t,before,start,scope){
+  let i=before-1;
+  if(t[i]?.v==='&')i--; // pass-by-reference, not an intersection
+  const types=[];
+  let compound=false;
+  while(i>=start){
+    const token=t[i--].v;
+    if(token==='|'||token==='&'){compound=true;continue;}
+    if(token==='('||token===')'||token==='?')continue;
+    if(!/^\\?[a-z_][\w\\]*$/i.test(token)||MOD.test(token)||/^readonly$/i.test(token))break;
+    if(!/^(?:int|float|string|bool|object|array|callable|null|false|true|mixed|iterable)$/i.test(token))
+      types.push(fq(scope,token));
+  }
+  return compound?'|'+types.reverse().join('|'):types[0]||'';
+}
+
 /** @param {PhpSource} input */
 export function scanPhp(input){
   const {file,source,tablePrefix=''}=input;
@@ -158,12 +177,16 @@ export function scanPhp(input){
     if(name==='(')continue; // anonymous closure
     if(!name||t[at+1]?.v!=='('||t[at+1].end<=at+1){partial=true;continue;}
     const params=new Map();
-    let isPublic=true,first='';
-    for(let j=i-1;j>=0&&MOD.test(t[j].v);j--)if(/^(?:protected|private)$/i.test(t[j].v))isPublic=false;
+    let isPublic=true,fixed=false,first='';
+    for(let j=i-1;j>=0&&MOD.test(t[j].v);j--){
+      if(/^(?:protected|private)$/i.test(t[j].v))isPublic=false;
+      if(/^(?:private|final)$/i.test(t[j].v))fixed=true;
+    }
     for(let j=at+2;j<t[at+1].end;j++){
-      const type=t[j-1]?.v;
-      if(!first&&t[j].v.startsWith('$'))first=t[j].v;
-      if(t[j].v.startsWith('$')&&/^[\\a-z_]/i.test(type)&&!/^(?:int|float|string|bool|object|array|callable)$/i.test(type))params.set(t[j].v,fq(scope,type));
+      if(!t[j].v.startsWith('$'))continue;
+      const type=parameterType(t,j,at+2,scope);
+      if(!first)first=t[j].v;
+      if(type)params.set(t[j].v,type);
     }
     let start=t[at+1].end+1;
     while(start<t.length&&t[start].v!=='{'&&t[start].v!==';')start++;
@@ -177,7 +200,7 @@ export function scanPhp(input){
     /** @type {PhpNode} */
     const node={file,id,name,repo:input.repo||'',kind:owner?'method':'function',className:owner?.name||'',role,
       startLine:t[i].line,endLine:t[end].line,interface:!!owner?.isInterface,signals:[],...(t[i].doc?{title:t[i].doc}:{})};
-    decls.push({node,owner,scope,start,end,params,public:isPublic&&t[start].v==='{',first});
+    decls.push({node,owner,scope,start,end,params,public:isPublic&&t[start].v==='{',fixed,first});
     // FastAdmin often assigns a model in the initializer, then uses it in actions.
     if(owner&&/^(?:_?initialize|__construct)$/i.test(name)){
       for(let j=start+1;j<end;j++){

@@ -26,6 +26,7 @@ export function resolvePhpUnits(units,test){
   /** @type {Map<string,Method[]>} */ const functions=new Map();
   /** @type {Map<string,Method[]>} */ const byName=new Map();
   /** @type {Map<string,Owner[]>} */ const classes=new Map();
+  /** @type {Map<string,string[]>} */ const descendants=new Map();
   /** @type {Map<string,Owner[]>} */ const models=new Map();
   /** @type {Edge[]} */ const edges=[];
   const partial=new Set();
@@ -34,6 +35,8 @@ export function resolvePhpUnits(units,test){
     if(u.partial)partial.add(u.file);
     for(const cls of u.owners){
       add(classes,cls.type,cls);
+      if(cls.base)add(descendants,cls.base,cls.type);
+      for(const trait of cls.traits)add(descendants,trait,cls.type);
       const module=cls.type.match(/^(.+)\\models?\\(.+)$/);
       if(cls.table&&module)add(models,module[1]+'\\'+module[2],cls);
     }
@@ -64,6 +67,32 @@ export function resolvePhpUnits(units,test){
     }
     return [];
   }
+  // Method bodies are shared across inherited receivers. Without a concrete
+  // receiver at this call site, any competing implementation is a gap.
+  /** @type {Map<string,string[]|null>} */ const virtualCache=new Map();
+  /** @param {string} type @param {string} name @param {Method[]} direct */
+  function overrides(type,name,direct){
+    if(!descendants.has(type)||direct.length===1&&direct[0].fixed)return null;
+    const key=type+'#'+name;
+    if(virtualCache.has(key))return virtualCache.get(key);
+    const ids=new Set(direct.map(m=>m.node.id)),seen=new Set([type]);
+    let uncertain=false;
+    for(const receiver of seen){
+      if(seen.size>1024){uncertain=true;break;}
+      for(const child of descendants.get(receiver)||[]){
+        if(seen.has(child))continue;
+        seen.add(child);
+        if(!unique(child))uncertain=true;
+        for(const candidate of resolve(child,name))ids.add(candidate.node.id);
+        if(ids.size>=5||seen.size>1024)break;
+      }
+      if(ids.size>=5)break;
+    }
+    const result=uncertain||ids.size>direct.length?[...ids]:null;
+    virtualCache.set(key,result);
+    return result;
+  }
+
   /** @param {string} type @param {string} name */
   function field(type,name){
     for(let i=0;i<32&&type;i++){
@@ -132,10 +161,20 @@ export function resolvePhpUnits(units,test){
         gap(node,line,name,'DYNAMIC_RECEIVER',(byName.get(key)||[]).slice(0,5).map(m=>m.node.id));
         continue;
       }
+      if(type.startsWith('|')){
+        const ids=new Set(type.split('|').filter(Boolean).flatMap(t=>resolve(t,key).map(m=>m.node.id)));
+        gap(node,line,name,'COMPOUND_RECEIVER',[...ids]);
+        continue;
+      }
       const target=global?(functions.get(global)||functions.get(call.fallback||'')||[]):resolve(type,key);
       const owner=unique(type);
       if(target.length>1||!owner&&classes.has(type)||target.some(m=>m.owner&&!unique(m.owner))){
         gap(node,line,name,'AMBIGUOUS_TARGET',target.slice(0,5).map(m=>m.node.id));
+        continue;
+      }
+      const alternatives=call.virtual&&overrides(type,key,target);
+      if(alternatives){
+        gap(node,line,name,'VIRTUAL_DISPATCH',alternatives);
         continue;
       }
       const to=target[0]?.node;

@@ -119,6 +119,19 @@ export function prepareExternalGraphSignals(snapshot, sourceIndex) {
  * @param {Map<string,import('./component-uses.mjs').ApiSite[]>} [routeSites]
  */
 export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, apiToSpecs, gatewayPrefixes, cbmMethodByCtrlRoute, routeSites = new Map()) {
+  // Repeated verbs, file paths and actions are common to hundreds of sites.
+  // Reuse sanitized results within this merge only, keeping lengths distinct.
+  const cleaned=new Map();
+  /** @param {string} raw @param {number} [limit] */
+  function clean(raw,limit=260){
+    if(!raw)return '';
+    const key=limit+'|'+raw;
+    const prior=cleaned.get(key);
+    if(prior!==undefined)return prior;
+    const value=cleanGraphStr(raw,limit);
+    if(cleaned.size<16384&&raw.length<=512)cleaned.set(key,value);
+    return value;
+  }
   const resolveMethod = createJavaChainResolver(methodGraph(sourceIndex.phpGraph,sourceIndex.javaGraph));
   const inherited = new Map();
   for(const x of sourceIndex.phpGraph?.inherited||[])inherited.set(x.file+'#'+x.handler,x);
@@ -131,8 +144,8 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
   const keysByPath = new Map();
 
   const ensureApi = (/** @type {string} */ rawMethod, /** @type {string} */ rawPath, /** @type {string | null} */ ctrlFile, /** @type {string | null} */ ctrlMethod) => {
-    const method = (cleanGraphStr(rawMethod || 'ANY', 16) || 'ANY').toUpperCase();
-    const normPath = normalizeRoutePath(cleanGraphStr(rawPath, 240));
+    const method = (clean(rawMethod || 'ANY', 16) || 'ANY').toUpperCase();
+    const normPath = normalizeRoutePath(clean(rawPath, 240));
     const key = `${method} ${normPath}`;
     let rec = apiMap.get(key);
     if (!rec) {
@@ -154,9 +167,9 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
 
   for (const be of sourceIndex.backendEndpoints || []) {
     if (!be?.path) continue;
-    const cf = be.file ? cleanGraphStr(be.file, 260) : null;
+    const cf = be.file ? clean(be.file) : null;
     const normP = normalizeRoutePath(be.path);
-    const cm = cleanGraphStr(be.handler || be.methodName || (cf ? cbmMethodByCtrlRoute.get(`${cf}|${normP}`) || cbmMethodByCtrlRoute.get(cf) : '') || '', 120) || null;
+    const cm = clean(be.handler || be.methodName || (cf ? cbmMethodByCtrlRoute.get(`${cf}|${normP}`) || cbmMethodByCtrlRoute.get(cf) : '') || '', 120) || null;
     const rec = ensureApi(be.method || 'ANY', normP, cf, cm);
     if(cf?.endsWith('.php')&&cm){
       const key=rec.method+' '+rec.path;
@@ -226,8 +239,8 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     const targets = hits.length > 0 ? hits.map((k) => apiMap.get(k)).filter(Boolean) : [ensureApi(call.method || 'ANY', normP, null, null)];
     for (const rec of targets) {
       if (!rec) continue;
-      if (call.file) rec.frontendApiFiles.add(cleanGraphStr(call.file, 260));
-      if (call.fnName) rec.frontendFnNames.add(cleanGraphStr(call.fnName, 120));
+      if (call.file) rec.frontendApiFiles.add(clean(call.file));
+      if (call.fnName) rec.frontendFnNames.add(clean(call.fnName, 120));
     }
   }
 
@@ -260,9 +273,9 @@ export function buildApisAndServiceChains(sourceIndex, routesObj, javaDbChain, a
     }
     if (!rec.controllerFile) return;
     const site = link?.site;
-    const viewFile = link?.viewFile ? cleanGraphStr(link.viewFile) : null;
-    const frontendApiFile = site?.file ? cleanGraphStr(site.file) : null;
-    const apiFnName = site?.fnName ? cleanGraphStr(site.fnName, 120) : null;
+    const viewFile = link?.viewFile ? clean(link.viewFile) : null;
+    const frontendApiFile = site?.file ? clean(site.file) : null;
+    const apiFnName = site?.fnName ? clean(site.fnName, 120) : null;
     const id = JSON.stringify([key, route, viewFile, frontendApiFile, apiFnName]);
     if (seenChain.has(id)) return;
     if (serviceChains.length >= MAX_SERVICE_CHAINS) { chainsTruncated = true; return; }

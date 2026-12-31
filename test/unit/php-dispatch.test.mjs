@@ -204,3 +204,81 @@ test('late-bound singleton and overlapping class declarations never bind to an u
  const conflicting=graph.buildPhpGraph([...files,src('Other','class Derived extends Base {function save(){}}')]);
  assert.ok(!targets(conflicting,'Call.php#send').some(id=>id.endsWith('#save')));
 });
+
+test('union, intersection and grouped PHP argument types cannot resolve to the last type',()=>{
+ const g=graph.buildPhpGraph([
+  src('North','namespace Dock; class North {function write(){}}'),
+  src('South','namespace Dock; class South {function write(){}}'),
+  src('Unrelated','class Unrelated {function write(){}}'),
+  src('Dispatch',String.raw`namespace UseCase;
+   use Dock\North as A;
+   use Dock\South as B;
+   class Dispatch {
+     function union(A|B $service){return $service->write();}
+     function intersect(A&B $service){return $service->write();}
+     function grouped((A&B)|null $service){$alias=$service;return $alias->write();}
+     function ref(A &$service){return $service->write();}
+     function nullable(?B $service){return $service?->write();}
+   }`),
+ ]);
+ for(const name of ['union','intersect','grouped']){
+   const id='Dispatch.php#'+name;
+   assert.deepEqual(targets(g,id),[],name);
+   const node=byId(g,id);
+   assert.equal(node.partial,true);
+   assert.equal(node.unresolved[0].evidence,'UNKNOWN');
+   assert.deepEqual(node.unresolved[0].candidates.sort(),['North.php#write','South.php#write']);
+ }
+ assert.deepEqual(targets(g,'Dispatch.php#ref'),['North.php#write']);
+ assert.deepEqual(targets(g,'Dispatch.php#nullable'),['South.php#write']);
+});
+
+test('late dispatch refuses competing overrides and never propagates a parent write as definitive',()=>{
+ const files=[
+  src('BaseStore',`class BaseStore {
+    public function work(){return $this->persist();}
+    public function defer(){return static::persist();}
+    public function direct(){return self::persist();}
+    public function fixed(){return $this->hidden();}
+    public function closed(){return $this->guard();}
+    private function hidden(){}
+    final protected function guard(){}
+    protected function persist(){return Db::name('old_data')->insert([]);}
+  }`),
+  src('Middle','class Middle extends BaseStore {}'),
+  src('Child',`class Child extends Middle {
+    public function show(){return $this->work();}
+    public function pinned(){return parent::persist();}
+    public function hidden(){}
+    protected function persist(){return Db::name('new_data')->insert([]);}
+  }`)
+ ];
+ const g=graph.buildPhpGraph(files);
+ for(const name of ['work','defer']){
+   const id='BaseStore.php#'+name;
+   assert.deepEqual(targets(g,id),[],name);
+   const gap=byId(g,id).unresolved[0];
+   assert.equal(gap.evidence,'UNKNOWN');
+   assert.deepEqual(gap.candidates.sort(),['BaseStore.php#persist','Child.php#persist']);
+ }
+ assert.deepEqual(targets(g,'Child.php#show'),['BaseStore.php#work']);
+ assert.deepEqual(targets(g,'Child.php#pinned'),['BaseStore.php#persist']);
+ assert.deepEqual(targets(g,'BaseStore.php#direct'),['BaseStore.php#persist']);
+ assert.deepEqual(targets(g,'BaseStore.php#fixed'),['BaseStore.php#hidden']);
+ assert.deepEqual(targets(g,'BaseStore.php#closed'),['BaseStore.php#guard']);
+ const flow=buildDataFlow({phpGraph:g},{apis:{}},{},{},[]);
+ assert.deepEqual(lookupFlow(flow,'Child#show').writePaths,[]);
+ const units=files.map(f=>({file:f.file,repo:f.repo,unit:graph.extractPhpUnit(f)}));
+ assert.deepEqual(targets(graph.buildPhpGraph(units.slice(0,2)),'BaseStore.php#work'),['BaseStore.php#persist']);
+});
+
+test('one trait used by unrelated classes retains both overrides as candidates',()=>{
+ const g=graph.buildPhpGraph([
+  src('Shared','trait Shared { function run(){return $this->send();} }'),
+  src('A','class A {use Shared; function send(){}}'),
+  src('B','class B {use Shared; function send(){}}'),
+  src('C','class C {function send(){}}'),
+ ]);
+ assert.deepEqual(targets(g,'Shared.php#run'),[]);
+ assert.deepEqual(byId(g,'Shared.php#run').unresolved[0].candidates.sort(),['A.php#send','B.php#send']);
+});

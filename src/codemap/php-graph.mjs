@@ -92,7 +92,8 @@ function scanBody(t,decl,prefix,calls){
       continue;
     }
     if(member){
-      if(receiver==='$this'||/^(?:self|static)$/i.test(receiver))ref.type=owner?.type||'';
+      if(receiver==='$this'||/^static$/i.test(receiver))ref={type:owner?.type||'',virtual:true};
+      else if(/^self$/i.test(receiver))ref.type=owner?.type||'';
       else if(receiver.toLowerCase()==='parent')ref.type=owner?.base||'';
       else if(op==='::'&&!receiver.startsWith('$'))ref.type=fq(scope,receiver);
       else if(receiver===')'){
@@ -109,7 +110,8 @@ function scanBody(t,decl,prefix,calls){
       }else if(t[i-4]?.v==='$this'&&t[i-3]?.v==='->')ref={field:receiver};
       else ref=locals.read(receiver,condition)||{};
     }
-    if(signals.observe(i,receiver,ref.type||owner?.fields.get(ref.field||'')||'',condition))continue;
+    const hint=ref.type||owner?.fields.get(ref.field||'')||'';
+    if(!hint.startsWith('|')&&signals.observe(i,receiver,hint,condition))continue;
     const call={name,line,condition,...ref};
     if(!member){
       const global=fq(scope,name,true);
@@ -133,7 +135,7 @@ export function extractPhpUnit(file){
     /** @type {Call[]} */ const calls=[];
     scanBody(t,decl,file.tablePrefix||'',calls);
     const factory=factoryChoices(t,decl);
-    return {node,calls,public:decl.public,owner:decl.owner?.type||'',namespace:decl.scope.namespace,
+    return {node,calls,public:decl.public,fixed:decl.fixed,owner:decl.owner?.type||'',namespace:decl.scope.namespace,
       ...(factory?{factory}:{})};
   });
   return {file:file.file,repo:file.repo||'',tablePrefix:file.tablePrefix||'',partial,methods,

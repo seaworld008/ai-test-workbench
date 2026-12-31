@@ -6,7 +6,7 @@ import {fq} from './php-scanner.mjs';
  * @typedef {import('./php-scanner.mjs').Token} Token
  * @typedef {import('./php-scanner.mjs').Decl} Decl
  * @typedef {{type:string,method:string,key?:string}} FactoryCall
- * @typedef {{type?:string,field?:string,factory?:FactoryCall,model?:string}} Ref
+ * @typedef {{type?:string,field?:string,factory?:FactoryCall,model?:string,virtual?:boolean}} Ref
  * @typedef {{type:string,key:string,line:number,singleton?:boolean}} Choice
  */
 const identifier=/^\\?[a-z_][a-z_0-9\\]*$/i;

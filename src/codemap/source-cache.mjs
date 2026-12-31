@@ -10,7 +10,7 @@ import {builtinsOnly} from './registry.mjs';
 
 // Private, opt-in, disposable parse units. No source text, token streams,
 // resolved edges, test selections or Git state are stored in this file.
-const FORMAT=1;
+const FORMAT=2;
 const MAX_BYTES=96*1024*1024;
 const MAX_UNIT=2*1024*1024;
 /** @param {string} text */
