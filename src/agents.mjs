@@ -86,7 +86,8 @@ export async function syncOfficialAgents(qaDir, options = {}) {
       }
       const targetSupport = path.join(qaDir, 'support');
       if (fs.existsSync(targetSupport)) {
-        fs.cpSync(targetSupport, path.join(tempDir, 'support'), { recursive: true });
+        // On Windows, Node 22.24 can abort inside cpSync on Unicode paths.
+        await fs.promises.cp(targetSupport, path.join(tempDir, 'support'), { recursive: true });
       }
 
       const targetModules = path.join(qaDir, 'node_modules');

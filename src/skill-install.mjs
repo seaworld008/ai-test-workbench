@@ -120,7 +120,8 @@ export async function runSkillInstallCommand(options = {}) {
   }
 
   fs.mkdirSync(path.dirname(destDir), { recursive: true });
-  fs.cpSync(SKILL_SRC_DIR, destDir, { recursive: true, force: true });
+  // Use the asynchronous copy path for Unicode directories on Windows Node 22.
+  await fs.promises.cp(SKILL_SRC_DIR, destDir, { recursive: true, force: true });
   if (!options.json) {
     console.log(
       lang === 'zh'

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [6.11.0] - 2026-12-31
 
+- Fix a Windows Node 22.24 process exit when copying project skills or Agent support files through Unicode paths.
+
 - Trace PHP methods, functions, inherited and trait actions, factory branches, models and database operations. Dynamic dispatch retains candidates and reasons. Same-site HTTP, cache and transaction signals remain distinct.
 - Reuse unchanged parse units with `--incremental`. Read-only batches load selected records while checking the entire index. Page through methods, inspect shortest paths and compare calls across snapshots.
 - Distinguish revision freshness, scan gaps, partial parsing and result limits. Rescan oversized files by exact path. Link static form sites to precise backend actions.

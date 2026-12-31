@@ -91,7 +91,7 @@ test('PHP prefix, frontend inventory and workspace changes invalidate dependent 
   await sync({force:true});
   assert.deepEqual(facts(),expected);
   const second=path.join(dir,'second','source');
-  fs.cpSync(repo,second,{recursive:true});
+  await fs.promises.cp(repo,second,{recursive:true});
   assert.equal((await sync({repo:second})).incremental.reused,0);
 });
 

@@ -113,6 +113,14 @@ test('agents: resolveQaDirectory, manifest persistence, and update-agents error/
   }
 });
 
+test('skill-install copies nested references into a Unicode workspace on Windows and POSIX',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'aitw 安装 '));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:3}));
+  const dest=resolveSkillDestination(root,'codex');
+  assert.equal(await runSkillInstallCommand({target:root,client:'codex',json:true}),0);
+  assert.ok(fs.statSync(path.join(dest,'references','full-link-mcp-and-codemap.md')).size>0);
+});
+
 test('report, skill-install, traceability & auth-login guards cover full CLI branches', async () => {
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'aitest-ws-cmds-'));
   const logs = [];
