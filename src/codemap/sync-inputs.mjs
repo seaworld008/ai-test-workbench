@@ -5,6 +5,20 @@ import os from 'node:os';
 import { loadAndValidateAitestConfigFile } from '../core/config.mjs';
 import { DEFAULT_PER_REPO_SCAN_FILES } from './adapters.mjs';
 
+/** Match the adapter's deterministic labels for sibling repos.
+ * @param {string[]} repos */
+export function buildLabeledRepoSpecs(repos) {
+  const used = new Set();
+  return repos.map((r) => {
+    const resolved = path.resolve(r);
+    const base = path.basename(resolved) || 'repo';
+    let label = base;
+    for (let idx = 2; used.has(label); idx += 1) label = base+'-'+idx;
+    used.add(label);
+    return { path: resolved, label };
+  });
+}
+
 /** @param {string | null | undefined} raw @param {string} defaultRoot @param {string} qaDir @returns {string} */
 function resolveOptionalFile(raw, defaultRoot, qaDir) {
   if (!raw || !String(raw).trim()) return '';

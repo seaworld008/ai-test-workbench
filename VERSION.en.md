@@ -1,6 +1,6 @@
-# Version & Compatibility Matrix (v6.10.0)
+# Version & Compatibility Matrix (v6.11.0)
 
-> [简体中文 (默认)](./VERSION.md) · [English README](./README.en.md) · **Workbench & Gate Kernel Version**: `6.10.0` (single source: `src/core/version.mjs`) · **Verified Date**: `2026-12-30`
+> [简体中文 (默认)](./VERSION.md) · [English README](./README.en.md) · **Workbench & Gate Kernel Version**: `6.11.0` (single source: `src/core/version.mjs`) · **Verified Date**: `2026-12-31`
 
 ## 1. Runtime & Engine Requirements
 
@@ -18,7 +18,7 @@
 
 | Artifact | Schema Version | Module |
 |---|---|---|
-| **Gate Kernel** | `6.10.0` | Authoritative `src/kernel/gate-kernel.mjs` (18 pluggable rules `AITEST-G101..G118` + governance-locked declarative `qa/support/project-rules.json`, sealing `.aitest/mcp.lock` and `.aitest/engine-manifest.json`, one-way vendor mirror `templates/playwright-qa/support/gate-kernel.mjs`, drift-checked by `doctor` & `check:vendor`) |
+| **Gate Kernel** | `6.11.0` | Authoritative `src/kernel/gate-kernel.mjs` (18 pluggable rules `AITEST-G101..G118` + governance-locked declarative `qa/support/project-rules.json`, sealing `.aitest/mcp.lock` and `.aitest/engine-manifest.json`, one-way vendor mirror `templates/playwright-qa/support/gate-kernel.mjs`, drift-checked by `doctor` & `check:vendor`) |
 | **Data Flow** | v1 | [Business data flow and source verification](./docs/source-verification.en.md) · `data-flow.json` · `DATA_FLOW.md` · `project-viewer.html` |
 | **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`, `src/codemap/providers/` (PHP ThinkPHP/FastAdmin/Laravel full-stack extraction + Vue 3/TS generic HTTP + Python polyglot + Spring/MyBatis L0 extractors + per-repo `32000` scan budget + `MAX_SERVICE_CHAINS=20000` + L1 pinned sidecar + L2 anti-corruption fusion) |
 | **Living Data & Semantic Atlas** | `v1` (`schemaVersion: 1`) | `src/codemap/{data-extractor,schema-ingest,data-atlas,atlas-viewer,query}.mjs` (Java/PHP/SQL/Prisma/Python entities, column Javadoc, FK & enum dictionaries, `@Scheduled`/`@XxlJob` writers, `INVERTED_STATUS_TRAP` checks, 5-role table classification, `information_schema`/DDL drift detection, `semantic-rules.json` metrics, and zero-CDN `atlas-viewer.html`) |

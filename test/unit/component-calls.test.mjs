@@ -114,7 +114,7 @@ test('the complete generation includes flow data and rejects a partial overwrite
   t.after(() => fs.rmSync(qa, { recursive: true, force: true }));
   const dir = path.join(qa, 'knowledge');
   fs.mkdirSync(dir);
-  for (const name of ['code-map', 'graph-impact-index', 'data-atlas', 'feature-map', 'map-evolution', 'metrics-cookbook', 'data-flow'])
+  for (const name of ['code-map', 'graph-impact-index', 'data-atlas', 'feature-map', 'map-evolution', 'metrics-cookbook', 'data-flow', 'map-snapshot'])
     fs.writeFileSync(path.join(dir, name + '.json'), '{}');
   publishMap(qa, { revision: 1, meta: {} }, [], 'digest');
   assert.ok(hasCompleteMap(qa));

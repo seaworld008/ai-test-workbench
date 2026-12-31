@@ -1,6 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
+import { readImportSource } from './import-read.mjs';
 import { runProcess } from '../core/proc.mjs';
 import { canonicalFsPath, resolveGitRoot } from '../kernel/gate-kernel.mjs';
 import { addJavaAndXmlReverseEdges, isIgnoredWorkbenchArtifactPath } from './java-support.mjs';
@@ -39,8 +40,8 @@ export const GLOBAL_INFRA_PATTERNS = [
 
 const ROUTER_FILE_RE = /(?:^|\/)(?:[a-z0-9_-]*-)?(?:router|routes)(?:\/|\.|-[a-z])/i;
 
-/** @param {string} repoDir */
-function loadTsConfigPathAliases(repoDir) {
+/** @param {string} repoDir @param {import('./import-read.mjs').ImportIssue[]} issues */
+function loadTsConfigPathAliases(repoDir, issues) {
   /** @type {Array<{ prefix: string, targetRelPrefix: string }>} */
   const aliases = [];
   const realRepoDir = canonicalFsPath(repoDir);
@@ -48,7 +49,9 @@ function loadTsConfigPathAliases(repoDir) {
     const p = path.join(realRepoDir, name);
     if (!fs.existsSync(p)) continue;
     try {
-      const stripped = stripJsCommentsPreserveStrings(fs.readFileSync(p, 'utf8'));
+      const raw = readImportSource(p, name, issues);
+      if (raw === null) continue;
+      const stripped = stripJsCommentsPreserveStrings(raw);
       const parsed = JSON.parse(stripped);
       const baseUrl = parsed?.compilerOptions?.baseUrl
         ? path.resolve(realRepoDir, parsed.compilerOptions.baseUrl)
@@ -78,11 +81,11 @@ function loadTsConfigPathAliases(repoDir) {
  * @param {{ includeQa?: boolean, maxFiles?: number, prefix?: string }} options
  */
 function populateRepoIntoReverseGraph(repoDir, reverse, routeRegEdges, options) {
-  const pathAliases = loadTsConfigPathAliases(repoDir);
   const index = buildRepoSourceIndex(repoDir, {
     includeQa: Boolean(options.includeQa),
     maxFiles: options.maxFiles ?? DEFAULT_PER_REPO_GRAPH_FILES,
   });
+  const pathAliases = loadTsConfigPathAliases(repoDir, index.issues);
   const pyRelFiles = index.files.filter((f) => f.rel.endsWith('.py')).map((f) => f.rel);
 
   /** @type {Map<string, Set<string>>} */
@@ -99,10 +102,8 @@ function populateRepoIntoReverseGraph(repoDir, reverse, routeRegEdges, options) 
 
   for (const { full, rel: fromRel } of index.files) {
     if (fromRel.endsWith('.java') || fromRel.endsWith('.xml')) continue;
-    let stat;
-    try { stat = fs.statSync(full); } catch { continue; }
-    if (stat.size > 512 * 1024) continue;
-    const rawText = fs.readFileSync(full, 'utf8');
+    const rawText = readImportSource(full, fromRel, index.issues);
+    if (rawText === null) continue;
     if (fromRel.endsWith('.py')) {
       for (const targetRel of extractPythonImportTargets(fromRel, rawText, index, pyRelFiles)) {
         addEdge(localReverse, targetRel, fromRel);
@@ -135,7 +136,7 @@ function populateRepoIntoReverseGraph(repoDir, reverse, routeRegEdges, options) 
 
   /** @type {Map<string, Set<string>>} */
   const javaReverse = new Map();
-  addJavaAndXmlReverseEdges(index.files, javaReverse, stripJsCommentsPreserveStrings);
+  addJavaAndXmlReverseEdges(index.files, javaReverse, stripJsCommentsPreserveStrings, index.issues);
   for (const [k, set] of javaReverse.entries()) {
     const pk = options.prefix ? `${options.prefix}/${k}` : k;
     let dest = reverse.get(pk);
@@ -143,7 +144,7 @@ function populateRepoIntoReverseGraph(repoDir, reverse, routeRegEdges, options) 
     for (const v of set) dest.add(options.prefix ? `${options.prefix}/${v}` : v);
   }
 
-  return index.truncated;
+  return { truncated: index.truncated, issues: index.issues };
 }
 
 /**
@@ -153,26 +154,31 @@ function populateRepoIntoReverseGraph(repoDir, reverse, routeRegEdges, options) 
  * @param {{ includeQa?: boolean, maxFiles?: number, repos?: string[] }} [options]
  */
 export function buildReverseImportGraph(repoDir, options = {}) {
-  /** @type {Map<string, Set<string>> & { truncated?: boolean, routeRegistrationEdges?: Map<string, Set<string>> }} */
-  const reverse = new Map();
   /** @type {Map<string, Set<string>>} */
   const routeRegEdges = new Map();
-  reverse.truncated = false;
-  reverse.routeRegistrationEdges = routeRegEdges;
+  /** @type {Map<string, Set<string>>} */
+  const edges = new Map();
+  /** @type {import('./import-read.mjs').ImportIssue[]} */
+  const issues = [];
+  const reverse = Object.assign(edges, { truncated:false, incomplete:false, issues, routeRegistrationEdges:routeRegEdges });
 
   const repos = Array.isArray(options.repos) && options.repos.length > 0 ? options.repos : repoDir ? [repoDir] : [];
-  const validRepos = [...new Set(repos.filter((r) => r && fs.existsSync(r)).map((r) => path.resolve(r)))];
+  const validRepos = [...new Set(repos.filter(Boolean).map((r) => path.resolve(r)))];
   if (validRepos.length === 0) return reverse;
 
   for (const { root, label } of assignRepoLabels(validRepos)) {
-    const truncated = populateRepoIntoReverseGraph(root, reverse, routeRegEdges, {
+    const result = populateRepoIntoReverseGraph(root, reverse, routeRegEdges, {
       includeQa: options.includeQa,
       maxFiles: options.maxFiles,
       prefix: label,
     });
-    if (truncated) reverse.truncated = true;
+    if (result.truncated) reverse.truncated = true;
+    for (const issue of result.issues) {
+      issues.push({ ...issue, file: label ? label + '/' + issue.file.replace(/^\.\//, '') : issue.file });
+    }
   }
 
+  reverse.incomplete = issues.length > 0;
   return reverse;
 }
 

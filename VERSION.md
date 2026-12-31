@@ -1,6 +1,6 @@
-# 版本与兼容性矩阵 (v6.10.0)
+# 版本与兼容性矩阵 (v6.11.0)
 
-> [English Version](./VERSION.en.md) · [简体中文主文档](./README.md) · **工作台与门禁内核版本**：`6.10.0`（单一真源：`src/core/version.mjs`） · **核验日期**：`2026-12-30`
+> [English Version](./VERSION.en.md) · [简体中文主文档](./README.md) · **工作台与门禁内核版本**：`6.11.0`（单一真源：`src/core/version.mjs`） · **核验日期**：`2026-12-31`
 
 ## 1. 运行时与工具链要求
 
@@ -18,7 +18,7 @@
 
 | 工件类型 | 当前 Schema 版本 | 对应模块 |
 |---|---|---|
-| **Gate Kernel** | `6.10.0` | 权威源码 `src/kernel/gate-kernel.mjs`（18 条可插拔规则 `AITEST-G101..G118` + 经治理锁校验的声明式 `qa/support/project-rules.json`，治理锁同步封签 `.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`，单向同步镜像 `templates/playwright-qa/support/gate-kernel.mjs`，`doctor` 与 `check:vendor` 双重校验漂移） |
+| **Gate Kernel** | `6.11.0` | 权威源码 `src/kernel/gate-kernel.mjs`（18 条可插拔规则 `AITEST-G101..G118` + 经治理锁校验的声明式 `qa/support/project-rules.json`，治理锁同步封签 `.aitest/mcp.lock` 与 `.aitest/engine-manifest.json`，单向同步镜像 `templates/playwright-qa/support/gate-kernel.mjs`，`doctor` 与 `check:vendor` 双重校验漂移） |
 | **Data Flow** | v1 | [业务数据流与真实源码验收](./docs/source-verification.md) · `data-flow.json` · `DATA_FLOW.md` · `project-viewer.html` |
 | **Living Code Map** | `v5.2` (`schemaVersion: 5`) | `src/codemap/{sync,v5-fusion,php-extractor,python-extractor,query}.mjs`、`src/codemap/providers/`（PHP ThinkPHP/FastAdmin/Laravel 全栈提取 + Vue 3/TS 泛型 HTTP + Python 多框架 + Spring/MyBatis L0 提取 + 大仓扫描预算 `32000`/仓 + `MAX_SERVICE_CHAINS=20000` + L1 解耦 `codebase-memory-mcp@0.13.0` 侧车 + L2 反腐败融合） |
 | **Living Data & Semantic Atlas** | `v1` (`schemaVersion: 1`) | `src/codemap/{data-extractor,schema-ingest,data-atlas,atlas-viewer,query}.mjs`（Java/PHP/SQL/Prisma/Python 实体/字段注释/外键/枚举字典、`@Scheduled`/`@XxlJob` 写表关联、反转状态陷阱检测 `INVERTED_STATUS_TRAP`、五类表角色分类、`information_schema`/DDL 快照漂移检测、`semantic-rules.json` 指标口径与离线零 CDN `atlas-viewer.html`） |

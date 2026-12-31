@@ -1,5 +1,4 @@
 // @ts-check
-import fs from 'node:fs';
 import {linkLocalHelpers,objectMemberRanges} from './local-helpers.mjs';
 import { collectImportUses, vueScripts, lineNumbers } from './component-uses.mjs';
 import { normalizeRoutePath } from './route-matcher.mjs';
@@ -268,7 +267,7 @@ export function extractExportedUrlPrefixHelpers(stripped, localConsts) {
  * Resolves cross-file URL prefix helpers and re-extracts API calls for files importing them (walk-order independent).
  * @param {{
  *   frontendApiCalls: Array<{ method: string, path: string, rawPath?: string, file: string, fnName?: string, clientFile?: string }>,
- *   feImportCandidates: Array<{ filePath: string, bareRel: string, relFile: string, ext: string, imports: string[] }>,
+ *   feImportCandidates: Array<{ filePath: string, bareRel: string, relFile: string, ext: string, imports: string[], text: string }>,
  *   urlPrefixHelpersByFile: Record<string, Record<string, string>>,
  *   exportedConstsByFile: Record<string, Record<string, string>>,
  *   repoDir: string,
@@ -287,7 +286,7 @@ export function resolveCrossFilePrefixHelperCalls({
       const importedConsts = {};
       for (const imp of cand.imports) if (exportedConstsByFile[imp]) Object.assign(importedConsts, exportedConstsByFile[imp]);
       if (Object.keys(importedConsts).length === 0) continue;
-      const strippedH = stripJsComments(fs.readFileSync(cand.filePath, 'utf8'));
+      const strippedH = stripJsComments(cand.text);
       const expHelpers = extractExportedUrlPrefixHelpers(strippedH, extractLocalJsStringConsts(strippedH, importedConsts));
       if (Object.keys(expHelpers).length > 0) urlPrefixHelpersByFile[cand.bareRel] = { ...(urlPrefixHelpersByFile[cand.bareRel] || {}), ...expHelpers };
     }
@@ -297,7 +296,7 @@ export function resolveCrossFilePrefixHelperCalls({
   for (const cand of feImportCandidates) {
     if (cand.ext !== '.cjs' && !cand.imports.some((imp) => imp in urlPrefixHelpersByFile)) continue;
     const resolvedFe = extractFrontendImportsAndApis({
-      filePath: cand.filePath, relFile: cand.bareRel, ext: cand.ext, text: fs.readFileSync(cand.filePath, 'utf8'),
+      filePath: cand.filePath, relFile: cand.bareRel, ext: cand.ext, text: cand.text,
       repoDir, fileIndex, resolveImportCandidate, externalPrefixHelpers: urlPrefixHelpersByFile,
     });
     for (const c of resolvedFe.apiCalls) {

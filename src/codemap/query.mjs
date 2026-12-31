@@ -1,5 +1,6 @@
 // @ts-check
 import { redactSecrets } from '../core/redact.mjs';
+import {flowSelector} from './flow-search.mjs';
 import { sanitizeUntrustedCodeMetadata } from '../mcp-hub/auditor.mjs';
 
 /** @param {unknown} val @param {number} [maxLen] @returns {string} */
@@ -237,11 +238,12 @@ export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQu
     }
   }
   const callersMap = graphIndex?.symbolCallers || {};
+  const selector=flowSelector(query);
   for (const [file, list] of Object.entries(graphIndex?.fileSymbols || {})) {
     for (const sym of Array.isArray(list) ? list : []) {
       if (symbols.length >= 25) break;
       const rawSid = String(sym?.id || (sym?.name ? `${file}#${sym.name}` : ''));
-      if (!hit(rawSid) && !hit(sym?.name) && !hit(file)) continue;
+      if (selector.method ? !selector.accepts(rawSid,[],sym.className) : !hit(rawSid) && !hit(sym?.name) && !hit(file)) continue;
       const id = cleanMeta(rawSid, 200);
       if (!id || seenSym.has(id)) continue;
       seenSym.add(id);
@@ -286,6 +288,8 @@ export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQu
   }
 
   const atlasSlice = queryDataAtlasSlice(needle, dataAtlas);
+  const actions=(featureMap?.actions||[]).filter((/** @type {any} */ a)=>selector.method?
+    selector.accepts(a.method,[]):hit(a.title)||hit(a.api)||hit(a.method)||a.routes.some(hit)||a.tables.some(hit));
   const matchedFeatures = (Array.isArray(featureMap?.features) ? featureMap.features : [])
     .filter((/** @type {any} */ f) => hit(f.name) || hit(f.id) || hit(f.controllerFile) || (f.operations || []).some((/** @type {any} */ o) => hit(o.title)) || (f.tables || []).some((/** @type {any} */ t) => hit(t.table)))
     .sort((/** @type {any} */ a, /** @type {any} */ b) => Number(hit(b.name)) - Number(hit(a.name)) || b.criticality.score - a.criticality.score)
@@ -304,6 +308,9 @@ export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQu
     }));
   return {
     query,
+    actionCount:actions.length,matchedActions:actions.slice(0,20).map((/** @type {any} */ a)=>({
+      api:a.api,title:cleanMeta(a.title),method:a.method,line:a.line,routes:a.routes.slice(0,8),evidence:a.evidence,
+    })),
     mode: liveQueryRes?.ok ? 'enriched' : String(codeMap?.meta?.graphEngine?.mode || 'builtin-fallback'),
     matchedRoutes,
     matchedApis,
@@ -314,6 +321,6 @@ export function buildCompositeCodeMapQuery(rawQuery, codeMap, graphIndex, liveQu
     hotspots,
     callers,
     callees,
-    truncated: Boolean(liveQueryRes?.truncated || symbols.length >= 25),
+    truncated: Boolean(liveQueryRes?.truncated || symbols.length > 20 || actions.length>20),
   };
 }

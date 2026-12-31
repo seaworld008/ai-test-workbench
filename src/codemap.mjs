@@ -1,6 +1,7 @@
 // @ts-check
 import path from 'node:path';
 import { formatMapBrief } from './codemap/map-brief.mjs';
+import {agentAnswer,comparison,readComparison} from './codemap/map-answer.mjs';
 import { resolveQaDirectory } from './agents.mjs';
 import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
 import { WORKBENCH_VERSION } from './core/version.mjs';
@@ -105,6 +106,8 @@ export {
  *   engine?: string,
  *   query?: string,
  *   flow?: string,
+ *   flows?:string[], rescan?:string[], rescanProfile?:string, brief?:boolean, readOnly?:boolean, incremental?:boolean,
+ *   limit?:number, offset?:number, comparePath?:string,
  *   ask?: string,
  *   blast?: string,
  *   schemaPath?: string,
@@ -171,7 +174,21 @@ export async function runMapCommand(options = {}) {
     });
   }
 
-  const out = await syncLivingCodeMap(qaDir, {
+  const flows=options.flows||[options.flow || (options.brief?(options.blast||options.query):'') || ''].filter(Boolean);
+  const {limit=options.brief?3:80,offset=0}=options;
+  if(!Number.isSafeInteger(limit)||limit<1||limit>80||!Number.isSafeInteger(offset)||offset<0||
+    flows.length>32||flows.some(s=>!s.trim()||s.length>512)||options.readOnly&&(options.force||options.incremental||options.rescanProfile||options.rescan?.length)){
+    return failMap('Use 1–80 for limit, a non-negative offset and up to 32 flow terms. Read-only excludes force/rescan/incremental.',
+      {exitCode:64,blockerKind:'USAGE_ERROR'});
+  }
+  let baseline;
+  if(options.comparePath){
+    try{baseline=readComparison(options.comparePath);}
+    catch{return failMap('Use an accessible map-snapshot.json (up to 64 MiB).',{blockerKind:'INVALID_SNAPSHOT'});}
+  }
+  let out;
+  try{
+  out = await syncLivingCodeMap(qaDir, {
     workspaceRoot: resolvedTarget,
     lang,
     repo: options.repo,
@@ -179,17 +196,26 @@ export async function runMapCommand(options = {}) {
     maxScanFiles: options.maxScanFiles,
     engine: options.engine,
     query: options.query,
-    flow: options.flow,
+    flows,limit,offset,readOnly:options.readOnly,rescan:options.rescan,rescanProfile:options.rescanProfile,brief:options.brief,incremental:options.incremental,
     ask: options.ask,
     blast: options.blast,
     schemaPath: options.schemaPath,
     semanticRulesPath: options.semanticRulesPath,
-    noHtml: Boolean(options.noHtml),
+    noHtml: Boolean(options.noHtml||options.readOnly),
     syncImpact: !options.noSyncImpact,
     refreshStale: true,
     skipWriteIfUnchanged: options.force ? false : true,
     force: Boolean(options.force),
   });
+  if(baseline)out={...out,comparison:comparison(baseline,out,flows,options.limit,offset)};
+  }catch(err){
+    const reason=err instanceof Error?err.message:'';
+    if(/^(STALE_INDEX|INDEX_ROOT_MISMATCH|INDEX_UNAVAILABLE)$/.test(reason))
+      return failMap('Read-only map unavailable. Verify the source roots and refresh the index.',{
+        blockerKind:reason,recoverySteps:['aitw map --target "'+resolvedTarget+'" --force --json']});
+    if(reason.includes('--rescan'))return failMap(reason,{exitCode:64,blockerKind:'USAGE_ERROR'});
+    throw err;
+  }
 
   if (!options.json) {
     for (const w of out.warnings || []) console.warn(`[CodeMap WARN] ${w}`);
@@ -212,18 +238,20 @@ export async function runMapCommand(options = {}) {
       );
     }
   }
+  const data=agentAnswer(out,options);
   return emitCommandResult(
     buildCommandResult({
       tool: 'map',
       outcome: 'pass',
       ok: true,
       exitCode: 0,
-      summary: `Living Code Map v5 synced rev #${out.revision} (${out.coverage.coveredRoutes}/${out.coverage.totalRoutes} routes linked to specs, ${out.coverage.coveragePct}%, engine=${out.graphEngine?.mode || 'builtin-fallback'})`
+      summary: options.brief ? 'Static map #'+out.revision+' · businessExecuted='+out.flowSummary.businessExecuted :
+        `Living Code Map v5 synced rev #${out.revision} (${out.coverage.coveredRoutes}/${out.coverage.totalRoutes} routes linked to specs, ${out.coverage.coveragePct}%, engine=${data.assessment.selection})`
         + (out.flowQuery ? ` Flow ${out.flowQuery.status} seeds=${out.flowQuery.seedCount} truncated=${out.flowQuery.displayTruncated}` : '')
         + (out.blastResult ? ` Blast risk=${out.blastResult.risk.level} match=${out.blastResult.matchStatus} regression=${out.blastResult.recommendedMode}` : ''),
       nextRecommendedActions: out.blastResult?.nextActions,
-      data: out,
+      data,
     }),
-    { asJson: Boolean(options.json) }
+    { asJson: Boolean(options.json), compatSpreadData: !options.brief, compact:options.brief }
   );
 }

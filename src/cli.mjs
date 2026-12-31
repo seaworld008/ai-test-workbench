@@ -77,6 +77,9 @@ function printCommandHelp(cmd, spec, lang) {
     console.log(lang === 'zh' ? '示例（已初始化的项目）' : 'Examples for an initialized project');
     console.log('  aitw map --target . --engine builtin');
     console.log('  aitw map --target . --flow "OrderService#submit" --json');
+    console.log('  aitw map --target . --engine builtin --incremental --no-html --json');
+    console.log('  aitw map --target . --read-only --flow "OrderService#submit" --flow "orders" --brief --limit 3 --offset 0 --json');
+    console.log('  aitw map --target . --rescan application/admin/controller/Orders.php --compare ./baseline/map-snapshot.json --json');
     console.log('  aitw map --target . --blast "OrderService.java#submit" --json');
     console.log(lang === 'zh' ? '离线地图　qa/knowledge/project-viewer.html' : 'Offline map: qa/knowledge/project-viewer.html');
   }

@@ -215,7 +215,7 @@ export function validateToolPathArgs(args, target, allowedRoots) {
 
   /** @type {Record<string, string>} */
   const atlasPaths = {};
-  for (const field of ['schemaPath', 'semanticRulesPath']) {
+  for (const field of ['schemaPath', 'semanticRulesPath','comparePath']) {
     const val = args[field];
     if (val === undefined || val === null || val === '') continue;
     const raw = String(val);

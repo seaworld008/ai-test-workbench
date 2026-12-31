@@ -7,7 +7,7 @@ export function projectHtml(flow,cm,fm,atlas,lang,roots){
   const labels=zh?['项目总览','代码地图','功能地图','数据流','数据实体','风险与验证','对比快照']:
     ['Overview','Code','Features','Data flow','Entities','Review & tests','Compare'];
   const payload={
-    labels, roots,
+    labels, roots, scan:cm.meta.scanCoverage,
     summary:flow.summary, coverage:cm.coverage, revision:cm.revision, scanned:cm.meta.scannedFiles, truncated:cm.meta.truncated,
     keys:Object.keys(cm.apis||{}),engine:cm.meta.graphEngine?.degradedReason==='builtin-engine-requested'?(zh?'内置引擎':'built-in engine'):
       cm.meta.graphEngine?.mode==='builtin-fallback'?(zh?'内置引擎（回退）':'built-in fallback'):cm.meta.graphEngine?.mode,
@@ -39,7 +39,7 @@ a,.tag{color:#00655e}.tag{background:#e6f4f1;padding:2px 9px;font-size:13px;bord
 .warn{background:#fff3df;color:#784218;padding:9px 13px;border-left:3px solid #c57d31;margin:12px 0}
 .code{font:13px/1.55 Consolas,monospace}main{padding-bottom:50px}hr{border:0;border-top:1px solid #dae3e5}p{margin:6px 0}
 @media(max-width:690px){.grid{grid-template-columns:repeat(2,1fr);gap:5px}.card{padding:12px 10px;margin:4px 0}nav{gap:3px}nav button{font-size:13px;padding:8px 5px}}
-</style></head><body><header><div class="wrap"><small>AI TEST WORKBENCH　 /　6.10</small><h1>${zh?'项目代码与业务地图':'Project code and business map'}</h1><small id="meta"></small></div></header>
+</style></head><body><header><div class="wrap"><small>AI TEST WORKBENCH　 /　6.11</small><h1>${zh?'项目代码与业务地图':'Project code and business map'}</h1><small id="meta"></small></div></header>
 <nav id="nav"></nav><main id="content"></main><script type="application/json" id="data">${data}</script><script>${flowSelector.toString()}
 ${viewerScript}</script></body></html>`;
 }
@@ -80,7 +80,8 @@ function home(){
  (d.fallback?'<div class="warn">'+t('外部引擎未启用　','External engine unavailable · ')+e(d.fallback)+'</div>':'')+
  '<h2>'+t('建图范围','Scope')+'</h2><section>'+e(d.scanned)+t(' 个文件　·　',' files · ')+s.endpoints+t(' 个后端端点　·　',' endpoints · ')+s.components+t(' 个已关联组件　·　',' linked components · ')+s.componentCalls+t(' 条组件调用关系',' component links')+
  '<p>'+t('静态分析有局限。下列数字包含候选关系，点击信号查调用方。','Static evidence includes candidates. Select a signal for callers.')+'</p>'+
- join(Object.entries(s.signals),([k,v])=>btn(3,k+' '+v,k))+'<div class="warn">'+(d.truncated?t('扫描被截断。','Truncated. '):'')+s.partialFiles+t(' 个 Java 文件解析不完整。',' partial Java files. ')+s.findings+t(' 条待复核线索。',' review candidates. ')+btn(5,t('查看风险','Review'))+'</div></section>'+
+ join(Object.entries(s.signals),([k,v])=>btn(3,k+' '+v,k))+'<div class="warn">'+(d.truncated?t('扫描被截断。','Truncated. '):'')+s.partialFiles+t(' 个文件的调用分析有缺口。',' partially resolved files. ')+s.findings+t(' 条待复核线索。',' review candidates. ')+btn(5,t('查看风险','Review'))+'</div>'+
+ (d.scan&&!d.scan.complete?detail(t('扫描不完整','Incomplete scan'),t('跳过 / 部分 / 失败 ','Skipped / partial / failed ')+[d.scan.skipped,d.scan.partial,d.scan.failed].join(' / '),join(d.scan.issues,x=>'<p>'+e(x.reason)+' · '+e(x.file)+' '+e(x.sizeBytes)+' / '+e(x.limitBytes)+'</p>')):'')+'</section>'+
  '<h2>'+t('证据与验证','Evidence and verification')+'</h2><section>'+stats()+'<p>'+t('A 运行观测　B 源码直接证据　C 跨文件推导　D 启发式候选　UNKNOWN 未解析','A observed · B direct source · C derived · D heuristic · UNKNOWN unresolved')+'</p></section>'+
  '<section>'+join(['SYSTEM_MAP.md','FEATURE_MAP.md','DATA_FLOW.md','DATA_ATLAS.md','data-flow.json','map-snapshot.json','atlas-viewer.html'],x=>'<a href="'+x+'">'+x+'</a>　')+'</section>'
 }
@@ -109,7 +110,9 @@ function compare(){
  try{const file=ev.target.files[0];if(file.size>32000000)throw Error()
  const other=JSON.parse(await file.text())
  if(!Array.isArray(other.apis)||!Array.isArray(other.tables)||!other.features)throw Error()
- $('diff').innerHTML=join([['API',d.keys,other.apis],['Feature',d.features.map(x=>x[4]),Object.keys(other.features)],['Table',d.entities.map(x=>x[4]),other.tables]],([k,a,b])=>{
+ const relation=rows=>[...new Set(rows.map(r=>r[0]+' → '+r[1]+' ('+r[2]+')'))]
+ const calls=Array.isArray(other.calls)?[[t('静态调用边','Static calls'),relation(d.edges),relation(other.calls)]]:[]
+ $('diff').innerHTML=(calls.length?'':'NO_CALL_BASELINE')+join([...calls,['API',d.keys,other.apis],['Feature',d.features.map(x=>x[4]),Object.keys(other.features)],['Table',d.entities.map(x=>x[4]),other.tables]],([k,a,b])=>{
  const left=new Set(a),right=new Set(b),plus=a.filter(x=>!right.has(x)),minus=b.filter(x=>!left.has(x))
  return detail(k,'+ '+plus.length+' / − '+minus.length,join(plus,x=>'<p>+ '+e(x)+'</p>')+join(minus,x=>'<p>− '+e(x)+'</p>'))})
  }catch{$('diff').textContent=t('无法读取快照','Invalid snapshot')}}

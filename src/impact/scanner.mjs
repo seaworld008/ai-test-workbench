@@ -1,6 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
+/** @typedef {import('./import-read.mjs').ImportIssue} ImportIssue */
 
 export const GRAPH_EXTS = [
   '',
@@ -152,6 +153,7 @@ export function stripJsCommentsPreserveStrings(source) {
  *   lowerToRel: Map<string, string>,
  *   hasSrcDir: boolean,
  *   truncated: boolean,
+ *   issues: ImportIssue[],
  * }} RepoSourceIndex
  */
 
@@ -171,25 +173,21 @@ export function buildRepoSourceIndex(repoDir, options = {}) {
   /** @type {Map<string, string>} */
   const lowerToRel = new Map();
   let truncated = false;
+  /** @type {ImportIssue[]} */
+  const issues = [];
   const hasSrcDir = fs.existsSync(path.join(repoDir, 'src'));
   const rootStartsInSrc = path.basename(path.resolve(repoDir)) === 'src';
 
   const walk = (/** @type {string} */ dir, /** @type {string} */ relDir, /** @type {boolean} */ hasSrcAncestor) => {
-    if (files.length >= maxFiles) {
-      truncated = true;
-      return;
-    }
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     } catch {
+      issues.push({ file: (relDir || '.') + '/', reason:'DIRECTORY_READ_FAILED', sizeBytes:null, limitBytes:null });
       return;
     }
     for (const entry of entries) {
-      if (files.length >= maxFiles) {
-        truncated = true;
-        break;
-      }
+      if (truncated) break;
       if (GRAPH_IGNORE_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
       if (!options.includeQa) {
         if (entry.name === 'qa') continue;
@@ -203,6 +201,11 @@ export function buildRepoSourceIndex(repoDir, options = {}) {
         if (IGNORED_VENDOR_DIR_SUFFIXES.some((sfx) => rel === sfx || rel.endsWith(`/${sfx}`))) continue;
         walk(full, rel, hasSrcAncestor || entry.name === 'src');
       } else if (entry.isFile() && SOURCE_FILE_RE.test(entry.name) && !/\.min\.[mc]?js$/i.test(entry.name)) {
+        if (files.length >= maxFiles) {
+          truncated = true;
+          issues.push({ file: rel, reason:'FILE_COUNT_LIMIT', sizeBytes:null, limitBytes:null });
+          break;
+        }
         relSet.add(rel);
         lowerToRel.set(rel.toLowerCase(), rel);
         files.push({ full, rel });
@@ -211,7 +214,7 @@ export function buildRepoSourceIndex(repoDir, options = {}) {
   };
 
   walk(repoDir, '', rootStartsInSrc);
-  return { files, relSet, lowerToRel, hasSrcDir, truncated };
+  return { files, relSet, lowerToRel, hasSrcDir, truncated, issues };
 }
 
 /**

@@ -1,6 +1,7 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
+import { readImportSource } from './import-read.mjs';
 import { loadAndValidateAitestConfigFile } from '../core/config.mjs';
 import { isIgnoredWorkbenchArtifactPath } from '../core/workbench-paths.mjs';
 import { discoverMonorepoSubProjects } from '../init/stack-registry.mjs';
@@ -188,8 +189,9 @@ export function resolveImpactRepos(repoDir, qaDir, options = {}) {
  * @param {Array<{ full: string, rel: string }>} files
  * @param {Map<string, Set<string>>} reverseGraph
  * @param {(s: string) => string} stripCommentsFn
+ * @param {import('./import-read.mjs').ImportIssue[]} [issues]
  */
-export function addJavaAndXmlReverseEdges(files, reverseGraph, stripCommentsFn) {
+export function addJavaAndXmlReverseEdges(files, reverseGraph, stripCommentsFn, issues = []) {
   /** @type {Map<string, string>} */
   const fqcnToRel = new Map();
   /** @type {Map<string, Array<{ rel: string, className: string }>>} */
@@ -215,10 +217,8 @@ export function addJavaAndXmlReverseEdges(files, reverseGraph, stripCommentsFn) 
 
   for (const { full, rel } of files) {
     if (!rel.endsWith('.java') && !rel.endsWith('.xml')) continue;
-    let stat;
-    try { stat = fs.statSync(full); } catch { continue; }
-    if (stat.size > 512 * 1024) continue;
-    const raw = fs.readFileSync(full, 'utf8');
+    const raw = readImportSource(full, rel, issues);
+    if (raw === null) continue;
     if (rel.endsWith('.xml')) {
       if (/<mapper\b/i.test(raw)) xmlRecords.push({ rel, text: raw });
       continue;

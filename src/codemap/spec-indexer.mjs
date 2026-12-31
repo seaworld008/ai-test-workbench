@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { discoverMonorepoSubProjects } from '../init/stack-registry.mjs';
+import { stripJsCommentsPreserveStrings } from '../impact/scanner.mjs';
 import { normalizeRoutePath, normalizeSlash } from './route-matcher.mjs';
 
 const ALWAYS_IGNORE_DIRS = new Set([
@@ -51,20 +52,21 @@ export function detectMultiRepoRoots(parentDir) {
 export function walkSourceFiles(rootDir, limit = DEFAULT_PER_REPO_SCAN_FILES) {
   /** @type {string[]} */
   const out = [];
+  /** @type {string[]} */
+  const unreadableDirs = [];
   let truncated = false;
   const rootStartsInSrc = path.basename(path.resolve(rootDir)) === 'src';
 
   const walk = (/** @type {string} */ dir, /** @type {string} */ relDir, /** @type {boolean} */ hasSrcAncestor) => {
-    if (!dir || !fs.existsSync(dir)) return;
-    if (out.length >= limit) { truncated = true; return; }
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     } catch {
+      unreadableDirs.push(relDir || '.');
       return;
     }
     for (const entry of entries) {
-      if (out.length >= limit) { truncated = true; break; }
+      if (truncated) break;
       if (ALWAYS_IGNORE_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
       const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
@@ -75,6 +77,8 @@ export function walkSourceFiles(rootDir, limit = DEFAULT_PER_REPO_SCAN_FILES) {
         if (/\.min\.[mc]?js$/i.test(entry.name)) continue;
         const ext = path.extname(entry.name).toLowerCase();
         if (CODE_EXTS.has(ext) || SPRING_CFG_FILE_RE.test(entry.name) || PHP_VIEW_HTML_RE.test(childRel)) {
+          // A trailing README, ignored directory, etc. does not imply a missed source.
+          if (out.length >= limit) { truncated = true; break; }
           out.push(path.join(dir, entry.name));
         }
       }
@@ -82,7 +86,7 @@ export function walkSourceFiles(rootDir, limit = DEFAULT_PER_REPO_SCAN_FILES) {
   };
 
   walk(rootDir, '', rootStartsInSrc);
-  return { files: out, truncated };
+  return { files: out, truncated, unreadableDirs };
 }
 
 /**
@@ -121,6 +125,15 @@ function extractWaitForArgBlocks(text) {
   return blocks;
 }
 
+/** Recognize legacy templates from their content, even after a file rename.
+ * A project may replace a default-named file with a real business scenario.
+ * @param {string} source */
+export function isScaffoldSpec(source) {
+  return /@scaffold\b/.test(source) ||
+    (source.includes('Baseline HTTP & Header Contract') && source.includes('E2E_API_HEALTH_PATH')) ||
+    (source.includes('Offline Workbench Self-Check') && source.includes('page.setContent('));
+}
+
 /** @param {string} qaDir */
 export function indexQaSpecs(qaDir) {
   const testsDir = path.join(qaDir, 'tests');
@@ -139,7 +152,8 @@ export function indexQaSpecs(qaDir) {
         !entry.name.endsWith('.official.example.ts')
       ) {
         const rel = normalizeSlash(path.relative(qaDir, full));
-        const text = fs.readFileSync(full, 'utf8');
+        const source = fs.readFileSync(full, 'utf8');
+        const text = stripJsCommentsPreserveStrings(source);
         /** @type {Set<string>} */
         const uiRoutes = new Set();
         /** @type {Set<string>} */
@@ -180,7 +194,7 @@ export function indexQaSpecs(qaDir) {
             apiPaths.add(normalizeRoutePath(rm[1].replace(/\\\//g, '/')));
           }
         }
-        specs.push({ specFile: rel, ...(/@scaffold\b/.test(text) ? { scaffold: true } : {}),
+        specs.push({ specFile: rel, ...(isScaffoldSpec(source) ? { scaffold: true } : {}),
           uiRoutes: [...uiRoutes], apiPaths: [...apiPaths], apiMethods });
       }
     }

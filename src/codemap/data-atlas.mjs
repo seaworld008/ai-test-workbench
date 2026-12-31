@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
 import { resolveRelations, statementJoins } from './lineage.mjs';
 import { classifyTableActivityRole, extractShardingBase } from './data-extractor.mjs';
+import {indexPhpTables} from './php-links.mjs';
 
 const MAX_HISTORY_ENTRIES = 30;
 const SOFT_DELETE_COLS = ['deleted', 'is_deleted', 'is_delete', 'is_del', 'del_flag', 'delete_flag', 'delete_status', 'deletetime', 'delete_time', 'deleted_at'];
@@ -233,6 +234,7 @@ export function buildLivingDataAtlas(input) {
   for (const rawEnt of sourceIndex?.dbEntities || []) {
     mergeCodeEntity({ table: rawEnt.table, file: rawEnt.file, source: rawEnt.source }, false);
   }
+  const evidenceFor=indexPhpTables(sourceIndex?.phpGraph,mergeCodeEntity);
 
   /** @type {Map<string, string[]>} */
   const apiRefsByTable = new Map();
@@ -266,6 +268,7 @@ export function buildLivingDataAtlas(input) {
       const apiRefs = [...new Set([...(apiRefsByTable.get(tLow) || []), ...(baseLow ? apiRefsByTable.get(baseLow) || [] : [])])];
       return {
         id: e.id,
+        ...(keysByTable.get(tLow)?.length===1 ? evidenceFor(tLow) : {}),
         schema: e.schema,
         table: e.table,
         system: e.system,

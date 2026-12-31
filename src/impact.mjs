@@ -1,12 +1,14 @@
 // @ts-check
 import { mapReadiness, readRecord } from './codemap/checkpoint.mjs';
 import { impactLinks } from './codemap/lineage.mjs';
+import { loadAndValidateImpactRules, inspectSpecs, extractReqIdsFromFile, readCodeMapSafe, createSelection } from './impact/spec-selection.mjs';
+import { buildRegressionPlan, traceAffectedEntries } from './impact/regression-plan.mjs';
 import { isPathWithinRoot } from './mcp/security.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveQaDirectory } from './agents.mjs';
-import { compileGlob } from './core/glob.mjs';
-import { buildCommandResult, emitCommandResult } from './core/outcome.mjs';
+import { buildCommandResult, emitCommandResult, stripVTControlCharacters } from './core/outcome.mjs';
+import { redactSecrets } from './core/redact.mjs';
 import { canonicalFsPath } from './kernel/gate-kernel.mjs';
 import { readLedgerHistory } from './ledger.mjs';
 import { buildLabeledRepoRoots, detectGlobalInfraImpact, resolveRepoFilePath } from './impact/global-infra-guard.mjs';
@@ -17,80 +19,19 @@ import {
 } from './impact/graph.mjs';
 import {
   buildCodeMapFileToSpecMap, evaluateUpwardDependentClosure, extractCandidateStem,
-  isIgnoredWorkbenchArtifactPath, listAllSpecFiles, resolveImpactRepos, specMatchesStemExactSegment,
+  isIgnoredWorkbenchArtifactPath, resolveImpactRepos, specMatchesStemExactSegment,
 } from './impact/java-support.mjs';
 import { DEFAULT_PER_REPO_GRAPH_FILES } from './impact/scanner.mjs';
 
+export { evaluateImpactRecall } from './impact/recall.mjs';
 export {
   buildGraphImpactIndex, buildReverseImportGraph, collectGitChangedFiles, collectGitDiffHunks,
   detectGlobalInfraImpact, evaluateGraphAssistedImpact, findTransitiveDependents, loadGraphImpactIndex,
 };
 
-/** @param {string} pattern @returns {boolean} */
-function isOverbroadCatchAllGlob(pattern) {
-  const clean = String(pattern || '').trim().replace(/^\.\//, '');
-  return clean === '**' || clean === '*' || clean === '**/*' || clean === 'src/**' || clean === 'src/**/*';
-}
-
-export { evaluateImpactRecall } from './impact/recall.mjs';
-
-/** @param {string} filePath */
-function loadAndValidateImpactRules(filePath) {
-  if (!fs.existsSync(filePath)) return { ok: true, rules: /** @type {Array<{ rawMatch: string, patterns: RegExp[], specs: string[], fullSuite: boolean }>} */ ([]), errorReason: null };
-  /** @type {Array<{ match?: string | string[], source?: string, specs?: string[], fullSuite?: boolean }>} */
-  let rawRules = [];
-  try {
-    const rawMap = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    rawRules = Array.isArray(rawMap.rules) ? rawMap.rules : [];
-  } catch {
-    return { ok: false, rules: [], errorReason: `Invalid JSON in ${path.basename(filePath)} — falling back to full suite.` };
-  }
-  for (const r of rawRules) {
-    const rawPatterns = /** @type {string[]} */ ((Array.isArray(r.match) ? r.match : [r.source || r.match]).filter(Boolean));
-    if (!r.fullSuite && rawPatterns.some(isOverbroadCatchAllGlob)) {
-      return { ok: false, rules: [], errorReason: `Overbroad wildcard rule (${rawPatterns.join(', ')}) in ${path.basename(filePath)} without fullSuite:true rejected — falling back to full suite.`, via: `overbroad-impact-rule-blocked: ${rawPatterns.join(', ')}` };
-    }
-  }
-  return {
-    ok: true,
-    errorReason: null,
-    rules: rawRules.map((r) => ({
-      rawMatch: Array.isArray(r.match) ? r.match.join(', ') : String(r.source || r.match || ''),
-      patterns: /** @type {string[]} */ ((Array.isArray(r.match) ? r.match : [r.source || r.match]).filter(Boolean)).map(compileGlob),
-      specs: Array.isArray(r.specs) ? r.specs : [],
-      fullSuite: Boolean(r.fullSuite),
-    })),
-  };
-}
-
-/** @param {string} qaDir @param {string[]} allSpecs */
-function buildReqIdToSpecMap(qaDir, allSpecs) {
-  /** @type {Map<string, Set<string>>} */
-  const reqToSpecs = new Map();
-  for (const spRel of allSpecs) {
-    const abs = path.join(qaDir, spRel);
-    if (!fs.existsSync(abs)) continue;
-    for (const m of fs.readFileSync(abs, 'utf8').matchAll(/\bREQ-[A-Za-z0-9_-]+\b/g)) {
-      const id = m[0].toUpperCase();
-      let set = reqToSpecs.get(id);
-      if (!set) { set = new Set(); reqToSpecs.set(id, set); }
-      set.add(spRel);
-    }
-  }
-  return reqToSpecs;
-}
-
-/** @param {string} absFilePath @returns {string[]} */
-function extractReqIdsFromFile(absFilePath) {
-  if (!fs.existsSync(absFilePath)) return [];
-  try {
-    return [...new Set([...fs.readFileSync(absFilePath, 'utf8').matchAll(/\bREQ-[A-Za-z0-9_-]+\b/g)].map((m) => m[0].toUpperCase()))];
-  } catch { return []; }
-}
-
 /**
  * @typedef {{
- *   provider: string, version: string | null, binarySha256: string | null, mode: string, usedForNarrowing: boolean,
+ *   provider: string, version: string | null, binarySha256: string | null, mode: string, usedForNarrowing: boolean, selection?: string,
  *   fallbackReason?: string | null, touchedSymbols?: string[], affectedControllers?: string[], affectedViews?: string[],
  * }} ImpactGraphEngineMeta
  */
@@ -99,6 +40,8 @@ function extractReqIdsFromFile(absFilePath) {
  * @typedef {{
  *   mode: 'full' | 'targeted' | 'only-changed', downgraded?: boolean, reason: string, specs: string[],
  *   freshness?: any, evidencePaths?: any[], coverageGaps?: string[], fallbackReason?: string, totalSpecsCount?: number, reductionRatio?: number, why: Array<{ spec: string, via: string }>,
+ *   weakMatches?: Array<{ spec: string, via: string, reason: string }>, businessExecuted?: number, regressionPlan?: ReturnType<typeof buildRegressionPlan>,
+ *   importIssues?: Array<{ file: string, reason: string }>,
  *   recallEstimate: number | null, useOnlyChanged: boolean, changedFiles: string[], baseRef?: string, graphEngine?: ImpactGraphEngineMeta,
  * }} ImpactResult
  */
@@ -114,11 +57,16 @@ function makeFullImpactResult(reason, changedFiles, why = [], baseRef = undefine
   };
 }
 
-/** @param {string} qaDir @returns {Record<string, any> | null} */
-function readCodeMapSafe(qaDir) {
-  const cmPath = path.join(qaDir, 'knowledge', 'code-map.json');
-  if (!fs.existsSync(cmPath)) return null;
-  try { return JSON.parse(fs.readFileSync(cmPath, 'utf8')); } catch { return null; }
+/** @param {string[]} files @param {Array<{ file: string, reason: string }>} issues
+ * @param {ImpactGraphEngineMeta} engine @returns {ImpactResult} */
+function incompleteImportGraph(files, issues, engine) {
+  const fallbackReason = 'incomplete-import-graph';
+  const importIssues = issues.slice(0, 40);
+  return {
+    ...makeFullImpactResult('Importers could be missing from the reverse scan. Run the full suite.', files,
+      [{ spec: '*', via: fallbackReason }], undefined, { ...engine, usedForNarrowing: false, fallbackReason }),
+    fallbackReason, importIssues, coverageGaps: importIssues.map(issue => issue.file),
+  };
 }
 
 /** Additive-only graph selection with conservative fallback.
@@ -127,6 +75,13 @@ function readCodeMapSafe(qaDir) {
  * @returns {ImpactResult}
  */
 export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {}) {
+  return selectImpact(changedFiles, qaDir, repoDir, options, inspectSpecs(qaDir));
+}
+
+/** @param {string[]} changedFiles @param {string} qaDir @param {string} repoDir
+ * @param {Parameters<typeof evaluateImpactForFiles>[3]} options
+ * @param {ReturnType<typeof inspectSpecs>} specIndex @returns {ImpactResult} */
+function selectImpact(changedFiles, qaDir, repoDir, options = {}, specIndex) {
   const effectiveRepoDir = canonicalFsPath(repoDir) === canonicalFsPath(qaDir) ? path.dirname(qaDir) : repoDir;
   const qaRelPrefix = path.relative(canonicalFsPath(effectiveRepoDir), canonicalFsPath(qaDir)).replace(/\\/g, '/');
   const repos = Array.isArray(options.repos) && options.repos.length > 0 ? options.repos : resolveImpactRepos(effectiveRepoDir, qaDir);
@@ -143,6 +98,8 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
         version: graphIndexRes.index.graphEngine.version ?? null,
         binarySha256: graphIndexRes.index.graphEngine.binarySha256 ?? null,
         mode: String(graphIndexRes.index.graphEngine.mode || 'builtin'),
+        selection: graphIndexRes.index.graphEngine.degradedReason === 'builtin-engine-requested' ? 'builtin-requested'
+          : graphIndexRes.index.graphEngine.mode === 'builtin-fallback' ? 'fallback' : graphIndexRes.index.graphEngine.mode,
         usedForNarrowing: false,
       }
     : { provider: 'builtin', version: null, binarySha256: null, mode: 'builtin', usedForNarrowing: false };
@@ -161,7 +118,7 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
     return makeFullImpactResult(`Global cross-cutting infrastructure changed (${globalGuard.matchedFiles.join(', ')}) — running full regression suite.`, normalized, globalGuard.reasons.map((r) => ({ spec: '*', via: `global-infra-guard: ${r}` })), undefined, { ...baseGraphEngine, fallbackReason: 'global-infra-guard' });
   }
 
-  const allSpecs = listAllSpecFiles(path.join(qaDir, 'tests'), qaDir);
+  const { allSpecs, business, reqToSpecs } = specIndex;
   if (allSpecs.length === 0) return makeFullImpactResult('No spec files found in QA directory — falling back to full suite.', normalized, [], undefined, baseGraphEngine);
 
   const loadedManual = loadAndValidateImpactRules(path.join(qaDir, 'impact-map.json'));
@@ -171,14 +128,7 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
   const autoRulesPath = path.join(qaDir, 'knowledge', 'impact-map.auto.json');
   const loadedAuto = fs.existsSync(autoRulesPath) ? loadAndValidateImpactRules(autoRulesPath) : { ok: true, rules: [], errorReason: null };
   const compiledRules = [...loadedManual.rules, ...(loadedAuto.ok ? loadedAuto.rules : [])];
-  const reqToSpecs = buildReqIdToSpecMap(qaDir, allSpecs);
-
-  /** @type {Map<string, string[]>} */ const whyBySpec = new Map();
-  const addSpecReason = (/** @type {string} */ specRel, /** @type {string} */ reasonStr) => {
-    const arr = whyBySpec.get(specRel) || [];
-    if (!arr.includes(reasonStr)) arr.push(reasonStr);
-    whyBySpec.set(specRel, arr);
-  };
+  const { whyBySpec, weakMatches, addSpecReason, linkSource } = createSelection(specIndex);
 
   let allInsideQa = true;
   /** @type {string[]} */ const qaNonSpecFiles = [];
@@ -215,19 +165,19 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
   if (sourceFiles.length > 0 && graphIndexRes.ok && graphIndexRes.index) {
     const graphEval = evaluateGraphAssistedImpact({
       changedFiles: sourceFiles, diffHunks: options.diffHunks || null, graphIndex: graphIndexRes.index,
-      codeMap: readCodeMapSafe(qaDir), globalGuard, allSpecs,
+      codeMap: readCodeMapSafe(qaDir), globalGuard, allSpecs: [...business],
     });
     if (graphEval.eligible) {
       for (const sf of [...sourceFiles, ...graphEval.affectedJavaFiles, ...graphEval.affectedViews]) {
         for (const rule of compiledRules) {
           if (!rule.patterns.some((re) => re.test(sf))) continue;
           if (rule.fullSuite) return makeFullImpactResult(`Impact rule for "${sf}" requires full suite.`, normalized, [{ spec: '*', via: `fullSuite-rule: ${sf}` }], undefined, { ...baseGraphEngine, fallbackReason: 'fullSuite-rule' });
-          for (const sp of rule.specs) if (allSpecs.includes(sp)) addSpecReason(sp, `impact-rule: ${sf} (${rule.rawMatch})`);
+          for (const sp of rule.specs) linkSource(sp, `impact-rule: ${sf} (${rule.rawMatch})`);
         }
       }
       for (const item of graphEval.why) addSpecReason(item.spec, item.via);
       graphNarrowed = true;
-      activeGraphEngine = { ...graphEval.graphEngine, usedForNarrowing: true, touchedSymbols: graphEval.touchedSymbols, affectedControllers: graphEval.affectedControllers, affectedViews: graphEval.affectedViews };
+      activeGraphEngine = { ...baseGraphEngine, ...graphEval.graphEngine, usedForNarrowing: true, touchedSymbols: graphEval.touchedSymbols, affectedControllers: graphEval.affectedControllers, affectedViews: graphEval.affectedViews };
     } else if (!/^no-diff-hunks:/.test(graphEval.reason) && !(graphEval.reason === 'graph-coverage-unclean' && baseGraphEngine.provider === 'builtin')) {
       // A proven gap cannot be overridden by a looser filename, stem or manual match.
       // Files without hunks and a disabled sidecar still use the complete native file closure.
@@ -243,18 +193,27 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
     if (reverseGraph.truncated) {
       return makeFullImpactResult(`Import graph exceeded ${DEFAULT_PER_REPO_GRAPH_FILES}-file scan budget (truncated) — falling back to full suite for recall safety.`, normalized, [{ spec: '*', via: `graph-truncated(${DEFAULT_PER_REPO_GRAPH_FILES})` }], undefined, activeGraphEngine);
     }
+    if (reverseGraph.incomplete) return incompleteImportGraph(normalized, reverseGraph.issues, activeGraphEngine);
     const matchCandidateFileToSpecs = (/** @type {string} */ candidateFile, /** @type {string | null} */ chainPrefix = null) => {
       let matchedAny = false;
       for (const rule of compiledRules) {
         if (!rule.patterns.some((re) => re.test(candidateFile))) continue;
         if (rule.fullSuite) return { forceFull: true, matchedAny: true };
-        for (const sp of rule.specs) if (allSpecs.includes(sp)) { addSpecReason(sp, chainPrefix ? `import-graph: ${chainPrefix} -> rule(${rule.rawMatch})` : `impact-rule: ${candidateFile} (${rule.rawMatch})`); matchedAny = true; }
+        for (const sp of rule.specs) {
+          const via = chainPrefix ? `import-graph: ${chainPrefix} -> rule(${rule.rawMatch})` : `impact-rule: ${candidateFile} (${rule.rawMatch})`;
+          if (linkSource(sp, via)) matchedAny = true;
+        }
       }
-      for (const hit of codeMapFileToSpecs.get(candidateFile) || []) { addSpecReason(hit.spec, chainPrefix ? `import-graph: ${chainPrefix} -> ${hit.via}` : `${hit.via}: ${candidateFile}`); matchedAny = true; }
+      for (const hit of codeMapFileToSpecs.get(candidateFile) || []) {
+        const via = chainPrefix ? `import-graph: ${chainPrefix} -> ${hit.via}` : `${hit.via}: ${candidateFile}`;
+        if (linkSource(hit.spec, via)) matchedAny = true;
+      }
       if (!matchedAny) {
         const stem = extractCandidateStem(candidateFile);
         if (stem.length >= 3 && !['index', 'main', 'app', 'utils', 'common', 'base', 'config'].includes(stem)) {
-          for (const sp of allSpecs) if (specMatchesStemExactSegment(sp, stem)) { addSpecReason(sp, chainPrefix ? `import-graph: ${chainPrefix} -> stem(${stem})` : `stem-match: ${candidateFile}`); matchedAny = true; }
+          for (const sp of allSpecs) if (specMatchesStemExactSegment(sp, stem)) {
+            linkSource(sp, chainPrefix ? `import-graph: ${chainPrefix} -> stem(${stem})` : `stem-match: ${candidateFile}`, true);
+          }
         }
       }
       return { forceFull: false, matchedAny };
@@ -270,7 +229,11 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
         }
       }
       const closure = evaluateUpwardDependentClosure({ file, reverseGraph, dependents, matchCandidateFileToSpecs });
-      if (!closure.ok) return makeFullImpactResult(closure.reason || 'Unmapped transitive dependent.', normalized, [{ spec: '*', via: closure.via || `unmapped-fallback: ${file}` }], undefined, activeGraphEngine);
+      if (!closure.ok) return {
+        ...makeFullImpactResult(closure.reason || 'Unmapped transitive dependent.', normalized, [{ spec: '*', via: closure.via || `unmapped-fallback: ${file}` }], undefined, activeGraphEngine),
+        coverageGaps: [file], weakMatches,
+        fallbackReason: weakMatches.length ? 'weak-test-evidence' : 'unmapped-branch',
+      };
     }
   }
 
@@ -284,6 +247,7 @@ export function evaluateImpactForFiles(changedFiles, qaDir, repoDir, options = {
       };
     }
     const qaGraph = buildReverseImportGraph(qaDir, { includeQa: true });
+    if (qaGraph.incomplete) return incompleteImportGraph(normalized, qaGraph.issues, activeGraphEngine);
     for (const qaRel of qaNonSpecFiles) {
       const depSpecs = findTransitiveDependents(qaRel, qaGraph).filter((d) => allSpecs.includes(d.file));
       if (depSpecs.length === 0) return makeFullImpactResult(`QA helper/Page Object changed ("${qaRel}") with unresolved spec dependents — running full suite.`, normalized, [{ spec: '*', via: `qa-helper-fallback: ${qaRel}` }], undefined, activeGraphEngine);
@@ -331,43 +295,60 @@ export async function computeImpact(targetDir, options = {}) {
   if (roots && repos.some(r => !roots.some((/** @type {string} */ root) => isPathWithinRoot(r,root)))) throw new Error('Repo outside workspace');
   const freshness = mapReadiness(qaDir,repos,roots);
   const managed = fs.existsSync(path.join(qaDir,'knowledge','map-evolution.json')) || fs.existsSync(path.join(qaDir,'knowledge','sync-state.json'));
+  const specIndex = inspectSpecs(qaDir);
   /** @param {ImpactResult} result */
   const enrich = (result) => {
-    const specs = listAllSpecFiles(path.join(qaDir,'tests'),qaDir);
-    const totalSpecsCount = specs.length;
+    const totalSpecsCount = specIndex.allSpecs.length;
     // Explicit hypothetical lists in non-Git workspaces are advisory only.
     const hypothetical = options.files?.length && freshness.reason === 'unknown';
+    const base = { totalSpecsCount, freshness, businessExecuted: 0 };
+    const files = result.changedFiles;
+    const fallbackPlan = () => buildRegressionPlan(files, [], new Map());
     if (managed && freshness.status !== 'fresh' && !hypothetical) {
-      return { ...makeFullImpactResult('Map '+freshness.reason+'; refresh before narrowing.',result.changedFiles,[],result.baseRef), totalSpecsCount, freshness, fallbackReason:freshness.reason };
+      return { ...makeFullImpactResult('Map '+freshness.reason+'; refresh before narrowing.', files, [], result.baseRef),
+        ...base, fallbackReason: freshness.reason, coverageGaps: [freshness.reason], regressionPlan: fallbackPlan() };
     }
-    if (!managed) return { ...result, totalSpecsCount, freshness };
-    const view = impactLinks(result.changedFiles, readCodeMapSafe(qaDir), readRecord(path.join(qaDir,'knowledge','data-atlas.json')));
-    if (result.mode === 'targeted' && view.paths.some(p => p.kind === 'direct' && p.partial)) {
-      return { ...makeFullImpactResult('Partial service chain requires full regression.',result.changedFiles,[],result.baseRef), totalSpecsCount, freshness, fallbackReason:'partial-service-chain' };
+    const gaps = new Set(result.coverageGaps || []);
+    if (result.mode === 'full' && !gaps.size) gaps.add(result.graphEngine?.fallbackReason || files[0] || 'no-changes');
+    if (!managed) return { ...result, ...base, coverageGaps: [...gaps], regressionPlan: fallbackPlan() };
+    const cm = readCodeMapSafe(qaDir);
+    const traces = traceAffectedEntries(readRecord(path.join(qaDir,'knowledge','data-flow.json')), files, result.graphEngine?.touchedSymbols);
+    const view = impactLinks(files, cm, readRecord(path.join(qaDir,'knowledge','data-atlas.json')), traces.keys(), specIndex.business);
+    const regressionPlan = buildRegressionPlan(files, view.paths, traces);
+    const incomplete = cm?.meta?.scanCoverage?.complete === false ? 'scan-incomplete'
+      : view.paths.some(p => p.kind === 'direct' && (p.partial || traces.get(p.api)?.incomplete)) ? 'partial-service-chain'
+      : view.paths.some(p => traces.has(p.api) && !p.specs.length) ? 'uncovered-entry' : null;
+    if (incomplete) {
+      gaps.add(incomplete);
+      if (result.mode === 'targeted') result = {
+        ...makeFullImpactResult('Incomplete evidence (' + incomplete + ') requires full regression.', files, [], result.baseRef),
+        fallbackReason: incomplete,
+      };
     }
-    const additions = view.candidates.filter(c => specs.includes(c.spec) && !result.specs.includes(c.spec));
+    for (const api of view.missing) gaps.add(api);
+    const additions = view.candidates.filter(c => !result.specs.includes(c.spec));
     if (result.mode === 'targeted') {
       result.specs = [...new Set([...result.specs, ...additions.map(c=>c.spec)])].sort();
       result.why.push(...additions);
       result.reductionRatio = result.specs.length / Math.max(1, totalSpecsCount);
     }
-    return { ...result, totalSpecsCount, freshness, evidencePaths:view.paths.slice(0,40), coverageGaps:view.missing.slice(0,40) };
+    return { ...result, ...base, regressionPlan, evidencePaths:view.paths.slice(0,40), coverageGaps:[...gaps].slice(0,40) };
   }
   const baseRef = options.base || 'HEAD~1';
   if (Array.isArray(options.files) && options.files.length > 0) {
     const remappedFiles = remapMultiRepoFilePaths(options.files, repos, effectiveRepoDir);
-    return enrich(evaluateImpactForFiles(remappedFiles, qaDir, effectiveRepoDir, { canUseOnlyChanged: false, repos, diffHunks: options.diffHunks || null }));
+    return enrich(selectImpact(remappedFiles, qaDir, effectiveRepoDir, { canUseOnlyChanged: false, repos, diffHunks: options.diffHunks || null }, specIndex));
   }
 
   const gitInfo = await collectMultiRepoGitChangedFiles(repos, baseRef, { qaRelPrefix, qaDir });
-  if (!gitInfo.ok) return makeFullImpactResult(`${gitInfo.reason} Falling back to full regression suite.`, [], [], baseRef);
+  if (!gitInfo.ok) return enrich(makeFullImpactResult(`${gitInfo.reason} Falling back to full regression suite.`, [], [], baseRef));
 
   let diffHunks = options.diffHunks || null;
   if (!diffHunks && gitInfo.files.length > 0 && loadGraphImpactIndex(qaDir).ok) {
     const hunkRes = await collectGitDiffHunks(repos, baseRef);
     if (hunkRes.ok) diffHunks = hunkRes.hunksByFile;
   }
-  const evaluated = evaluateImpactForFiles(gitInfo.files, qaDir, effectiveRepoDir, { canUseOnlyChanged: gitInfo.validBaseRef && repos.length <= 1, repos, diffHunks });
+  const evaluated = selectImpact(gitInfo.files, qaDir, effectiveRepoDir, { canUseOnlyChanged: gitInfo.validBaseRef && repos.length <= 1, repos, diffHunks }, specIndex);
   return enrich({ ...evaluated, baseRef });
 }
 
@@ -430,13 +411,25 @@ export async function runImpactCommand(options = {}) {
   const impact = await computeImpact(options.target, { qaDir: options.qaDir, base: options.base, files: explicitFiles, repos: options.repos, repo: options.repo });
 
   if (!asJson) {
+    const zh = lang === 'zh';
+    const safe = (/** @type {string} */ s) => redactSecrets(stripVTControlCharacters(s)
+      .replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' '));
     console.log(`\n=== ${lang === 'zh' ? 'Diff-Impact v3 受影响测试分析 (全局守卫 + 符号图谱)' : 'Diff-Impact v3 Test Selection (Infra Guard + Symbol Graph)'} ===`);
-    console.log(`Mode: ${impact.mode.toUpperCase()}\nReason: ${impact.reason}`);
-    if (impact.graphEngine) console.log(`Graph Engine: ${impact.graphEngine.provider} (mode=${impact.graphEngine.mode}, narrowed=${impact.graphEngine.usedForNarrowing})`);
-    if (impact.changedFiles.length > 0) console.log(`Changed Files (${impact.changedFiles.length}): ${impact.changedFiles.join(', ')}`);
+    console.log(`Mode: ${impact.mode.toUpperCase()}\nReason: ${safe(impact.reason)}`);
+    console.log(zh ? '本次仅分析影响，业务测试执行 0 项。' : 'Impact analysis only. Business tests executed: 0.');
+    if (impact.coverageGaps?.length) console.log((zh ? '待补证据 ' : 'Evidence gaps ') + safe(impact.coverageGaps.slice(0, 3).join(', ')));
+    for (const match of impact.weakMatches?.slice(0, 3) || []) {
+      console.log((zh ? '弱关联 ' : 'Weak link ') + safe(match.spec + ' [' + match.reason + ']'));
+    }
+    for (const s of impact.regressionPlan?.scenarios.slice(0, 3) || []) {
+      const target = 'api' in s ? s.api + (s.line ? ' L' + s.line : '') : s.file;
+      console.log((zh ? '优先验证 ' : 'Check first ') + safe('P' + s.priority + ' ' + target + ' [' + s.evidence + ', ' + s.reason + ']'));
+    }
+    if (impact.graphEngine) console.log(safe(`Graph Engine: ${impact.graphEngine.provider} (mode=${impact.graphEngine.selection || impact.graphEngine.mode}, narrowed=${impact.graphEngine.usedForNarrowing})`));
+    if (impact.changedFiles.length > 0) console.log(`Changed Files (${impact.changedFiles.length}): ${safe(impact.changedFiles.join(', '))}`);
     if (impact.why?.length > 0 && impact.specs.length > 0) {
       console.log(`Selected Specs (${impact.specs.length}):`);
-      for (const item of impact.why) console.log(`  - ${item.spec}  <- [${item.via}]`);
+      for (const item of impact.why) console.log(safe(`  - ${item.spec}  <- [${item.via}]`));
     }
     console.log(`\nNote: ${lang === 'zh' ? 'impact 仅用于本地与 PR 快速反馈；合入主干、Nightly 与正式发版门禁必须执行全量套件。' : 'Impact mode is for fast local/PR feedback only; merge, nightly, and release gates must run the full suite.'}\n`);
   }

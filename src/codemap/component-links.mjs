@@ -38,7 +38,7 @@ export function* componentLinks(source, routes, routeSites, keysFor) {
       if (keys.length > 1 && /^(?:ANY|FETCH|REQUEST)$/i.test(key.split(' ')[0])) continue;
       for (const route of byFile.get(viewFile) || [null]) {
         if (route) used.add(route + '|' + key);
-        yield { key, route, viewFile, site, through: site.helperFnName ? 'local-helper' : use?.through || 'inline',
+        yield { key, route, viewFile, site, through: site.fnName==='data-source' ? 'data-source' : site.helperFnName ? 'local-helper' : use?.through || 'inline',
           evidence: keys.length > 1 ? 'D' : (site.helperFnName || use?.through === 'reference') ? 'C' : 'B',
           viewLine: use?.line || site.line || null };
       }
@@ -46,7 +46,7 @@ export function* componentLinks(source, routes, routeSites, keysFor) {
   }
   for (const site of source.frontendApiCalls || []) {
     if (!site.file || !site.path) continue;
-    if (COMPONENT.test(site.file)) yield* direct(site.file, site);
+    if (COMPONENT.test(site.file) || site.fnName==='data-source') yield* direct(site.file, site);
     if (!site.fnName) continue;
     const spec = site.file + '#' + site.fnName;
     const group = calls.get(spec) || [];

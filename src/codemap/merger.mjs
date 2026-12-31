@@ -9,6 +9,7 @@ import {
   correlateDbTablesForRoute,
 } from './correlator.mjs';
 import { buildCombinedDbChainIndex } from './php-chain.mjs';
+import { linkPhpHttp } from './php-links.mjs';
 import {
   buildFrontendViewGraph,
   collectApisViaStaticImports,
@@ -296,9 +297,19 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     }
   }
 
+  if(sourceIndex.phpGraph)sourceIndex.phpGraph=linkPhpHttp(sourceIndex.phpGraph,sourceIndex.backendEndpoints||[]);
   const { apis, serviceChains, crossServiceBridges, chainsTruncated } = buildApisAndServiceChains(
     sourceIndex, routesObj, javaDbChain, apiToSpecs, gatewayPrefixes, cbmMethodByCtrlRoute, routeSites
   );
+  // Page dependencies are the union of its own operations, never a controller-wide join.
+  const tablesByRoute=new Map();
+  for(const api of Object.values(apis))for(const route of api.linkedRoutes){
+    if(!tablesByRoute.has(route))tablesByRoute.set(route,new Set());
+    for(const t of api.linkedDbTables)tablesByRoute.get(route).add(t);
+  }
+  for(const [route,tables] of tablesByRoute)if(routesObj[route]?.linkedBackendFiles.some((/** @type {string} */ f)=>f.endsWith('.php'))){
+    routesObj[route].linkedDbTables=[...tables].sort();
+  }
 
   const portalsByKey = new Map();
   for (const pt of [...(base.portals || []), ...(topology.portals || [])]) {
@@ -328,6 +339,8 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
   }];
 
   const resolvedSourceRepos = inputs.sourceRepos || sourceIndex.repos || base.meta?.sourceRepos || [];
+  const scanCoverage=sourceIndex.scanCoverage;
+  const scannedFiles=scanCoverage ? scanCoverage.parsed+scanCoverage.partial : sourceIndex.fileCount || 0;
   const nextMap = {
     schemaVersion: SCHEMA_VERSIONS.codeMap,
     version: '5.0',
@@ -336,7 +349,7 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     contentFingerprint: '',
     meta: {
       sourceRepos: resolvedSourceRepos,
-      scannedFiles: sourceIndex.fileCount || 0,
+      scannedFiles, scanCoverage,
       truncated: Boolean(sourceIndex.truncated || chainsTruncated),
       chainsTruncated,
       ...(typeof inputs.maxScanFiles === 'number' ? { maxScanFiles: inputs.maxScanFiles } : {}),
@@ -348,11 +361,11 @@ export function mergeLivingCodeMap(existingMap, inputs = {}) {
     portals: [...portalsByKey.values()],
     processedSnapshots: converged.processedSnapshots,
     sourceSummary: {
-      repoFilesScanned: sourceIndex.fileCount || base.sourceSummary?.repoFilesScanned || 0,
+      repoFilesScanned: scannedFiles,
       truncated: Boolean(sourceIndex.truncated),
       warnings: [...(sourceIndex.warnings || []), ...(chainsTruncated ? ['Service chains exceeded the indexing limit. Use full regression.'] : [])],
-      backendEndpointsCount: (sourceIndex.backendEndpoints || []).length || base.sourceSummary?.backendEndpointsCount || 0,
-      dbEntities: dbTables.length > 0 ? [...new Set(dbTables)] : base.sourceSummary?.dbEntities || [],
+      backendEndpointsCount: (sourceIndex.backendEndpoints || []).length,
+      dbEntities: [...new Set(dbTables)],
     },
     routes: routesObj,
     apis,

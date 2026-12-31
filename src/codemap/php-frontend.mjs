@@ -60,6 +60,36 @@ function normalizeFastAdminApiPath(rawUrl) {
   return /^(?:admin|api|index|help|openapi)\//i.test(trimmed) ? normalizeRoutePath(`/${trimmed}`) : normalizeRoutePath(`/admin/${trimmed}`);
 }
 
+/** Only a literal field attribute plus an exact endpoint constitutes a form link.
+ * @param {any[]} calls @param {any[]} endpoints */
+export function filterFormSites(calls,endpoints) {
+  const paths=new Set(endpoints.flatMap(e=>[e.path,...(e.aliasedPaths||[])]));
+  return calls.filter(c=>c.fnName!=='data-source'||paths.has(c.path));
+}
+
+/** Preserve offsets when removing examples, scripts and commented-out controls.
+ * @param {string} html @param {string} file */
+function formSites(html,file) {
+  const clean=html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|pre|code|template|textarea)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
+    s=>s.replace(/[^\n]/g,' '));
+  const sites=[];
+  let line=1,last=0;
+  for(const tag of clean.matchAll(/<(?:input|select)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi)){
+    for(const attr of tag[0].matchAll(/\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|[^\s>]+)/g)){
+      if(attr[1].toLowerCase()!=='data-source')continue;
+      const value=(attr[2]||attr[3]||'').trim();
+      if(!/^\/?[\w-]+(?:\/[\w-]+)+(?:[?#][\w=&%.-]*)?$/.test(value))continue;
+      const path=normalizeFastAdminApiPath(value.toLowerCase());
+      if(!path)continue;
+      const pos=tag.index+attr.index+attr[0].search(/\S/);
+      line+=clean.slice(last,pos).split('\n').length-1;
+      last=pos;
+      sites.push({path,method:'ANY',file,fnName:'data-source',line});
+    }
+  }
+  return sites;
+}
+
 /** @param {string} expr @returns {string | null} */
 function extractLeadingStringLiteral(expr) {
   const m = String(expr || '').trim().match(/^(['"`])([^'"`]+)\1/);
@@ -190,6 +220,7 @@ export function extractFastAdminFrontendData({ relFile, ext, text, fileIndex }) 
         fnName: action,
       });
     }
+    if(mod==='admin')apiCalls.push(...formSites(text,normFile));
     return { routes, apiCalls, imports, axiosPrefixes: /** @type {string[]} */ ([]) };
   }
 
