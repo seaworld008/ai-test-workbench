@@ -10,7 +10,7 @@ const bounded = value => redactSecrets(String(value).replace(/[\x00-\x1f<>]/g, '
  * @param {string} token @param {Set<string>} files
  */
 export function matchSource(token, files) {
-  const [raw, explicit] = token.split('#');
+  const [raw, explicit] = token.replace('::','#').split('#');
   const parts = key(raw);
   /** @param {string} s */
   const lookup = s => {
@@ -19,7 +19,8 @@ export function matchSource(token, files) {
     const suffix = [...files].filter(f => key(f).endsWith('/' + s));
     if (suffix.length) return suffix;
     const java = s.replace(/\.java$/, '').replaceAll('.', '/') + '.java';
-    return [...files].filter(f => key(f) === java || key(f).endsWith('/' + java));
+    return [...files].filter(f => key(f) === java || key(f).endsWith('/' + java) ||
+      key(f) === s+'.php' || key(f).endsWith('/'+s+'.php'));
   };
   let matches = lookup(parts);
   let method = explicit;
@@ -68,7 +69,8 @@ export function buildCallerLookup(index, apis) {
   /** @param {string} file @param {string} [method] */
   function resolve(file, method) {
     const syms = (index?.fileSymbols?.[file] || []).filter((/** @type {any} */ s) =>
-      method === undefined || s.name === method || s.id === file + '#' + method);
+      method === undefined || s.name === method || s.id === file + '#' + method ||
+      (file.endsWith('.php') && key(s.name||'')===key(method)));
     const reasons = new Set();
     if (method && syms.length > 1) reasons.add('overloaded-method');
     if (inGap(file)) reasons.add('coverage-gap');

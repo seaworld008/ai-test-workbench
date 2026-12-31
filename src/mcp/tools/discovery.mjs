@@ -273,6 +273,16 @@ export const DISCOVERY_TOOLS = [
           description: 'Optional CodeMap graph engine mode (auto | builtin | codebase-memory-mcp)',
         },
         flow: { type: 'string', description: 'Find component calls, methods, message and database signals by name, path, topic or table' },
+        flows: {type:'array',items:{type:'string'},maxItems:32,description:'Batch flow questions on a single revision'},
+        rescan: {type:'array',items:{type:'string'},maxItems:32,description:'Exact scanCoverage issue paths, standard: 16 paths, 2 MiB per file, 8 MiB total'},
+        rescanProfile:{type:'string',enum:['standard','extended'],description:'Extended permits 32 exact paths, 4 MiB per file and 16 MiB total'},
+        brief:{type:'boolean',description:'Compact evidence paths, scan gaps, source revisions and artifact references'},
+        incremental:{type:'boolean',description:'Reuse local content-verified parse units. Rebuild joins every scan. Incompatible with readOnly.'},
+        readOnly:{type:'boolean',description:'Require a fresh published index. Never rebuild or invoke external engines.'},
+        ...ASYNC_JOB_PROPS,
+        limit:{type:'integer',minimum:1,maximum:80,description:'Number of seed methods on each flow page'},
+        offset:{type:'integer',minimum:0,description:'Offset in matching method IDs'},
+        comparePath:{type:'string',description:'Previous map-snapshot.json to compare directed call relationships'},
         query: {
           type: 'string',
           description: 'Optional composite graph + data atlas query (routes, APIs, chains, tables, enums, metrics, warnings)',
@@ -308,20 +318,21 @@ export const DISCOVERY_TOOLS = [
       coverage: { type: 'object' },
     },
     resourceSuffix: 'system-map',
-    isReadOnly: () => false,
+    isReadOnly: args => args.readOnly===true,
     buildCliArgs: (args, target, lang) => {
       const a = ['map', '--json', `--lang=${lang}`];
       pushOpt(a, '--target', target);
       pushOpt(a, '--repo', args.repo);
-      if (Array.isArray(args.repos)) {
-        for (const r of args.repos) pushOpt(a, '--repo', r);
-      }
+      for (const r of args.repos||[]) pushOpt(a, '--repo', r);
       pushOpt(a, '--max-scan-files', args.maxScanFiles);
-      pushOpt(a, '--engine', args.engine);
-      pushOpt(a, '--query', args.query);
-      pushOpt(a, '--flow', args.flow);
-      pushOpt(a, '--ask', args.ask);
-      pushOpt(a, '--blast', args.blast);
+      for(const name of ['engine','query','flow','limit','offset','ask','blast'])pushOpt(a,'--'+name,args[name]);
+      for(const q of args.flows||[])pushOpt(a,'--flow',q);
+      for(const file of args.rescan||[])pushOpt(a,'--rescan',file);
+      pushOpt(a,'--rescan-profile',args.rescanProfile);
+      pushBool(a,'--brief',args.brief);
+      pushBool(a,'--incremental',args.incremental);
+      pushBool(a,'--read-only',args.readOnly);
+      pushOpt(a,'--compare',args.comparePath);
       pushOpt(a, '--schema', args.schemaPath);
       pushOpt(a, '--semantic-rules', args.semanticRulesPath);
       pushOpt(a, '--qa-dir', args.qaDir);

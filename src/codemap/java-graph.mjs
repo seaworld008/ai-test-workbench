@@ -343,11 +343,11 @@ export function createJavaChainResolver(graph) {
       const n=nodes.get(todo[i]);
       if(!n||i>=256){partial=true;break;}
       if(n.partial)partial=true;
-      if(n.role==='service'&&!n.interface)services.add(n.file);
+      if((n.role==='service'||/\/(?:service|library)\b.*\.php$/i.test(n.file))&&!n.interface)services.add(n.file);
       if(n.role==='rpc'&&!n.interface)crossServiceTargets.add(n.file);
-      if(n.role==='mapper')mappers.add(n.file);
+      if(n.role==='mapper'||/\/model\/.*\.php$/i.test(n.file))mappers.add(n.file);
       for(const s of n.signals){
-        if(s.kind==='DB'&&s.table){tables.add(s.table);if(s.evidence==='C')evidence='C';}
+        if(s.kind==='DB'&&s.table&&s.operation!=='reference'&&s.evidence!=='D'){tables.add(s.table);if(s.evidence==='C')evidence='C';}
         if(s.serviceFile)services.add(s.serviceFile);
         if(s.file?.endsWith('.xml'))xmlFiles.add(s.file);
         if(s.file?.endsWith('Mapper.java'))mappers.add(s.file);
@@ -355,7 +355,7 @@ export function createJavaChainResolver(graph) {
       for(const edge of calls.get(n.id)||[]){
         // Async consumers belong in the flow graph. Their SQL does not run
         // in the HTTP producer's transaction and must not become its writes.
-        if(edge.kind==='ROCKETMQ')continue;
+        if(edge.kind==='ROCKETMQ'||edge.kind==='HTTP')continue;
         if(edge.evidence==='D'){partial=true;continue;}
         if(edge.evidence==='C')evidence='C';
         if(!seen.has(edge.toId)){seen.add(edge.toId);todo.push(edge.toId);}

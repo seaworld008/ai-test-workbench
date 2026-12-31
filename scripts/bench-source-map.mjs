@@ -35,7 +35,10 @@ export function evaluate(qa,labels){
   const checks=[];
   const check=(name,pass,actual)=>checks.push({name,pass:Boolean(pass),actual});
   check('pinned revisions',labels.commits?.length>0&&JSON.stringify(branches.map(r=>r.head))===JSON.stringify(labels.commits)&&branches.every(b=>b.dirtyFiles===0),branches.map(r=>r.head));
-  check('complete scan',!cm.meta.truncated,cm.meta.scannedFiles);
+  const scan=cm.meta.scanCoverage;
+  check('complete scan',!cm.meta.truncated&&scan?.complete===true,{
+    scanned:cm.meta.scannedFiles,skipped:scan?.skipped,partial:scan?.partial,failed:scan?.failed,
+    reasons:scan?[...new Set(scan.issues.map(i=>i.reason))]:['LEGACY_SCAN_UNKNOWN']});
   const calls=scoreCalls(labels.labels,flow.components);
   check('labeled calls',calls.pass,calls);
   const index=loadGraphImpactIndex(qa);

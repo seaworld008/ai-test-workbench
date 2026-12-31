@@ -5,7 +5,7 @@
  * @param {string} raw
  */
 export function flowSelector(raw) {
-  const term = raw.trim().toLowerCase().replaceAll('\\', '/');
+  const term = raw.trim().toLowerCase().replaceAll('\\', '/').replace('::','#');
   const signals = ['job','mqtt','rocketmq','async','sse','websocket','redis','db','rpc','http','cache','transaction'];
   const signal = signals.includes(term) ? term.toUpperCase() : '';
   // Accept package.Class#member, Class.java#member, Class.member() and a full index ID.
@@ -14,17 +14,19 @@ export function flowSelector(raw) {
     && !/\.(?:java|xml|js|ts|vue|php|py)$/i.test(term);
   const split = dotted ? term.lastIndexOf('.') : term.indexOf('#');
   const method = split > 0 && (dotted || term.includes('#'));
-  const owner = method ? term.slice(0,split).replace(/\.java$/, '').replaceAll('.', '/') + '.java' : '';
+  const owner = method ? term.slice(0,split) : '';
+  const owners = /\.(java|php)$/.test(owner) ? [owner] : [owner.replaceAll('.', '/')+'.java',owner+'.php'];
   const name = method ? term.slice(split+1).replace(/\(\)$/, '') : '';
-  /** @param {string} original @param {Array<{kind:string}>} tags */
-  function accepts(original,tags) {
+  /** @param {string} original @param {Array<{kind:string}>} tags @param {string} [className] */
+  function accepts(original,tags,className) {
     if (signal) return tags.some(s=>s.kind===signal);
     if (!method || !name) return false;
     const id = original.toLowerCase().replaceAll('\\','/');
     const hash = id.lastIndexOf('#');
     const file = id.slice(0,hash);
     const symbol = id.slice(hash+1);
-    return hash>0 && (file===owner || file.endsWith('/'+owner) || id===term)
+    return hash>0 && (owners.some(o=>file===o||file.endsWith('/'+o)) || id===term ||
+      (file.endsWith('.php') && className?.toLowerCase().replaceAll('\\','/')===owner))
       && (symbol===name || symbol.replace(/@\d+(?:_\d+)?$/,'')===name);
   }
   return { signal, method, accepts };

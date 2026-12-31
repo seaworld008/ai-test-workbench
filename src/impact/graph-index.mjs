@@ -1,11 +1,11 @@
 // @ts-check
-import fs from 'node:fs';
+import { GRAPH_IMPACT_INDEX_SCHEMA_VERSION } from './graph-index-loader.mjs';
 import path from 'node:path';
-import { CONTAINER_SYMBOL_KINDS, HIGH_FAN_IN_CALLER_LIMIT, HIGH_FAN_IN_SENTINEL, ORPHAN_PRUNE_FILE_RE, PIPE_SHARDED_FORMAT, hydrateGraphImpactIndex, isNoiseGraphFile, isNoiseGraphSymbol, selectInnermostHunkSymbols } from './graph-index-codec.mjs';
+import { CONTAINER_SYMBOL_KINDS, HIGH_FAN_IN_CALLER_LIMIT, HIGH_FAN_IN_SENTINEL, ORPHAN_PRUNE_FILE_RE, isNoiseGraphFile, isNoiseGraphSymbol, selectInnermostHunkSymbols } from './graph-index-codec.mjs';
 
 export { collectGitDiffHunks, parseUnifiedDiffHunks } from './git-diff-hunks.mjs';
 
-export const GRAPH_IMPACT_INDEX_SCHEMA_VERSION = 1;
+export { GRAPH_IMPACT_INDEX_SCHEMA_VERSION, loadGraphImpactIndex } from './graph-index-loader.mjs';
 const NON_CODE_PARTIAL_RE = /(?:^|\/)(?:\.env(?:\.[^/]+)?|[^/]+\.(?:md|markdown|txt|rst|log|lock|svg|png|jpe?g|gif|ico|map))$/i;
 
 /** @param {string} a @param {string} b @returns {number} */
@@ -55,6 +55,7 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
   /** @type {Record<string, { name: string, tags: string[], consumers: string[], complete: boolean }>} */ const globalComponents = {};
   /** @type {Record<string, string[]>} */ const viewToSpecs = {};
   /** @type {Record<string, string[]>} */ const endpointToSpecs = {};
+  /** @type {Record<string, string[]>} */ const operationToSpecs = {};
   /** @type {Record<string, string[]>} */ const endpointAliases = {};
 
   const addSym = (/** @type {string} */ rawFile, /** @type {any} */ sym) => {
@@ -116,6 +117,10 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
     if (triggers.length) javaEntries[node.id] = triggers;
   }
   for (const e of src.javaGraph?.edges || []) addCallerEdge(e.toId, e.fromId, '', '');
+  for (const node of src.phpGraph?.nodes || []) addSym(node.file, node);
+  for (const e of src.phpGraph?.edges || []) {
+    if (e.toId && e.fromId) addCallerEdge(e.toId, e.fromId, '', '');
+  }
   for (const xml of [...(src.mybatisXmlLinks || []), ...(src.mybatisMappers || [])]) {
     const xf = normPath(xml?.file); const mf = normPath(xml?.mapperFile || '');
     for (const st of xml?.statements || []) {
@@ -152,9 +157,15 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
     pushUniq(symbolCallers, `${ff}#${fc.feignMethod}`, callerSym);
     if (fc.callerMethod && fc.callerLine) addSym(cf, { id: callerSym, name: fc.callerMethod, kind: 'method', startLine: fc.callerLine, endLine: fc.callerLine + 1 });
   }
+  const inherited=new Map();
+  for(const x of src.phpGraph?.inherited||[])inherited.set(x.file+'#'+x.handler,x.methodId);
   for (const ep of src.backendEndpoints || []) {
     const cf = normPath(ep?.file); const h = String(ep?.handler || ep?.methodName || '');
-    for (const p of [ep?.path, ...(ep?.aliasedPaths || [])].filter(Boolean)) addEp(h ? `${cf}#${h}` : cf, cf, p, ep.method, h);
+    const key=h?cf+'#'+h:cf;
+    for (const p of [ep?.path, ...(ep?.aliasedPaths || [])].filter(Boolean)){
+      addEp(key,cf,p,ep.method,h);
+      if(inherited.has(key))addEp(inherited.get(key),cf,p,ep.method,h);
+    }
     for (const alias of ep?.aliasedPaths || []) if (alias && ep.path && alias !== ep.path)
       pushUniq(endpointAliases, `${(ep.method || 'ANY').toUpperCase()} ${normRoute(ep.path)}`, normRoute(alias));
   }
@@ -221,7 +232,12 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
     }
   }
   for (const [k, api] of Array.isArray(cm.apis) ? cm.apis.map((/** @type {any} */ a, /** @type {number} */ i) => [String(i), a]) : Object.entries(cm.apis || {})) {
-    for (const sp of Array.isArray(api?.coveringSpecs) ? api.coveringSpecs.map(normPath) : []) pushUniq(endpointToSpecs, normRoute(api?.path || api?.route || k), sp);
+    const p = normRoute(api?.path || api?.route || k);
+    const method = String(api?.method || /^(\w+)\s+\//.exec(k)?.[1] || 'ANY').toUpperCase();
+    const specs = Array.isArray(api?.coveringSpecs) ? api.coveringSpecs.map(normPath) : [];
+    for (const sp of specs) pushUniq(endpointToSpecs, p, sp);
+    // Keep explicit empty sets: a GET site does not exercise POST at the same URL.
+    if (method !== 'ANY') operationToSpecs[method + ' ' + p] = specs;
   }
   for (const ch of Array.isArray(cm.serviceChains) ? cm.serviceChains : Object.values(cm.serviceChains || {})) {
     const specs = Array.isArray(ch?.coveringSpecs) ? ch.coveringSpecs.map(normPath) : (cm.routes?.[ch?.route]?.coveringSpecs || []).map(normPath);
@@ -247,7 +263,12 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
   return {
     schemaVersion: GRAPH_IMPACT_INDEX_SCHEMA_VERSION,
     graphEngine: { provider: String(meta.provider || 'builtin'), version: meta.version ? String(meta.version) : null, binarySha256: meta.binarySha256 ? String(meta.binarySha256) : null, mode: String(meta.mode || (meta.provider && meta.provider !== 'builtin' ? 'enriched' : 'builtin')), degradedReason: meta.degradedReason ? String(meta.degradedReason) : null },
-    coverage: { clean: cov.clean !== undefined ? Boolean(cov.clean) : Object.keys(sortedSyms).length > 0, ...(typeof cov.complete === 'boolean' ? { complete: cov.complete } : {}), parsePartialFiles: sortedNormSet([...(cov.parsePartialFiles || []), ...(src.javaGraph?.partialFiles || [])]), skippedFiles: sortedNormSet(cov.skippedFiles), unresolvedRatio: typeof cov.unresolvedRatio === 'number' ? cov.unresolvedRatio : 0 },
+    coverage: {
+      clean: cov.clean !== undefined ? Boolean(cov.clean) : Object.keys(sortedSyms).length > 0,
+      ...(typeof cov.complete === 'boolean' ? { complete: cov.complete } : {}),
+      parsePartialFiles: sortedNormSet([...(cov.parsePartialFiles || []), ...(src.javaGraph?.partialFiles || []), ...(src.phpGraph?.partialFiles || [])]),
+      skippedFiles: sortedNormSet(cov.skippedFiles), unresolvedRatio: typeof cov.unresolvedRatio === 'number' ? cov.unresolvedRatio : 0,
+    },
     ...(Object.keys(javaEntries).length ? { javaEntries: sortKeys(javaEntries) } : {}),
     ...(Object.keys(endpointAliases).length ? { endpointAliases: sortMapArr(endpointAliases) } : {}),
     fileSymbols: sortedSyms, symbolCallers: cappedCallers,
@@ -255,34 +276,16 @@ export function buildGraphImpactIndex(sourceIndex = null, normalizedGraphSnapsho
     controllerEndpoints: sortKeys(controllerEndpoints), routeToVueApis: sortKeys(routeToVueApis),
     vueApiToViews: sortMapArr(vueApiToViews), vueComponentParents: sortMapArr(vueComponentParents),
     globalComponents: sortKeys(globalComponents), viewToSpecs: sortMapArr(viewToSpecs), endpointToSpecs: sortMapArr(endpointToSpecs),
+    ...(Object.keys(operationToSpecs).length ? { operationToSpecs: sortMapArr(operationToSpecs) } : {}),
     globalInfra: { springAutoConfigFiles: sortedNormSet(src.globalInfra?.springAutoConfigFiles), springAutoConfigTargets: sortedNormSet(src.globalInfra?.springAutoConfigTargets), globalFiles: sortedNormSet(src.globalInfra?.globalFiles) },
   };
-}
-
-/**
- * Loads the precomputed graph impact index without spawning a graph engine.
- * @param {string} qaDir
- */
-export function loadGraphImpactIndex(qaDir) {
-  const t0 = performance.now();
-  const indexPath = path.join(qaDir, 'knowledge', 'graph-impact-index.json');
-  const res = (/** @type {boolean} */ ok, /** @type {any} */ index, /** @type {string | null} */ reason) =>
-    ({ ok, index, reason, path: indexPath, readMs: Number((performance.now() - t0).toFixed(2)) });
-  if (!fs.existsSync(indexPath)) return res(false, null, 'missing-graph-index');
-  try {
-    const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-    if (!parsed || parsed.schemaVersion !== GRAPH_IMPACT_INDEX_SCHEMA_VERSION || (typeof parsed.fileSymbols !== 'object' && !Array.isArray(parsed._ft) && parsed._fmt !== PIPE_SHARDED_FORMAT)) {
-      return res(false, null, 'incompatible-graph-index-schema');
-    }
-    return res(true, hydrateGraphImpactIndex(parsed), null);
-  } catch { return res(false, null, 'corrupt-graph-index-json'); }
 }
 
 /**
  * Evaluates Additive-Only + Fail-Closed symbol-level graph impact using pre-synced `graph-impact-index.json`.
  * @param {{ changedFiles: string[], diffHunks: Record<string, Array<{ startLine: number, endLine: number }>> | null | undefined, graphIndex: Record<string, any> | null | undefined, codeMap?: Record<string, any> | null, globalGuard?: { isGlobal: boolean, reasons?: string[] } | null, allSpecs?: string[] }} params
  */
-export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphIndex, codeMap = null, globalGuard = null, allSpecs = [] }) {
+export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphIndex, codeMap = null, globalGuard = null, allSpecs }) {
   const baseEngine = { provider: String(graphIndex?.graphEngine?.provider || 'builtin'), version: graphIndex?.graphEngine?.version ?? null, binarySha256: graphIndex?.graphEngine?.binarySha256 ?? null, mode: String(graphIndex?.graphEngine?.mode || 'builtin'), usedForNarrowing: false };
   const fail = (/** @type {string} */ reason) => ({ eligible: false, reason, matchedSpecs: /** @type {string[]} */ ([]), why: /** @type {Array<{ spec: string, via: string }>} */ ([]), touchedSymbols: /** @type {string[]} */ ([]), affectedControllers: /** @type {string[]} */ ([]), affectedViews: /** @type {string[]} */ ([]), affectedJavaFiles: /** @type {string[]} */ ([]), graphEngine: baseEngine });
 
@@ -310,7 +313,7 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
     }
     return lazySymById.get(id) || { file: id, name: '' };
   };
-  const allSpecSet = allSpecs.length > 0 ? new Set(allSpecs.map(normPath)) : null;
+  const allSpecSet = allSpecs ? new Set(allSpecs.map(normPath)) : null;
   /** @type {Record<string, string[]>} */
   const viewSpecsMap = Object.fromEntries(Object.entries(graphIndex.viewToSpecs || {}).map(([k, v]) => [k, [...v]]));
   for (const r of Object.values(codeMap?.routes || {})) {
@@ -393,12 +396,14 @@ export function evaluateGraphAssistedImpact({ changedFiles, diffHunks, graphInde
           for (const ep of eps) {
             let methodEpCovered = false;
             for (const va of graphIndex.routeToVueApis?.[ep.path] || []) {
+              if (ep.method !== 'ANY' && va.method && va.method !== 'ANY' && va.method !== ep.method) continue;
               for (const vf of graphIndex.vueApiToViews?.[`${va.apiFile}#${va.fnName}`] || graphIndex.vueApiToViews?.[va.apiFile] || []) {
                 if (!resolveViewToSpecs(vf, `graph-v3: ${cur.chain.join(' -> ')} -> ${ep.path} -> ${va.fnName || va.apiFile}`)) return fail(`unmapped-affected-view:${vf}`);
                 methodEpCovered = true;
               }
             }
-            for (const sp of graphIndex.endpointToSpecs?.[ep.path] || []) if (addWhy(sp, `graph-v3: ${cur.chain.join(' -> ')} -> ${ep.path}`)) methodEpCovered = true;
+            const candidates = graphIndex.operationToSpecs?.[ep.method + ' ' + ep.path] ?? graphIndex.endpointToSpecs?.[ep.path] ?? [];
+            for (const sp of candidates) if (addWhy(sp, `graph-v3: ${cur.chain.join(' -> ')} -> ${ep.path}`)) methodEpCovered = true;
             if (methodEpCovered) covered.add(ep.method+' '+ep.path);
           }
           // Explicit Spring aliases of the same HTTP operation share evidence.

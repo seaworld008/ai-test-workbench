@@ -147,7 +147,7 @@ export function writeResultIpcFile(result, env = process.env) {
  * Emits a `CommandResult<T>` across framed IPC (`AITEST_RESULT_FILE`) and `--json` stdout.
  * Preserves top-level `data` keys on CLI `--json` output for backward compatibility while guaranteeing all v2 envelope fields win.
  * @param {CommandResult<any>} result
- * @param {{ asJson?: boolean, compatSpreadData?: boolean }} [options]
+ * @param {{ asJson?: boolean, compatSpreadData?: boolean, compact?: boolean }} [options]
  * @returns {ExitCode}
  */
 export function emitCommandResult(result, options = {}) {
@@ -158,7 +158,7 @@ export function emitCommandResult(result, options = {}) {
         ? result.data
         : {};
     const out = { ...compat, ...result };
-    console.log(JSON.stringify(out, null, 2));
+    console.log(JSON.stringify(out, null, options.compact?0:2));
   }
   return result.exitCode;
 }

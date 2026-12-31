@@ -74,6 +74,7 @@ export function computeBlastRadius(rawTarget, ctx) {
   if (!targets.length) problems.add('empty-target');
   if (requested.length > targets.length) problems.add('target-limit');
   if (codeMap.meta?.truncated) problems.add('truncated-source');
+  if (codeMap.meta?.scanCoverage?.complete===false) problems.add('incomplete-scan');
   if (ctx.freshness && ctx.freshness.status !== 'fresh') problems.add('stale-or-unknown-map');
   if (ctx.graphIndex?.coverage?.complete === false) problems.add('incomplete-graph');
   const lookup = buildCallerLookup(ctx.graphIndex, apisAll);
@@ -105,6 +106,21 @@ export function computeBlastRadius(rawTarget, ctx) {
       continue;
     }
     let matched = false;
+    // Bare PHP functions and short method names need an exact symbol, never a file stem guess.
+    if (SAFE_IDENT_RE.test(t)) {
+      const owners=Object.entries(ctx.graphIndex?.fileSymbols||{}).filter(([file,list])=>
+        file.endsWith('.php') && Array.isArray(list) && list.some(s=>lc(s.name)===tl));
+      if(owners.length>1)ambiguities.push(t);
+      if(owners.length>50)problems.add('file-limit');
+      for(const [file] of owners.slice(0,50)){
+        const result=lookup.resolve(file,t);
+        for(const reason of result.reasons)problems.add(reason);
+        for(const api of result.keys)seeds.apis.add(api);
+        for(const f of result.files)callerFiles.add(f);
+        if(!result.keys.length)problems.add('unresolved-callers');
+        matched=true;
+      }
+    }
     if (filepart && !filepart.startsWith('/') && !/^[A-Z]+\s+\//i.test(t)) {
       const result = matchSource(t, fileList);
       if (result.files.length && result.ambiguous) ambiguities.push(t);
@@ -165,6 +181,7 @@ export function computeBlastRadius(rawTarget, ctx) {
     for (const f of hits) linkedFiles.add(norm(f));
     const hitTable = (a.linkedDbTables || []).some((/** @type {string} */ t) => seeds.tables.has(lc(t)));
     if (hits.length || hitTable || seeds.apis.has(k)) {
+      if(a.handlerCandidates?.length>1)ambiguities.push(k);
       affectedApis.add(k);
       for (const r of a.linkedRoutes || []) affectedRoutes.add(r);
       for (const t of a.linkedDbTables || []) affectedTables.add(lc(t));
@@ -174,13 +191,14 @@ export function computeBlastRadius(rawTarget, ctx) {
   for (const ch of chainsAll) {
     const files = [ch.viewFile, ch.frontendApiFile, ch.controllerFile, ...(ch.serviceFiles || []), ...(ch.feignFiles || []), ...(ch.mapperFiles || []), ...(ch.xmlFiles || [])].filter(Boolean).map(norm);
     const apiKey = `${String(ch.apiMethod || 'ANY').toUpperCase()} ${ch.apiPath}`;
-    const hit = files.some((f) => expandedFiles.has(f)) || (ch.dbTables || []).some((/** @type {string} */ t) => seeds.tables.has(lc(t))) || seeds.apis.has(apiKey) || affectedApis.has(apiKey);
+    const scopedTables=ch.methodTables || ch.dbTables || [];
+    const hit = files.some((f) => expandedFiles.has(f)) || scopedTables.some((/** @type {string} */ t) => seeds.tables.has(lc(t))) || seeds.apis.has(apiKey) || affectedApis.has(apiKey);
     if (!hit) continue;
     for (const f of files) if (expandedFiles.has(f)) linkedFiles.add(f);
     if (ch.apiPath) affectedApis.add(apiKey);
     if (ch.route) affectedRoutes.add(ch.route);
     if (ch.viewFile) affectedViews.add(ch.viewFile);
-    for (const t of ch.dbTables || []) affectedTables.add(lc(t));
+    for (const t of scopedTables) affectedTables.add(lc(t));
     for (const s of ch.coveringSpecs || []) specs.add(s);
     if ((ch.feignFiles || []).length) crossService = true;
   }

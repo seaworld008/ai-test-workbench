@@ -1,11 +1,13 @@
 // @ts-check
 import { getExecutionSummary } from './execution-summary.mjs';
-import { hasCompleteMap, inputDigests, mapReadiness, preserveMap, publishMap, qaInputs, replaceFile } from './checkpoint.mjs';
+import {answerFlows,queryView,readQueryView} from './query-view.mjs';
+import { hasCompleteMap, inputDigests, mapReadiness, preserveMap, publishMap, qaInputs, readRecord as readJsonOptional, replaceFile } from './checkpoint.mjs';
 import { acquireDiskLock } from '../core/disk-lock.mjs';
 import { detectMultiRepoRoots } from './spec-indexer.mjs';
 import { isPathWithinRoot } from '../mcp/security.mjs';
-import { buildJavaGraph } from './java-graph.mjs';
-import { buildDataFlow, flowMarkdown, lookupFlow } from './data-flow.mjs';
+import { normalizeRescan } from './scan-coverage.mjs';
+import {openSourceCache} from './source-cache.mjs';
+import { buildDataFlow, flowMarkdown } from './data-flow.mjs';
 import { projectHtml } from './project-viewer.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -28,18 +30,13 @@ import { compatibleGraphCache, queryGraphComposite, resolveGraphSnapshot } from 
 import { buildCompositeCodeMapQuery } from './query.mjs';
 import { generateLivingSystemMapMarkdown, syncImpactMapFromCodeMap } from './reporter.mjs';
 import { loadSchemaSnapshot, loadSemanticRules } from './schema-ingest.mjs';
-import { resolveCodeMapInputs } from './sync-inputs.mjs';
+import { resolveCodeMapInputs, buildLabeledRepoSpecs } from './sync-inputs.mjs';
 
 export { buildCompositeCodeMapQuery, resolveCodeMapInputs };
 
-/** @param {string} filePath @returns {any} */
-function readJsonOptional(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
-  }
+/** @param {any[]} revisions */
+function repoInfo(revisions){
+  return revisions.map(r=>({repo:r.label,commit:r.head,branch:r.branch,dirtyFiles:r.dirtyFiles}));
 }
 
 /** @param {string} filePath @param {string} expected */
@@ -52,23 +49,6 @@ function matchesFileContent(filePath, expected) {
 }
 
 /**
- * Builds deterministic `{ path, label }` repo specs matching `indexRepositoriesSource` multi-repo labeling.
- * @param {string[]} repos
- * @returns {Array<{ path: string, label: string }>}
- */
-function buildLabeledRepoSpecs(repos) {
-  const used = new Set();
-  return (repos || []).map((r) => {
-    const resolved = path.resolve(r);
-    const base = path.basename(resolved) || 'repo';
-    let label = base;
-    for (let idx = 2; used.has(label); idx += 1) label = `${base}-${idx}`;
-    used.add(label);
-    return { path: resolved, label };
-  });
-}
-
-/**
  * Synchronizes Living Code Map v5 + Living Data & Semantic Atlas v1 under `<qaDir>/knowledge/`.
  * @param {string} qaDir
  * @param {{
@@ -77,6 +57,8 @@ function buildLabeledRepoSpecs(repos) {
  *   repo?: string | string[],
  *   repos?: string[],
  *   maxScanFiles?: number,
+ *   rescan?: string[], rescanProfile?: string,
+ *   incremental?: boolean,
  *   apiPrefixes?: string[],
  *   engine?: 'auto' | 'builtin' | 'codebase-memory-mcp' | string,
  *   query?: string,
@@ -92,6 +74,7 @@ function buildLabeledRepoSpecs(repos) {
  *   semanticRulesPath?: string,
  *   noHtml?: boolean,
  *   flow?: string,
+ *   flows?: string[], limit?: number, offset?: number, readOnly?: boolean, brief?: boolean,
  *   ask?: string,
  *   blast?: string,
  * }} [options]
@@ -99,8 +82,8 @@ function buildLabeledRepoSpecs(repos) {
 export async function syncLivingCodeMap(qaDir, options = {}) {
   const knowledgeDir = path.join(qaDir, 'knowledge');
   if (!isPathWithinRoot(knowledgeDir,qaDir) || fs.lstatSync(knowledgeDir,{throwIfNoEntry:false})?.isSymbolicLink()) throw new Error('Invalid knowledge root');
-  fs.mkdirSync(knowledgeDir, {recursive:true});
-  const lock = await acquireDiskLock(knowledgeDir);
+  if(!options.readOnly)fs.mkdirSync(knowledgeDir, {recursive:true});
+  const lock = options.readOnly ? {ok:/** @type {const} */(true),release(){}} : await acquireDiskLock(knowledgeDir);
   if (!lock.ok) throw new Error(lock.reason);
   try {
   const codeMapPath = path.join(knowledgeDir, 'code-map.json');
@@ -116,7 +99,8 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const dataFlowPath = path.join(knowledgeDir,'data-flow.json');
   const dataFlowMdPath = path.join(knowledgeDir,'DATA_FLOW.md');
   const projectViewerPath = path.join(knowledgeDir,'project-viewer.html');
-  const flowStr = options.flow?.trim() || '';
+  const terms=[...new Set([options.flow,...(options.flows||[])].map(s=>s?.trim()||'').filter(Boolean))];
+  const flowStr=terms[0]||'';
   const v690Paths = {
     dataFlowPath, dataFlowMdPath, ...(options.noHtml ? {} : {projectViewerPath,atlasViewerPath}),
     featureMapPath,
@@ -129,9 +113,10 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     onboardingMdPath: path.join(knowledgeDir, 'ONBOARDING.md'),
   };
 
-  const existingMap = readJsonOptional(codeMapPath);
+  const published=options.readOnly?readQueryView(qaDir,terms,options):null;
+  const existingMap = published ? published.codeMap : readJsonOptional(codeMapPath);
   const lang = (options.lang ?? existingMap?.meta?.presentation?.lang) === 'zh' ? 'zh' : 'en';
-  const existingAtlas = readJsonOptional(dataAtlasPath);
+  const existingAtlas = published ? published.atlas : readJsonOptional(dataAtlasPath);
   const { workspaceRoot, sourceRepos, maxScanFiles, apiPrefixes, engine, codeMapConfig, schemaPath, semanticRulesPath } = resolveCodeMapInputs(
     qaDir,
     existingMap,
@@ -141,16 +126,17 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const queryStr = typeof options.query === 'string' ? options.query.trim() : '';
   const askStr = typeof options.ask === 'string' ? options.ask.trim() : '';
   const blastStr = typeof options.blast === 'string' ? options.blast.trim() : '';
-  const hasExplicitRepos = Boolean(options.repos || options.repo || options.repoDir);
   const sameRepos =
-    !hasExplicitRepos ||
     JSON.stringify(sourceRepos.map((r) => path.resolve(r))) ===
       JSON.stringify((existingMap?.meta?.sourceRepos || []).map((/** @type {string} */ r) => path.resolve(r)));
-  const existingFeatureMap = readJsonOptional(featureMapPath);
-  const existingCookbook = readJsonOptional(cookbookPath);
-  const existingEvolution = readJsonOptional(evolutionPath);
+  const prior=existingMap?.meta?.scanCoverage;
+  const rescanProfile=options.rescanProfile ?? (sameRepos&&!options.rescan?prior?.rescanProfile:undefined) ?? 'standard';
+  const rescan=normalizeRescan(options.rescan ?? (sameRepos ? prior?.rescan : []),rescanProfile);
+  const existingFeatureMap = published ? published.featureMap : readJsonOptional(featureMapPath);
+  const existingCookbook = published ? published.cookbook : readJsonOptional(cookbookPath);
+  const existingEvolution = published ? published.evolution : readJsonOptional(evolutionPath);
   // Re-use the schema snapshot / semantic rules of the previous sync so an unattended `aitw map` keeps data fidelity.
-  const prevInputs = existingEvolution?.inputs || {};
+  const prevInputs = sameRepos ? existingEvolution?.inputs || {} : {};
   const reusable = (/** @type {unknown} */ p) => (typeof p === 'string' && p && fs.existsSync(p) ? p : '');
   const selectedSchema = schemaPath || reusable(prevInputs.schemaPath);
   const selectedRules = semanticRulesPath || reusable(prevInputs.semanticRulesPath);
@@ -171,11 +157,13 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     ? canonicalAtlasInput(selectedSchema, qaDir, roots) : selectedSchema;
   const effectiveRulesPath = roots && (selectedRules || fs.existsSync(defaultRules))
     ? canonicalAtlasInput(selectedRules || defaultRules, qaDir, roots) : selectedRules;
+  const outside=(/** @type {string} */ repo)=>roots&&!roots.some(root=>isPathWithinRoot(repo,root));
+  if(sourceRepos.some(outside))throw new Error('Repo outside workspace');
   const children = sourceRepos.length === 1 ? detectMultiRepoRoots(sourceRepos[0]) : [];
   const scanRoots = children.length >= 2 ? children : sourceRepos;
-  if (roots && [...sourceRepos,...scanRoots].some(repo => !roots?.some(root => isPathWithinRoot(repo,root)))) throw new Error('Repo outside workspace');
-  const deps = inputDigests([effectiveSchemaPath, effectiveRulesPath].filter(p => p && fs.existsSync(p)));
-  const qaDigest = qaInputs(qaDir);
+  if(children.some(outside))throw new Error('Repo outside workspace');
+  const deps = published ? [] : inputDigests([effectiveSchemaPath, effectiveRulesPath].filter(p => p && fs.existsSync(p)));
+  const qaDigest = published ? '' : qaInputs(qaDir);
   const schemaSnapshot = loadSchemaSnapshot(effectiveSchemaPath);
   // When bounded, no unvalidated fallback can reach the loader.
   const semanticRules = loadSemanticRules(effectiveRulesPath, roots ? null : qaDir);
@@ -184,41 +172,47 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const sameAtlasInputs = prevInputs.fingerprint === inputFingerprint;
   const presentation = {lang, html:!options.noHtml, version:1};
   const previousView = existingMap?.meta?.presentation;
-  const reuseView = previousView?.version === presentation.version && previousView.lang === lang &&
-    (options.noHtml || (previousView.html && fs.existsSync(atlasViewerPath) && fs.existsSync(projectViewerPath))) &&
+  const reuseView = sameRepos && prior?.version===1 && (options.readOnly||(!prior.failed && !prior.directoryFailures)) &&
+    (prior.rescanProfile||'standard')===rescanProfile && JSON.stringify(prior.rescan)===JSON.stringify(rescan) &&
+    previousView?.version === presentation.version && (options.readOnly||previousView.lang === lang) &&
+    (options.readOnly || options.noHtml || (previousView.html && fs.existsSync(atlasViewerPath) && fs.existsSync(projectViewerPath))) &&
     fs.existsSync(dataFlowMdPath) && existingMap.meta.maxScanFiles === maxScanFiles &&
     JSON.stringify(existingMap.meta.apiPrefixes || []) === JSON.stringify(apiPrefixes);
 
   // Fast-path cached --query / --ask / --blast (~1-2s instead of a full re-index) when artifacts exist and !force
   if (
-    reuseView && (queryStr || askStr || blastStr || flowStr) && !options.force && !options.graphSnapshot && sameRepos && sameAtlasInputs &&
-    (options.refreshStale ? mapReadiness(qaDir,scanRoots,roots).status === 'fresh' : hasCompleteMap(qaDir)) &&
+    reuseView && !options.incremental && (options.readOnly || queryStr || askStr || blastStr || flowStr) && !options.force && !options.graphSnapshot && sameRepos && sameAtlasInputs &&
+    (published || (options.refreshStale ? mapReadiness(qaDir,scanRoots,roots).status === 'fresh' : hasCompleteMap(qaDir))) &&
     existingMap?.schemaVersion === SCHEMA_VERSIONS.codeMap && fs.existsSync(graphImpactIndexPath) &&
     existingFeatureMap?.schemaVersion === SCHEMA_VERSIONS.featureMap && existingCookbook?.schemaVersion === SCHEMA_VERSIONS.metricsCookbook
   ) {
-    const cachedIdx = loadGraphImpactIndex(qaDir);
-    const savedFlow = flowStr ? readJsonOptional(dataFlowPath) : null;
+    const cachedIdx = published ? published.graphIndex : loadGraphImpactIndex(qaDir).index;
+    const savedFlow = published ? published.flow : flowStr ? readJsonOptional(dataFlowPath) : null;
     const flowSummary = savedFlow?.summary || existingMap.flowSummary;
     const execution = getExecutionSummary(qaDir,existingMap,indexQaSpecs(qaDir),undefined,workspaceRoot);
-    if (cachedIdx.ok && cachedIdx.index && flowSummary && (!flowStr || savedFlow?.schemaVersion === 1) &&
-        compatibleGraphCache(existingMap.meta?.graphEngine,engine,providerCtx) &&
+    if ((cachedIdx || (published && !queryStr && !blastStr)) && flowSummary && (!flowStr || savedFlow?.schemaVersion === 1) &&
+        !(engine==='builtin'&&existingMap.meta.graphEngine?.degradedReason!=='builtin-engine-requested') &&
+        (options.readOnly&&!options.engine || compatibleGraphCache(existingMap.meta?.graphEngine,engine,providerCtx)) &&
         JSON.stringify(existingMap.execution)===JSON.stringify(execution)) {
-      const liveQueryRes = queryStr && engine !== 'builtin' && existingMap.meta?.graphEngine?.mode === 'enriched'
+      const liveQueryRes = !options.readOnly && queryStr && engine !== 'builtin' && existingMap.meta?.graphEngine?.mode === 'enriched'
         ? await queryGraphComposite(queryStr, buildLabeledRepoSpecs(sourceRepos), { engine, providerId: options.providerId, ctx: providerCtx })
         : null;
-      const queryResult = queryStr ? buildCompositeCodeMapQuery(queryStr, existingMap, cachedIdx.index, liveQueryRes, existingAtlas, existingFeatureMap) : null;
+      const queryResult = queryStr ? buildCompositeCodeMapQuery(queryStr, existingMap, cachedIdx, liveQueryRes, existingAtlas, existingFeatureMap) : null;
       const askResult = askStr ? matchMetricQuestion(askStr, existingCookbook) : null;
 
-      const mappedRepoPaths = (existingEvolution?.latestRevisions || []).map((/** @type {any} */ r) => r.path).filter(Boolean);
-      const freshness = assessMapFreshness(
+      const answers=answerFlows(savedFlow,existingFeatureMap,terms,options);
+      const freshness = published ? published.freshness(scanRoots,roots,existingMap.updatedAt) : assessMapFreshness(
         existingEvolution?.latestRevisions || [],
-        collectRepoRevisions(mappedRepoPaths.length ? mappedRepoPaths : sourceRepos, { excludePaths: [qaDir] }),
+        collectRepoRevisions(scanRoots, { excludePaths: [qaDir] }),
         { builtAt: existingMap.updatedAt || null }
       );
-      const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: existingMap, graphIndex: cachedIdx.index, featureMap: existingFeatureMap, dataAtlas: existingAtlas, freshness }) : null;
+      const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: existingMap, graphIndex: cachedIdx, featureMap: existingFeatureMap, dataAtlas: existingAtlas, freshness }) : null;
+      if(published&&freshness.status!=='fresh')throw new Error('STALE_INDEX');
+      published?.checkCurrent();
       return {
-        flowSummary, findingsCount:flowSummary.findings,
-        ...(flowStr ? {flowQuery:lookupFlow(savedFlow,flowStr)} : {}),
+        flowSummary, findingsCount:flowSummary.findings, scanCoverage:prior,
+        ...answers,
+        repos:repoInfo(existingEvolution.latestRevisions), snapshotPath,
         codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath, ...v690Paths,
         revision: existingMap.revision, unchanged: true, freshness,
         featureMapSummary: existingFeatureMap.summary || null, metricsCookbookSummary: existingCookbook.summary || null,
@@ -226,17 +220,18 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
         truncated: Boolean(existingMap.meta?.truncated), warnings: existingMap.sourceSummary?.warnings || [],
         coverage: existingMap.coverage, graphEngine: existingMap.meta?.graphEngine || null,
         dataAtlasSummary: existingAtlas?.summary || existingMap.dataAtlasSummary || null,
-        apisCount: Object.keys(existingMap.apis || {}).length,
-        serviceChainsCount: Array.isArray(existingMap.serviceChains) ? existingMap.serviceChains.length : 0,
+        apisCount: published?.counts?.apisCount ?? Object.keys(existingMap.apis || {}).length,
+        serviceChainsCount: published?.counts?.serviceChainsCount ?? existingMap.serviceChains?.length ?? 0,
         crossServiceBridges: existingMap.crossServiceBridges || {}, impactSync: { manualRulesCount: 0, autoRulesCount: 0 },
-        openDefects: (existingMap.defects || []).filter((/** @type {any} */ d) => d.status === 'open').length, queryResult,
+        openDefects: published?.counts?.openDefects ?? (existingMap.defects || []).filter((/** @type {any} */ d) => d.status === 'open').length, queryResult,
       };
     }
   }
 
+  if(options.readOnly)throw new Error(!sameRepos?'INDEX_ROOT_MISMATCH':!prior?'INDEX_UNAVAILABLE':'STALE_INDEX');
   const scanStart = collectRepoRevisions(scanRoots, {excludePaths:[qaDir]});
-  const sourceIndex = indexRepositoriesSource(sourceRepos, { maxScanFiles, apiPrefixes });
-  /** @type {any} */ (sourceIndex).javaGraph = buildJavaGraph(sourceIndex);
+  const cache=options.incremental?openSourceCache(qaDir,scanRoots,options.force):null;
+  const sourceIndex = indexRepositoriesSource(sourceRepos, { maxScanFiles, apiPrefixes, rescan,rescanProfile,cache:cache||undefined });
   const effectiveRepos = Array.isArray(sourceIndex.repos) && sourceIndex.repos.length > 0 ? sourceIndex.repos : sourceRepos;
   const repoSpecs = buildLabeledRepoSpecs(effectiveRepos);
 
@@ -250,7 +245,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   const execution = getExecutionSummary(qaDir,{meta:{sourceRepos}},specIndex,raw=>{ resultsJson=raw; },workspaceRoot);
   const perfReport = readJsonOptional(path.join(qaDir, 'reports', 'perf-report.json'));
 
-  const nextMap = mergeLivingCodeMap(existingMap, {
+  const nextMap = mergeLivingCodeMap(sameRepos || !existingMap?.meta?.sourceRepos?.length ? existingMap : {revision:existingMap?.revision}, {
     sourceIndex,
     specIndex,
     topology,
@@ -264,7 +259,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
 
   /** @type {any} */ (nextMap.meta).presentation = presentation;
   /** @type {any} */ (nextMap).execution = {...execution,linkedRoutes:nextMap.coverage.coveredRoutes};
-  const springAutoReg = collectSpringAutoConfigRegistry(buildLabeledRepoRoots(effectiveRepos));
+  const springAutoReg = collectSpringAutoConfigRegistry(buildLabeledRepoRoots(effectiveRepos), sourceIndex.javaFileInfos);
   /** @type {Set<string>} */
   const autoTargets = new Set();
   for (const meta of Object.values(sourceIndex.javaFileInfos || {})) {
@@ -287,23 +282,23 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     codeMap: nextMap,
     schemaSnapshot,
     semanticRules,
-    previousAtlas: existingAtlas,
+    previousAtlas: sameRepos ? existingAtlas : null,
   });
+  if(springAutoReg.issues?.length)nextMap.sourceSummary.warnings.push('Incomplete Spring configuration analysis. Use full regression.');
   const combinedWarnings = [...(nextMap.sourceSummary.warnings || []), ...(schemaSnapshot?.warnings || []), ...(semanticRules.warnings || [])];
   /** @type {any} */ (nextMap).dataAtlasSummary = nextAtlas.summary;
 
   const nowIso = new Date().toISOString();
   const revisions = collectRepoRevisions(effectiveRepos, { excludePaths: [qaDir] });
   if (JSON.stringify(scanStart) !== JSON.stringify(revisions) || qaInputs(qaDir) !== qaDigest) throw new Error('Workspace changed during map scan');
-  const featureMap = buildFeatureMap({ codeMap: nextMap, backendFileTexts: sourceIndex.backendFileTexts, dataAtlas: nextAtlas, nowIso });
+  const featureMap = buildFeatureMap({ codeMap: nextMap, backendFileTexts: sourceIndex.backendFileTexts, dataAtlas: nextAtlas, nowIso, phpGraph:sourceIndex.phpGraph });
   const flow = buildDataFlow(sourceIndex,nextMap,featureMap,nextAtlas,specIndex);
   /** @type {any} */ (nextMap).flowSummary = flow.summary;
   /** @type {any} */ (nextMap).flowFingerprint = flow.fingerprint;
   const cookbook = buildMetricsCookbook(nextAtlas, { semanticRules, nowIso });
   const askResult = askStr ? matchMetricQuestion(askStr, cookbook) : null;
   const blastResult = blastStr ? computeBlastRadius(blastStr, { codeMap: nextMap, graphIndex: graphImpactIndex, featureMap, dataAtlas: nextAtlas }) : null;
-  const sameHeads = JSON.stringify((existingEvolution?.latestRevisions || []).map((/** @type {any} */ r) => [r.label, r.head, r.dirtyFiles, r.dirtyFingerprint ?? null])) ===
-    JSON.stringify(revisions.map((r) => [r.label, r.head, r.dirtyFiles, r.dirtyFingerprint ?? null]));
+  const sameHeads = JSON.stringify(existingEvolution?.latestRevisions)===JSON.stringify(revisions);
 
   let queryResult = null;
   if (queryStr) {
@@ -314,8 +309,10 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     queryResult = buildCompositeCodeMapQuery(queryStr, nextMap, graphImpactIndex, liveQueryRes, nextAtlas, featureMap);
   }
   const v690Extras = {
+    ...(cache?{incremental:cache.stats}:{}),
+    scanCoverage:sourceIndex.scanCoverage,
     flowSummary:flow.summary,findingsCount:flow.findings.length,
-    ...(flowStr ? {flowQuery:lookupFlow(flow,flowStr)} : {}),
+    ...answerFlows(flow,featureMap,terms,options),repos:repoInfo(revisions),snapshotPath,
     featureMapSummary: featureMap.summary,
     metricsCookbookSummary: cookbook.summary,
     ...(askResult ? { askResult } : {}),
@@ -339,10 +336,12 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
     fs.existsSync(v690Paths.onboardingMdPath) &&
     readJsonOptional(path.join(knowledgeDir,'sync-state.json'))?.qa===qaDigest &&
     existingMap.flowFingerprint === flow.fingerprint &&
-    sameHeads && sameAtlasInputs &&
+    sameHeads && sameAtlasInputs && JSON.stringify(prior)===JSON.stringify(sourceIndex.scanCoverage) &&
+    JSON.stringify(existingMap.meta.graphEngine)===JSON.stringify(nextMap.meta.graphEngine) &&
     matchesFileContent(graphImpactIndexPath, serializedGraphIndex);
 
   if (canSkipWrite) {
+    cache?.publish();
     return {
       codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath, ...v690Paths,
       revision: existingMap.revision, unchanged: true, ...v690Extras,
@@ -377,9 +376,10 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   replaceFile(cookbookPath, JSON.stringify(cookbook, null, 2) + '\n');
   replaceFile(v690Paths.metricsCookbookMdPath, generateMetricsCookbookMarkdown(cookbook, lang));
   replaceFile(v690Paths.suggestedSemanticRulesPath, JSON.stringify(buildSuggestedSemanticRules(cookbook, nextAtlas), null, 2) + '\n');
-  const nextSnapshot = buildMapSnapshot({ codeMap: nextMap, dataAtlas: nextAtlas, featureMap, revisions, nowIso });
+  const nextSnapshot = buildMapSnapshot({ codeMap: nextMap, dataAtlas: nextAtlas, featureMap, revisions, nowIso, flow });
   const evolution = {
     ...buildMapEvolution(existingEvolution, readJsonOptional(snapshotPath), nextSnapshot),
+    queryView:queryView(nextMap,featureMap,cookbook,graphImpactIndex),
     inputs: { schemaPath: effectiveSchemaPath || null, semanticRulesPath: selectedRules ? effectiveRulesPath : null, fingerprint: inputFingerprint },
   };
   replaceFile(snapshotPath, JSON.stringify(nextSnapshot) + '\n');
@@ -423,6 +423,7 @@ export async function syncLivingCodeMap(qaDir, options = {}) {
   }
 
   publishMap(qaDir, nextMap, deps, qaDigest);
+  cache?.publish();
   return {
     codeMapPath, systemMapMdPath, graphImpactIndexPath, dataAtlasPath, dataAtlasMdPath,
     revision: nextMap.revision, unchanged: false,

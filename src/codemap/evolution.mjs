@@ -196,7 +196,7 @@ export function collectRepoRevisions(repos, options = {}) {
 
 /**
  * Compact snapshot used for revision-to-revision diffs.
- * @param {{ codeMap: any, dataAtlas?: any, featureMap?: any, revisions?: any[], nowIso?: string }} input
+ * @param {{ codeMap: any, dataAtlas?: any, featureMap?: any, revisions?: any[], nowIso?: string, flow?:any }} input
  */
 export function buildMapSnapshot(input) {
   const cm = input.codeMap || {};
@@ -214,6 +214,8 @@ export function buildMapSnapshot(input) {
       ...(r.dirtyFingerprint !== undefined ? { dirtyFingerprint: r.dirtyFingerprint } : {}),
     })),
     apis: Object.keys(cm.apis || {}).sort(),
+    ...(input.flow ? {calls:input.flow.edges.map((/** @type {any} */ e)=>
+      [e.fromId,e.toId,e.kind,e.line,e.evidence]), scanComplete:cm.meta?.scanCoverage?.complete===true} : {}),
     routes: Object.keys(cm.routes || {}).sort(),
     tables: [...new Set((input.dataAtlas?.entities || []).map((/** @type {any} */ e) => String(e.id || e.table)))].sort(),
     features: Object.fromEntries((input.featureMap?.features || []).map((/** @type {any} */ f) => [f.id, { name: f.name, tier: f.criticality?.tier || null, tested: Boolean(f.tested), apis: f.apiCount }])),
@@ -233,7 +235,8 @@ function setDiff(prev, next) {
  * @param {any} prev @param {any} next
  */
 export function diffMapSnapshots(prev, next) {
-  if (!prev) return { baseline: true, changed: true, apis: { added: [], removed: [] }, routes: { added: [], removed: [] }, tables: { added: [], removed: [] }, features: { added: [], removed: [], tierChanged: [], coverageChanged: [] }, repoChanges: [], coverageDelta: null };
+  const calls=diffCalls(prev,next);
+  if (!prev) return { calls,baseline: true, changed: true, apis: { added: [], removed: [] }, routes: { added: [], removed: [] }, tables: { added: [], removed: [] }, features: { added: [], removed: [], tierChanged: [], coverageChanged: [] }, repoChanges: [], coverageDelta: null };
   const apis = setDiff(prev.apis, next.apis);
   const routes = setDiff(prev.routes, next.routes);
   const tables = setDiff(prev.tables, next.tables);
@@ -252,7 +255,27 @@ export function diffMapSnapshots(prev, next) {
     featureCoveragePct: Math.round(((next.coverage?.featureCoveragePct ?? 0) - (prev.coverage?.featureCoveragePct ?? 0)) * 10) / 10,
   };
   const changed = Boolean(apis.added.length || apis.removed.length || routes.added.length || routes.removed.length || tables.added.length || tables.removed.length || fAdded.length || fRemoved.length || tierChanged.length || coverageChanged.length || repoChanges.length || coverageDelta.routeCoveragePct || coverageDelta.featureCoveragePct);
-  return { baseline: false, changed, apis, routes, tables, features: { added: fAdded, removed: fRemoved, tierChanged, coverageChanged }, repoChanges, coverageDelta };
+  return { calls,baseline: false, changed:changed||!!(calls.added.length||calls.removed.length), apis, routes, tables, features: { added: fAdded, removed: fRemoved, tierChanged, coverageChanged }, repoChanges, coverageDelta };
+}
+
+/** Compare directed relationships, not offsets or duplicate call sites.
+ * Legacy snapshots cannot testify that the old graph had zero edges.
+ * @param {any} prev @param {any} next */
+export function diffCalls(prev,next){
+  const comparable=Array.isArray(prev?.calls)&&Array.isArray(next?.calls);
+  /** @param {any[]} rows */
+  function index(rows){
+    const byKey=new Map();
+    for(const [fromId,toId,kind,line,evidence] of rows){
+      const key=JSON.stringify([fromId,toId,kind]);
+      if(!byKey.has(key))byKey.set(key,{fromId,toId,kind,line,evidence});
+    }
+    return byKey;
+  }
+  const before=index(comparable?prev.calls:[]),after=index(comparable?next.calls:[]);
+  return {comparable,partial:!comparable||!prev.scanComplete||!next.scanComplete,
+    added:[...after].filter(([k])=>!before.has(k)).map(([,v])=>v),
+    removed:[...before].filter(([k])=>!after.has(k)).map(([,v])=>v)};
 }
 
 /** @param {{ added: any[], removed: any[] }} d */
@@ -273,6 +296,7 @@ export function buildMapEvolution(previousEvolution, prevSnapshot, nextSnapshot)
       revisions: nextSnapshot.revisions,
       repoChanges: diff.repoChanges,
       apis: cap(diff.apis),
+      calls:{...cap(diff.calls),comparable:diff.calls.comparable,partial:diff.calls.partial},
       routes: cap(diff.routes),
       tables: cap(diff.tables),
       features: { added: diff.features.added.slice(0, MAX_LIST), removed: diff.features.removed.slice(0, MAX_LIST), addedCount: diff.features.added.length, removedCount: diff.features.removed.length, tierChanged: diff.features.tierChanged.slice(0, MAX_LIST), coverageChanged: diff.features.coverageChanged.slice(0, MAX_LIST) },
@@ -304,6 +328,8 @@ export function assessMapFreshness(mappedRevisions, currentRevisions, options = 
     observed.add(cur.label);
     const m = mapped.get(cur.label);
     if (!m) staleRepos.push({ label: cur.label, mappedHead: null, currentHead: cur.head, reason: 'not-in-map' });
+    else if(cur.path&&m.path&&cur.path!==m.path)staleRepos.push({label:cur.label,mappedHead:m.head,currentHead:cur.head,reason:'roots-changed'});
+    else if(cur.branch&&m.branch&&cur.branch!==m.branch&&cur.head===m.head)staleRepos.push({label:cur.label,mappedHead:m.head,currentHead:cur.head,reason:'branch-changed'});
     else if (cur.head && m.head && cur.head !== m.head) staleRepos.push({ label: cur.label, mappedHead: m.head, currentHead: cur.head, reason: 'head-moved' });
     else if (!cur.head || !m.head) uncertain = true;
     else if (cur.dirtyFingerprint === null || m.dirtyFingerprint === null) uncertain = true;
@@ -344,6 +370,7 @@ export function generateMapChangelogMarkdown(evo, lang = 'zh') {
     lines.push(`## ${h.at} — code map rev #${h.codeMapRevision}${h.baseline ? (zh ? '（基线）' : ' (baseline)') : ''}`, '');
     lines.push(`- totals: APIs ${h.totals.apis}, routes ${h.totals.routes}, tables ${h.totals.tables}, features ${h.totals.features}`);
     if (!h.baseline) {
+      if(h.calls?.comparable)lines.push('- '+(zh?'静态调用边':'Static call edges')+' +'+h.calls.addedCount+' / -'+h.calls.removedCount);
       for (const rc of h.repoChanges || []) lines.push(`- repo \`${rc.label}\`: \`${String(rc.from || '-').slice(0, 10)}\` → \`${String(rc.to || '-').slice(0, 10)}\``);
       lines.push(`- APIs +${h.apis.addedCount}/-${h.apis.removedCount}, routes +${h.routes.addedCount}/-${h.routes.removedCount}, tables +${h.tables.addedCount}/-${h.tables.removedCount}, features +${h.features.addedCount}/-${h.features.removedCount}`);
       lines.push(`- coverage delta: routes ${h.coverageDelta.routeCoveragePct >= 0 ? '+' : ''}${h.coverageDelta.routeCoveragePct}pp, features ${h.coverageDelta.featureCoveragePct >= 0 ? '+' : ''}${h.coverageDelta.featureCoveragePct}pp`);

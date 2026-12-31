@@ -55,15 +55,19 @@ const legacyArtifacts = [
   'map-evolution.json',
   'metrics-cookbook.json',
 ];
-const artifacts = [...legacyArtifacts, 'data-flow.json'];
-/** @param {string} dir @param {string[]} [names] */
-function digest(dir, names = artifacts) {
+const v2Artifacts = [...legacyArtifacts, 'data-flow.json'];
+const artifacts = [...v2Artifacts, 'map-snapshot.json'];
+/** @param {string} dir @param {string[]} [names]
+ * @param {(file:string,name:string)=>Buffer|undefined} [selected] */
+function digest(dir, names = artifacts, selected) {
   const h = crypto.createHash('sha256');
   const block = Buffer.allocUnsafe(256 * 1024);
   for (const name of names) {
     const file = path.join(dir, name);
     if (!fs.lstatSync(file).isFile()) throw new Error('Incomplete map');
     h.update(name);
+    const bytes=selected?.(file,name);
+    if(bytes){h.update(bytes);continue;}
     const fd = fs.openSync(file, 'r');
     try {
       let size;
@@ -75,16 +79,71 @@ function digest(dir, names = artifacts) {
   return h.digest('hex');
 }
 
+/** Hash the exact bytes parsed, streaming everything outside the query.
+ * The selector may only request names from the fixed artifact manifest.
+ * @param {string} qa @param {(evolution:any)=>Set<string>} select */
+export function readPublishedMap(qa,select) {
+  const dir=path.join(qa,'knowledge');
+  const marker=path.join(dir,'sync-state.json');
+  try{
+    if(!fs.lstatSync(marker).isFile())throw new Error();
+    const mark=readRecord(marker);
+    if(mark?.artifactsVersion!==3)throw new Error();
+    const evo=path.join(dir,'map-evolution.json');
+    if(!fs.lstatSync(evo).isFile())throw new Error();
+    const bytes=fs.readFileSync(evo);
+    const evolution=JSON.parse(bytes.toString('utf8'));
+    const wanted=select(evolution);
+    /** @type {Map<string,any>} */
+    const records=new Map();
+    const checksum=digest(dir,artifacts,(file,name)=>{
+      if(file===evo)return bytes;
+      if(!wanted.has(name))return;
+      const data=fs.readFileSync(file);
+      records.set(name,JSON.parse(data.toString('utf8')));
+      return data;
+    });
+    if(checksum!==mark.digest)throw new Error();
+    return {records,evolution,
+      /** @param {string[]} repos @param {string[]|undefined} roots @param {string} builtAt */
+      freshness(repos,roots,builtAt) {
+        try{return assessGeneration(qa,mark,evolution,repos,roots,builtAt);}
+        catch{throw new Error('STALE_INDEX');}
+      },
+      checkCurrent(){
+        if(JSON.stringify(mark)!==JSON.stringify(readRecord(marker)))throw new Error('STALE_INDEX');
+      }
+    };
+  }catch{throw new Error('INDEX_UNAVAILABLE');}
+}
+
 /** Check the published generation even for read-only queries without a Git refresh.
  * @param {string} qa */
 export function hasCompleteMap(qa) {
   const dir = path.join(qa, 'knowledge');
   const mark = readRecord(path.join(dir, 'sync-state.json'));
   try {
-    return mark?.artifactsVersion === 2 && mark.digest === digest(dir);
+    return mark?.artifactsVersion === 3 && mark.digest === digest(dir);
   } catch {
     return false;
   }
+}
+
+/** Shared by query and gate readers. Only inspect source roots validated by the caller.
+ * @param {string} qa @param {any} mark @param {any} evolution @param {string[]} repos
+ * @param {string[]} [roots] @param {string} [builtAt] */
+function assessGeneration(qa,mark,evolution,repos,roots,builtAt) {
+  if (mark.truncated) throw new Error('truncated');
+  if (mark.qa !== qaInputs(qa)) throw new Error('qa-inputs-changed');
+  if (!roots && process.env.AITEST_INTERNAL_ATLAS_ROOTS) roots = JSON.parse(process.env.AITEST_INTERNAL_ATLAS_ROOTS);
+  for (const input of mark.inputs) {
+    if (roots && !roots.some((root) => isPathWithinRoot(input.path, root))) throw new Error('outside-workspace');
+    if (crypto.createHash('sha256').update(fs.readFileSync(input.path)).digest('hex') !== input.digest)
+      throw new Error('schema-or-rules-changed');
+  }
+  const current = collectRepoRevisions(repos, { excludePaths: [qa] });
+  if (current.some((r, i) => r.path !== evolution.latestRevisions[i]?.path)) throw new Error('roots-changed');
+  return assessMapFreshness(evolution.latestRevisions,current,{builtAt});
 }
 
 /** @param {string} qa @param {string[]} repos @param {string[]} [roots] */
@@ -95,17 +154,7 @@ export function mapReadiness(qa, repos, roots) {
   const missing = !fs.existsSync(path.join(dir, 'code-map.json'));
   try {
     if (!mark || !evolution || missing || mark.digest !== digest(dir)) throw new Error('missing-or-incomplete');
-    if (mark.truncated) throw new Error('truncated');
-    if (mark.qa !== qaInputs(qa)) throw new Error('qa-inputs-changed');
-    if (!roots && process.env.AITEST_INTERNAL_ATLAS_ROOTS) roots = JSON.parse(process.env.AITEST_INTERNAL_ATLAS_ROOTS);
-    for (const input of mark.inputs) {
-      if (roots && !roots.some((root) => isPathWithinRoot(input.path, root))) throw new Error('outside-workspace');
-      if (crypto.createHash('sha256').update(fs.readFileSync(input.path)).digest('hex') !== input.digest)
-        throw new Error('schema-or-rules-changed');
-    }
-    const current = collectRepoRevisions(repos, { excludePaths: [qa] });
-    if (current.some((r, i) => r.path !== evolution.latestRevisions[i]?.path)) throw new Error('roots-changed');
-    const status = assessMapFreshness(evolution.latestRevisions, current);
+    const status = assessGeneration(qa,mark,evolution,repos,roots);
     return { ...status, revision: mark.revision, missing, reason: status.staleRepos[0]?.reason || status.status };
   } catch (e) {
     return {
@@ -132,7 +181,7 @@ export function publishMap(qa, cm, inputs, qaDigest) {
     path.join(dir, 'sync-state.json'),
     JSON.stringify({
       revision: cm.revision,
-      artifactsVersion: 2,
+      artifactsVersion: 3,
       qa: qaDigest,
       inputs,
       digest: digest(dir),
@@ -145,7 +194,7 @@ export function publishMap(qa, cm, inputs, qaDigest) {
 export function preserveMap(dir) {
   const mark = readRecord(path.join(dir, 'sync-state.json'));
   if (!mark) return;
-  const previous = mark.artifactsVersion === 2 ? artifacts : legacyArtifacts;
+  const previous = mark.artifactsVersion === 3 ? artifacts : mark.artifactsVersion===2 ? v2Artifacts : legacyArtifacts;
   try {
     if (mark.digest !== digest(dir, previous)) return;
   } catch {
@@ -154,8 +203,8 @@ export function preserveMap(dir) {
   const backup = path.join(dir, 'previous');
   if (fs.lstatSync(backup, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Invalid backup path');
   fs.mkdirSync(backup, { recursive: true });
-  const extra = mark.artifactsVersion === 2 ? ['DATA_FLOW.md', 'project-viewer.html'] : [];
-  for (const name of [...previous, ...extra, 'map-snapshot.json', 'sync-state.json']) {
+  const extra = mark.artifactsVersion >= 2 ? ['DATA_FLOW.md', 'project-viewer.html'] : [];
+  for (const name of new Set([...previous, ...extra, 'map-snapshot.json', 'sync-state.json'])) {
     if (fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile()) {
       replaceFile(path.join(backup, name), fs.readFileSync(path.join(dir, name), 'utf8'));
     }

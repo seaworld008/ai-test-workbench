@@ -170,6 +170,14 @@ const frontendAdapters = [...BUILTIN_FRONTEND_ADAPTERS];
 /** @type {BackendCodeMapAdapter[]} */
 const backendAdapters = [...BUILTIN_BACKEND_ADAPTERS];
 
+/** Third-party adapters may depend on state beyond the source file. */
+export function builtinsOnly(){
+  return frontendAdapters.length===BUILTIN_FRONTEND_ADAPTERS.length &&
+    backendAdapters.length===BUILTIN_BACKEND_ADAPTERS.length &&
+    frontendAdapters.every((a,i)=>a===BUILTIN_FRONTEND_ADAPTERS[i]) &&
+    backendAdapters.every((a,i)=>a===BUILTIN_BACKEND_ADAPTERS[i]);
+}
+
 /**
  * Registers a pluggable frontend or backend CodeMap adapter.
  * Re-registering an existing `id` replaces it cleanly.
@@ -228,4 +236,75 @@ export function listCodeMapAdapters() {
 /** @returns {{ frontend: readonly FrontendCodeMapAdapter[], backend: readonly BackendCodeMapAdapter[] }} */
 export function getCodeMapAdapters() {
   return { frontend: frontendAdapters, backend: backendAdapters };
+}
+
+/**
+ * @param {string} filePath
+ * @param {string} relFile
+ * @param {string} text
+ * @param {string} repoDir
+ * @param {SourceFileIndex} [fileIndex]
+ */
+export function extractFrontendData(filePath, relFile, text, repoDir, fileIndex) {
+  /** @type {FrontendRouteEntry[]} */
+  const routes = [];
+  /** @type {BrokenRouteImport[]} */
+  const brokenImports = [];
+  /** @type {Array<FrontendApiCall & { rawPath?: string, clientFile?: string, clientPrefix?: string, generatedBy?: string }>} */
+  const apiCalls = [];
+  /** @type {string[]} */
+  const imports = [], axiosPrefixes = [];
+  /** @type {Record<string, string[]>} */
+  const namedImports = {};
+  /** @type {import('./component-uses.mjs').ComponentUse[]} */
+  const componentUses = [];
+  const ctx = { filePath, relFile, ext: path.extname(relFile).toLowerCase(), text, repoDir, fileIndex };
+  for (const adapter of getCodeMapAdapters().frontend) {
+    const out = adapter.extract(ctx);
+    if (!out) continue;
+    if (out.routes?.length) routes.push(...out.routes);
+    if (out.brokenImports?.length) brokenImports.push(...out.brokenImports);
+    if (out.apiCalls?.length) apiCalls.push(...out.apiCalls);
+    if (out.imports?.length) imports.push(...out.imports);
+    if (out.axiosPrefixes?.length) axiosPrefixes.push(...out.axiosPrefixes);
+    const outNamed = /** @type {any} */ (out).namedImports;
+    if ('componentUses' in out && Array.isArray(out.componentUses)) componentUses.push(...out.componentUses);
+    if (outNamed && typeof outNamed === 'object') {
+      for (const [k, v] of Object.entries(outNamed)) namedImports[k] = [...new Set([...(namedImports[k] || []), ...(Array.isArray(v) ? v : [])])];
+    }
+  }
+  return { routes, brokenImports, apiCalls, imports: [...new Set(imports)], axiosPrefixes: [...new Set(axiosPrefixes)], namedImports, componentUses };
+}
+
+/** @param {string} relFile @param {string} text @param {{ tablePrefix?: string }} [extraCtx] */
+export function extractBackendAndDbData(relFile, text, extraCtx = {}) {
+  /** @type {BackendEndpoint[]} */
+  const endpoints = [];
+  /** @type {DbEntity[]} */
+  const entities = [];
+  /** @type {import('./data-extractor.mjs').ExtractedDataEntity[]} */
+  const dataEntities = [];
+  /** @type {import('./data-extractor.mjs').ExtractedRelation[]} */
+  const relations = [];
+  /** @type {import('./data-extractor.mjs').ExtractedDomainEnum[]} */
+  const domainEnums = [];
+  /** @type {import('./data-extractor.mjs').ExtractedScheduledJob[]} */
+  const scheduledJobs = [];
+  /** @type {import('./correlator.mjs').ExtendedJavaFileMeta | null} */
+  let javaMeta = null, mybatisMapper = null, phpMeta = null;
+  const ctx = { relFile, ext: path.extname(relFile).toLowerCase(), text, ...extraCtx };
+  for (const adapter of getCodeMapAdapters().backend) {
+    const out = adapter.extract(ctx);
+    if (!out) continue;
+    if (out.endpoints?.length) endpoints.push(...out.endpoints);
+    if (out.entities?.length) entities.push(...out.entities);
+    if (out.dataEntities?.length) dataEntities.push(...out.dataEntities);
+    if (out.relations?.length) relations.push(...out.relations);
+    if (out.domainEnums?.length) domainEnums.push(...out.domainEnums);
+    if (out.scheduledJobs?.length) scheduledJobs.push(...out.scheduledJobs);
+    if (out.javaMeta) javaMeta = out.javaMeta;
+    if (out.mybatisMapper) mybatisMapper = out.mybatisMapper;
+    if (out.phpMeta) phpMeta = out.phpMeta;
+  }
+  return { endpoints, entities, javaMeta, mybatisMapper, phpMeta, dataEntities, relations, domainEnums, scheduledJobs };
 }

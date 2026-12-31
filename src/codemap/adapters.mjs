@@ -4,11 +4,15 @@ import path from 'node:path';
 import { buildJavaDbChainIndex } from './correlator.mjs';
 import { buildCombinedDbChainIndex } from './php-chain.mjs';
 import { createEmptySourceIndex } from './data-extractor.mjs';
-import { extractJavaUnit } from './java-graph.mjs';
+import { buildJavaGraph, extractJavaUnit } from './java-graph.mjs';
+import { createSourceScan, readSource } from './scan-coverage.mjs';
 import { extractConfigHints } from './java-config.mjs';
 import { extractPhpDatabasePrefix } from './php-extractor.mjs';
+import { filterFormSites } from './php-frontend.mjs';
+import { buildPhpGraph, extractPhpUnit } from './php-graph.mjs';
+import { digestText } from './source-cache.mjs';
 import {
-  getCodeMapAdapters, listCodeMapAdapters, registerCodeMapAdapter,
+  extractFrontendData, extractBackendAndDbData, listCodeMapAdapters, registerCodeMapAdapter,
   resolveImportCandidate, unregisterCodeMapAdapter,
 } from './registry.mjs';
 import {
@@ -58,6 +62,8 @@ export {
   createRoutePatternMatcher,
   detectMultiRepoRoots,
   indexQaSpecs,
+  extractFrontendData,
+  extractBackendAndDbData,
   listCodeMapAdapters,
   matchRuntimeRouteToPattern,
   normalizeRoutePath,
@@ -71,108 +77,24 @@ const VIEW_FILE_RE = /^(?:(?:src\/)?(?:views|pages)\/.+\.(?:vue|tsx|jsx|svelte|a
 const FRONTEND_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro', '.html']);
 const SPRING_PREFIX_HINT_RE = /(?:WebConfiguration|WebAutoConfiguration|WebMvcConfig|WebProperties|configurePathMatch|PathMatchConfigurer|addPathPrefix|@ConfigurationProperties)/;
 const RPC_SIGNAL_HINT_RE = /@DubboService\b|@DubboReference\b|@RocketMQMessageListener\b|@XxlJob\b|\.(?:syncSend|asyncSend|sendOneWay|convertAndSend|syncSendOrderly|asyncSendOrderly)\s*\(/;
-const MAX_FILE_BYTES = 256 * 1024;
 
 /** @param {string} prefix @param {string | null | undefined} rel @returns {string} */
 const applyPrefix = (prefix, rel) => (!prefix || !rel ? String(rel || '') : `${prefix}/${rel}`);
 
-/** @param {string[]} files @returns {string} */
-function resolvePhpTablePrefixFromFiles(files) {
-  for (const fp of files) {
-    if (!/(?:^|[\\/])database\.php$/i.test(fp)) continue;
-    try {
-      const pfx = extractPhpDatabasePrefix(fs.readFileSync(fp, 'utf8'));
-      if (pfx) return pfx;
-    } catch {
-      /* ignore unreadable config */
-    }
-  }
-  return '';
-}
-
-/**
- * @param {string} filePath
- * @param {string} relFile
- * @param {string} text
- * @param {string} repoDir
- * @param {import('./registry.mjs').SourceFileIndex} [fileIndex]
- */
-export function extractFrontendData(filePath, relFile, text, repoDir, fileIndex) {
-  /** @type {import('./registry.mjs').FrontendRouteEntry[]} */
-  const routes = [];
-  /** @type {import('./registry.mjs').BrokenRouteImport[]} */
-  const brokenImports = [];
-  /** @type {Array<import('./registry.mjs').FrontendApiCall & { rawPath?: string, clientFile?: string, clientPrefix?: string, generatedBy?: string }>} */
-  const apiCalls = [];
-  /** @type {string[]} */
-  const imports = [], axiosPrefixes = [];
-  /** @type {Record<string, string[]>} */
-  const namedImports = {};
-  /** @type {import('./component-uses.mjs').ComponentUse[]} */
-  const componentUses = [];
-  const ctx = { filePath, relFile, ext: path.extname(relFile).toLowerCase(), text, repoDir, fileIndex };
-  for (const adapter of getCodeMapAdapters().frontend) {
-    const out = adapter.extract(ctx);
-    if (!out) continue;
-    if (out.routes?.length) routes.push(...out.routes);
-    if (out.brokenImports?.length) brokenImports.push(...out.brokenImports);
-    if (out.apiCalls?.length) apiCalls.push(...out.apiCalls);
-    if (out.imports?.length) imports.push(...out.imports);
-    if (out.axiosPrefixes?.length) axiosPrefixes.push(...out.axiosPrefixes);
-    const outNamed = /** @type {any} */ (out).namedImports;
-    if ('componentUses' in out && Array.isArray(out.componentUses)) componentUses.push(...out.componentUses);
-    if (outNamed && typeof outNamed === 'object') {
-      for (const [k, v] of Object.entries(outNamed)) namedImports[k] = [...new Set([...(namedImports[k] || []), ...(Array.isArray(v) ? v : [])])];
-    }
-  }
-  return { routes, brokenImports, apiCalls, imports: [...new Set(imports)], axiosPrefixes: [...new Set(axiosPrefixes)], namedImports, componentUses };
-}
-
-/** @param {string} relFile @param {string} text @param {{ tablePrefix?: string }} [extraCtx] */
-export function extractBackendAndDbData(relFile, text, extraCtx = {}) {
-  /** @type {import('./registry.mjs').BackendEndpoint[]} */
-  const endpoints = [];
-  /** @type {import('./registry.mjs').DbEntity[]} */
-  const entities = [];
-  /** @type {import('./data-extractor.mjs').ExtractedDataEntity[]} */
-  const dataEntities = [];
-  /** @type {import('./data-extractor.mjs').ExtractedRelation[]} */
-  const relations = [];
-  /** @type {import('./data-extractor.mjs').ExtractedDomainEnum[]} */
-  const domainEnums = [];
-  /** @type {import('./data-extractor.mjs').ExtractedScheduledJob[]} */
-  const scheduledJobs = [];
-  /** @type {import('./correlator.mjs').ExtendedJavaFileMeta | null} */
-  let javaMeta = null, mybatisMapper = null, phpMeta = null;
-  const ctx = { relFile, ext: path.extname(relFile).toLowerCase(), text, ...extraCtx };
-  for (const adapter of getCodeMapAdapters().backend) {
-    const out = adapter.extract(ctx);
-    if (!out) continue;
-    if (out.endpoints?.length) endpoints.push(...out.endpoints);
-    if (out.entities?.length) entities.push(...out.entities);
-    if (out.dataEntities?.length) dataEntities.push(...out.dataEntities);
-    if (out.relations?.length) relations.push(...out.relations);
-    if (out.domainEnums?.length) domainEnums.push(...out.domainEnums);
-    if (out.scheduledJobs?.length) scheduledJobs.push(...out.scheduledJobs);
-    if (out.javaMeta) javaMeta = out.javaMeta;
-    if (out.mybatisMapper) mybatisMapper = out.mybatisMapper;
-    if (out.phpMeta) phpMeta = out.phpMeta;
-  }
-  return { endpoints, entities, javaMeta, mybatisMapper, phpMeta, dataEntities, relations, domainEnums, scheduledJobs };
-}
-
-/** @param {string} repoDir @param {number} maxScanFiles @param {string} repoPrefix */
-function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
+/** @typedef {ReturnType<typeof import('./source-cache.mjs').openSourceCache>} UnitCache */
+/** @param {string} repoDir @param {number} maxScanFiles @param {string} repoPrefix @param {ReturnType<typeof createSourceScan>} scan @param {UnitCache} [cache] */
+function scanSingleRepo(repoDir, maxScanFiles, repoPrefix, scan, cache) {
   const walked = walkSourceFiles(repoDir, maxScanFiles);
+  const files = scan.discover(repoDir, repoPrefix, walked);
   const warnings = walked.truncated
     ? [`Source scan${repoPrefix ? ` [${repoPrefix}]` : ''} reached maxScanFiles=${maxScanFiles}; configure a narrower --repo or higher limit.`]
     : [];
-  const relList = walked.files.map((fp) => normalizeSlash(path.relative(repoDir, fp)));
+  const relList = files.map(f => f.bareRel);
   const fileIndex = {
     relSet: new Set(relList),
     lowerToRel: new Map(relList.map((r) => [r.toLowerCase(), r])),
     hasSrcDir: fs.existsSync(path.join(repoDir, 'src')),
-    truncated: walked.truncated,
+    truncated: walked.truncated || walked.unreadableDirs.length > 0,
   };
 
   const part = createEmptySourceIndex(repoDir, [normalizeSlash(repoDir)]);
@@ -201,18 +123,40 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
   const urlPrefixHelpersByFile = {};
   /** @type {Record<string, Record<string, string>>} */
   const exportedConstsByFile = {};
-  /** @type {Array<{ filePath: string, bareRel: string, relFile: string, ext: string, imports: string[] }>} */
+  /** @type {Array<{ filePath: string, bareRel: string, relFile: string, ext: string, imports: string[], text: string }>} */
   const feImportCandidates = [];
-  const phpTablePrefix = resolvePhpTablePrefixFromFiles(walked.files);
+  // Config files use the very same bounded reads and coverage as ordinary PHP.
+  /** @type {Map<string,string>} */
+  const configs = new Map();
+  let phpTablePrefix = '';
+  for (const file of files) {
+    if (!/(?:^|\/)database\.php$/i.test(file.bareRel)) continue;
+    const text = readSource(file);
+    if (text === null) continue;
+    configs.set(file.filePath, text);
+    phpTablePrefix = extractPhpDatabasePrefix(text);
+    if (phpTablePrefix) break;
+  }
   part.phpTablePrefix = phpTablePrefix;
-  for (const filePath of walked.files) {
-    let stat;
-    try { stat = fs.statSync(filePath); } catch { continue; }
-    if (stat.size > MAX_FILE_BYTES) continue;
-    const text = fs.readFileSync(filePath, 'utf8');
-    const bareRel = normalizeSlash(path.relative(repoDir, filePath));
-    const relFile = applyPrefix(repoPrefix, bareRel);
+  const inventory=cache?digestText(JSON.stringify([fileIndex.hasSrcDir,relList])):'';
+  /** @type {import('./php-graph.mjs').Source[]} */
+  const phpFiles = [];
+  /** @param {import('./scan-coverage.mjs').Candidate} input @param {string} text */
+  function extractFile({ filePath, file:relFile, bareRel, repo }, text) {
     const ext = path.extname(bareRel).toLowerCase();
+    // Invoke pluggable adapters before publishing their records. A failed
+    // backend adapter must not leave behind speculative frontend edges.
+    const frontend=FRONTEND_EXTS.has(ext);
+    const extract=()=>{
+      const be=extractBackendAndDbData(bareRel,text,phpTablePrefix?{tablePrefix:phpTablePrefix}:undefined);
+      const fe=frontend?extractFrontendData(filePath,bareRel,text,repoDir,fileIndex):null;
+      const java=be.javaMeta&&ext==='.java'?extractJavaUnit(relFile,text):undefined;
+      const php=ext==='.php'?extractPhpUnit({file:relFile,source:text,repo,tablePrefix:phpTablePrefix}):undefined;
+      return {be,fe,php,java};
+    };
+    const eligible=frontend?!fileIndex.truncated:ext==='.php'||ext==='.java';
+    const context=frontend?inventory:ext==='.php'?phpTablePrefix:'';
+    const {be,fe,java,php}=cache?cache.unit(relFile,text,context,extract,eligible):extract();
     if (VIEW_FILE_RE.test(bareRel)) part.viewFiles.push(relFile);
     if (!part.layoutFile && /^(?:src\/)?layout\/index\.vue$/i.test(bareRel)) part.layoutFile = relFile;
     if (ext === '.java' || ext === '.kt') {
@@ -225,8 +169,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     } else if (SPRING_CFG_FILE_RE.test(path.basename(bareRel))) {
       prefixConfigBuffers.push({ relFile, text });
     }
-    if (FRONTEND_EXTS.has(ext)) {
-      const fe = extractFrontendData(filePath, bareRel, text, repoDir, fileIndex);
+    if (fe) {
       if (fe.componentUses.length) part.componentUses[relFile] = fe.componentUses.map(u => ({ ...u, target: applyPrefix(repoPrefix, u.target) }));
       for (const r of fe.routes) {
         if (r.kind === 'router-layout') part.layoutRoutes[r.route] = applyPrefix(repoPrefix, r.file);
@@ -266,7 +209,7 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
         const expHelpers = extractExportedUrlPrefixHelpers(strippedJs, localConsts);
         if (Object.keys(expHelpers).length > 0) urlPrefixHelpersByFile[bareRel] = expHelpers;
       }
-      if (fe.imports.length > 0 || ext === '.cjs') feImportCandidates.push({ filePath, bareRel, relFile, ext, imports: fe.imports });
+      if (fe.imports.length > 0 || ext === '.cjs') feImportCandidates.push({ filePath, bareRel, relFile, ext, imports: fe.imports, text });
       if (ext === '.vue') {
         const tpl = extractVueTemplateComponents(text);
         if (tpl.templateTags.length > 0) {
@@ -284,7 +227,6 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
         }
       }
     }
-    const be = extractBackendAndDbData(bareRel, text, phpTablePrefix ? { tablePrefix: phpTablePrefix } : undefined);
     for (const ep of be.endpoints) part.backendEndpoints.push({ ...ep, file: applyPrefix(repoPrefix, ep.file) });
     for (const ent of be.entities) part.dbEntities.push({ ...ent, file: applyPrefix(repoPrefix, ent.file) });
     for (const de of be.dataEntities) part.dataEntities.push({ ...de, file: applyPrefix(repoPrefix, de.file) });
@@ -293,9 +235,16 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     for (const job of be.scheduledJobs) part.scheduledJobs.push({ ...job, file: applyPrefix(repoPrefix, job.file) });
     if (be.endpoints.length > 0) part.backendFileTexts[relFile] = text;
     if (be.javaMeta) part.javaFileInfos[relFile] = { ...be.javaMeta, relFile };
-    if (be.javaMeta && ext === '.java') part.javaFileInfos[relFile].methodUnit = extractJavaUnit(relFile, text);
+    if (java) part.javaFileInfos[relFile].methodUnit = java;
     if (be.mybatisMapper) part.mybatisMappers.push({ ...be.mybatisMapper, file: relFile });
     if (be.phpMeta) part.phpFileInfos[relFile] = { ...be.phpMeta, relFile };
+    if (php) phpFiles.push({file:relFile,repo,unit:php});
+  }
+  for (const file of files) {
+    const text = configs.get(file.filePath) ?? readSource(file);
+    if (text === null) continue;
+    try { extractFile(file, text); }
+    catch { file.status = 'failed'; file.reason = 'PARSE_FAILED'; }
   }
   const chainedPrefixes = resolveChainedAxiosPrefixes(wrapperInfoByFile);
   part.axiosPrefixes = [...new Set(Object.values(chainedPrefixes))];
@@ -320,18 +269,20 @@ function scanSingleRepo(repoDir, maxScanFiles, repoPrefix) {
     }
   }
   part.vueTemplateRefs = resolveVueTemplateRefs(rawVueTemplates, part.globalComponents);
-  return { part, prefixConfigBuffers, javaConstDecls, feignBuffers, javaCallBuffers, rpcSignalBuffers };
+  return { part, phpFiles, prefixConfigBuffers, javaConstDecls, feignBuffers, javaCallBuffers, rpcSignalBuffers };
 }
 
 /**
  * Indexes multiple repositories fairly (each gets its own `maxScanFiles` budget) and merges source graphs.
  * @param {string[]} repos
- * @param {{ maxScanFiles?: number, apiPrefixes?: string[], prefixSingleRepo?: boolean }} [options]
+ * @param {{ maxScanFiles?: number, apiPrefixes?: string[], prefixSingleRepo?: boolean, rescan?: string|string[],rescanProfile?:string,cache?:UnitCache }} [options]
  */
 export function indexRepositoriesSource(repos, options = {}) {
   const maxScanFiles = options.maxScanFiles || DEFAULT_PER_REPO_SCAN_FILES;
-  const resolved = [...new Set((repos || []).filter(Boolean).map((r) => path.resolve(r)))].filter((r) => fs.existsSync(r));
-  const effectiveRepos = resolved.length === 1 && detectMultiRepoRoots(resolved[0]).length >= 2 ? detectMultiRepoRoots(resolved[0]) : resolved;
+  const scan = createSourceScan(maxScanFiles, options.rescan,options.rescanProfile);
+  const resolved = [...new Set((repos || []).filter(Boolean).map((r) => path.resolve(r)))];
+  const children = resolved.length === 1 ? detectMultiRepoRoots(resolved[0]) : [];
+  const effectiveRepos = children.length >= 2 ? children : resolved;
   const multiMode = effectiveRepos.length > 1 || Boolean(options.prefixSingleRepo);
 
   const usedLabels = new Set();
@@ -356,9 +307,12 @@ export function indexRepositoriesSource(repos, options = {}) {
   const allJavaCallBuffers = [];
   /** @type {Array<{ relFile: string, stripped: string }>} */
   const allRpcBuffers = [];
+  /** @type {import('./php-graph.mjs').Source[]} */
+  const allPhpFiles = [];
 
   effectiveRepos.forEach((repoRoot, idx) => {
-    const { part, prefixConfigBuffers, javaConstDecls, feignBuffers, javaCallBuffers, rpcSignalBuffers } = scanSingleRepo(repoRoot, maxScanFiles, repoLabels[idx]);
+    const { part, phpFiles, prefixConfigBuffers, javaConstDecls, feignBuffers, javaCallBuffers, rpcSignalBuffers } = scanSingleRepo(repoRoot, maxScanFiles, repoLabels[idx], scan,options.cache);
+    allPhpFiles.push(...phpFiles);
     acc.fileCount += part.fileCount;
     acc.truncated = acc.truncated || part.truncated;
     acc.warnings.push(...part.warnings);
@@ -394,6 +348,7 @@ export function indexRepositoriesSource(repos, options = {}) {
     allRpcBuffers.push(...rpcSignalBuffers);
   });
 
+  acc.frontendApiCalls = filterFormSites(acc.frontendApiCalls, acc.backendEndpoints);
   const globalJavaConsts = buildJavaConstantTable(allJavaConstDecls);
   Object.assign(acc, { configHints: extractConfigHints(allPrefixConfigs) });
   for (const cfg of allPrefixConfigs) acc.springPackagePrefixes.push(...extractSpringPrefixRulesFromFile(cfg.relFile, cfg.text, globalJavaConsts));
@@ -429,18 +384,21 @@ export function indexRepositoriesSource(repos, options = {}) {
   for (const [relFile, meta] of Object.entries(acc.phpFileInfos)) {
     if (meta.role === 'controller') acc.controllerChains[relFile] = dbChain.resolveChainForBackendFile(relFile);
   }
-  return acc;
+  const javaGraph = buildJavaGraph(acc);
+  const phpGraph = buildPhpGraph(allPhpFiles);
+  // Dynamic dispatch can be unresolved even when parsing finished. These
+  // semantic gaps remain in each graph's partialFiles and in flow evidence.
+  const partialJava = javaGraph.partialFiles.filter(file => acc.javaFileInfos[file]?.methodUnit?.partial);
+  const scanCoverage = scan.finish([...partialJava, ...phpGraph.parsePartialFiles], acc.warnings);
+  return Object.assign(acc, { javaGraph, phpGraph, scanCoverage });
 }
 
 /**
  * Indexes static routes, API calls, backend endpoints, and DB entities from host repository files (`K-05`).
  * @param {string} repoDir
- * @param {{ maxScanFiles?: number, repos?: string[], apiPrefixes?: string[] }} [options]
+ * @param {{ maxScanFiles?: number, repos?: string[], apiPrefixes?: string[], rescan?: string|string[], rescanProfile?:string }} [options]
  */
 export function indexRepositorySource(repoDir, options = {}) {
   const repos = Array.isArray(options.repos) && options.repos.length > 0 ? options.repos : repoDir ? [repoDir] : [];
-  if (repos.length === 0 || (!options.repos && (!repoDir || !fs.existsSync(repoDir)))) {
-    return createEmptySourceIndex(repoDir || '', []);
-  }
   return indexRepositoriesSource(repos, options);
 }

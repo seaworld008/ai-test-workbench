@@ -1,5 +1,6 @@
 // @ts-check
 import crypto from 'node:crypto';
+import {actionIndex} from './action-evidence.mjs';
 import { SCHEMA_VERSIONS } from '../core/version.mjs';
 
 /**
@@ -117,7 +118,7 @@ function tierOf(score) {
 
 /**
  * Builds the Living Feature Map.
- * @param {{ codeMap: any, backendFileTexts?: Record<string, string>, dataAtlas?: any, nowIso?: string }} input
+ * @param {{ codeMap: any, backendFileTexts?: Record<string, string>, dataAtlas?: any, nowIso?: string, phpGraph?:any }} input
  */
 export function buildFeatureMap(input) {
   const codeMap = input.codeMap || {};
@@ -156,6 +157,8 @@ export function buildFeatureMap(input) {
   /** @type {Set<string>} */
   const usedIds = new Set();
   const features = [];
+  const actions=[];
+  const actionFor=actionIndex(input.phpGraph);
   for (const { file, apis } of [...byController.values()].sort((a, b) => a.file.localeCompare(b.file))) {
     const docs = docCache.get(file) || extractControllerDocs(file, texts[file] || '');
     docCache.set(file, docs);
@@ -183,11 +186,13 @@ export function buildFeatureMap(input) {
       for (const s of a.coveringSpecs || []) specs.add(s);
       for (const f of a.frontendApiFiles || []) frontendApiFiles.add(f);
       if ((a.crossServiceTargets || []).length) crossService = true;
-      operations.push({ api: key, title: docs.operations[a.controllerMethod] || '', write, tested: (a.coveringSpecs || []).length > 0 });
+      const action=actionFor(key,a,docs.operations[a.controllerMethod]||'');
+      if(action)actions.push(action);
+      operations.push({ api: key, title: action?.title || docs.operations[a.controllerMethod] || '', write, tested: (a.coveringSpecs || []).length > 0 });
     }
     for (const ch of chains) {
       const write = WRITE_METHODS.has(String(ch.apiMethod || '').toUpperCase());
-      for (const t of ch.dbTables || []) { tables.add(t); if (write) writeTables.add(t); }
+      for (const t of ch.methodTables || ch.dbTables || []) { tables.add(t); if (write) writeTables.add(t); }
       if (ch.viewFile) views.add(ch.viewFile);
       if (ch.route) routes.add(ch.route);
       for (const s of ch.coveringSpecs || []) specs.add(s);
@@ -308,6 +313,7 @@ export function buildFeatureMap(input) {
   for (const f of features) byTier[/** @type {'P0'|'P1'|'P2'|'P3'} */ (f.criticality.tier)] += 1;
   const tested = features.filter((f) => f.tested).length;
   const summary = {
+    actions:actions.length,
     features: features.length,
     titledFeatures: features.filter((f) => f.titled).length,
     modules: moduleList.length,
@@ -319,7 +325,7 @@ export function buildFeatureMap(input) {
     untestedP0: features.filter((f) => !f.tested && f.criticality.tier === 'P0').length,
     untestedP1: features.filter((f) => !f.tested && f.criticality.tier === 'P1').length,
   };
-  const contentFingerprint = crypto.createHash('sha256').update(JSON.stringify(features)).digest('hex');
+  const contentFingerprint = crypto.createHash('sha256').update(JSON.stringify([features,actions])).digest('hex');
   return {
     schemaVersion: SCHEMA_VERSIONS.featureMap,
     generatedAt: nowIso,
@@ -327,6 +333,7 @@ export function buildFeatureMap(input) {
     summary,
     modules: moduleList,
     features,
+    actions,
     regressionQueue,
     tableGlossary,
   };

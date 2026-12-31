@@ -1,7 +1,10 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
+import { readImportSource } from './import-read.mjs';
 import { GRAPH_EXTS, stripJsCommentsPreserveStrings } from './scanner.mjs';
+
+/** @typedef {import('./import-read.mjs').ImportIssue} ImportIssue */
 
 const SPRING_FACTORIES_RE = /(?:^|\/)META-INF\/spring\.factories$/i;
 const SPRING_AUTOCONFIG_IMPORTS_RE = /(?:^|\/)META-INF\/spring\/org\.springframework\.boot\.autoconfigure\.AutoConfiguration\.imports$/i;
@@ -95,14 +98,20 @@ function parseAutoConfigDescriptor(text, isFactories) {
 /**
  * Discovers `META-INF/spring.factories` and `AutoConfiguration.imports` quickly (skipping `java/` trees).
  * @param {string} repoRoot
+ * @param {string} prefix @param {ImportIssue[]} issues
  */
-function findSpringAutoConfigDescriptors(repoRoot) {
+function findSpringAutoConfigDescriptors(repoRoot, prefix, issues) {
   /** @type {Array<{ moduleDir: string, fqcns: string[] }>} */
   const out = [];
   const walk = (/** @type {string} */ dir, /** @type {number} */ depth) => {
     if (depth > 7) return;
     let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch {
+      issues.push({ file:prefix + (normRel(path.relative(repoRoot, dir)) || '.') + '/',
+        reason:'DIRECTORY_READ_FAILED', sizeBytes:null, limitBytes:null });
+      return;
+    }
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP_SCAN_DIRS.has(entry.name)) continue;
       const full = path.join(dir, entry.name);
@@ -114,7 +123,8 @@ function findSpringAutoConfigDescriptors(repoRoot) {
         ]) {
           const fp = path.join(full, /** @type {string} */ (sub));
           if (!fs.existsSync(fp)) continue;
-          try { out.push({ moduleDir, fqcns: parseAutoConfigDescriptor(fs.readFileSync(fp, 'utf8'), Boolean(isFac)) }); } catch { /* ignore */ }
+          const text = readImportSource(fp, prefix + normRel(path.relative(repoRoot, fp)), issues);
+          if (text !== null) out.push({ moduleDir, fqcns: parseAutoConfigDescriptor(text, Boolean(isFac)) });
         }
         continue;
       }
@@ -128,15 +138,18 @@ function findSpringAutoConfigDescriptors(repoRoot) {
 /**
  * Resolves Spring AutoConfiguration classes and all Java classes they import/reference.
  * @param {Array<{ root: string, label: string }>} labeledRepos
+ * @param {Record<string,any>} [javaFileInfos] During map sync, only inspect already admitted source files.
  */
-export function collectSpringAutoConfigRegistry(labeledRepos) {
+export function collectSpringAutoConfigRegistry(labeledRepos, javaFileInfos) {
+  /** @type {ImportIssue[]} */ const issues = [];
   /** @type {Set<string>} */ const autoConfigFqcns = new Set();
   /** @type {Set<string>} */ const referencedFqcns = new Set();
   /** @type {Set<string>} */ const referencedSimpleNames = new Set();
   /** @type {Set<string>} */ const autoConfigRelFiles = new Set();
 
   for (const { root, label } of labeledRepos) {
-    for (const desc of findSpringAutoConfigDescriptors(root)) {
+    const prefix = label ? label + '/' : '';
+    for (const desc of findSpringAutoConfigDescriptors(root, prefix, issues)) {
       for (const fqcn of desc.fqcns) {
         autoConfigFqcns.add(fqcn);
         const relJava = `${fqcn.replace(/\./g, '/')}.java`;
@@ -144,28 +157,31 @@ export function collectSpringAutoConfigRegistry(labeledRepos) {
           .find((p) => fs.existsSync(p));
         if (!hit) continue;
         const bare = normRel(path.relative(root, hit));
-        autoConfigRelFiles.add(label ? `${label}/${bare}` : bare);
-        try {
-          const text = stripJsCommentsPreserveStrings(fs.readFileSync(hit, 'utf8'));
-          const pkg = text.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m)?.[1] || '';
-          for (const m of text.matchAll(/^\s*import\s+(?:static\s+)?([a-zA-Z0-9_.$]+)\s*;/gm)) referencedFqcns.add(m[1]);
-          for (const m of text.matchAll(/\b(?:new\s+|(?:FilterRegistrationBean|WebFilter|HandlerInterceptor|Interceptor)<)([A-Z][A-Za-z0-9_$]*)/g)) {
-            referencedSimpleNames.add(m[1]);
-            if (pkg) referencedFqcns.add(`${pkg}.${m[1]}`);
-          }
-        } catch { /* ignore */ }
+        if (bare.startsWith('../') || path.isAbsolute(bare)) continue;
+        const file = prefix + bare;
+        autoConfigRelFiles.add(file);
+        const raw = javaFileInfos ? javaFileInfos[file]?.methodUnit?.source : readImportSource(hit, file, issues);
+        if (typeof raw !== 'string') continue;
+        const text = stripJsCommentsPreserveStrings(raw);
+        const pkg = text.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m)?.[1] || '';
+        for (const m of text.matchAll(/^\s*import\s+(?:static\s+)?([a-zA-Z0-9_.$]+)\s*;/gm)) referencedFqcns.add(m[1]);
+        for (const m of text.matchAll(/\b(?:new\s+|(?:FilterRegistrationBean|WebFilter|HandlerInterceptor|Interceptor)<)([A-Z][A-Za-z0-9_$]*)/g)) {
+          referencedSimpleNames.add(m[1]);
+          if (pkg) referencedFqcns.add(`${pkg}.${m[1]}`);
+        }
       }
     }
   }
-  return { autoConfigFqcns, referencedFqcns, referencedSimpleNames, autoConfigRelFiles };
+  return { autoConfigFqcns, referencedFqcns, referencedSimpleNames, autoConfigRelFiles, issues };
 }
 
 /**
  * Extracts `Vue.component('Name', Comp)` / `app.component('Name', Comp)` global registrations from `src/main.[jt]s`.
  * @param {Array<{ root: string, label: string }>} labeledRepos
+ * @param {ImportIssue[]} [issues]
  * @returns {Map<string, { name: string, sourceEntry: string }>}
  */
-export function collectVueGlobalRegistrations(labeledRepos) {
+export function collectVueGlobalRegistrations(labeledRepos, issues = []) {
   /** @type {Map<string, { name: string, sourceEntry: string }>} */
   const registered = new Map();
   const resolveImportFile = (/** @type {string} */ root, /** @type {string} */ entryRel, /** @type {string} */ spec) => {
@@ -186,8 +202,9 @@ export function collectVueGlobalRegistrations(labeledRepos) {
     for (const entryRel of ['src/main.js', 'src/main.ts', 'src/components/index.js', 'src/components/index.ts']) {
       const abs = path.join(root, entryRel);
       if (!fs.existsSync(abs)) continue;
-      let text = '';
-      try { text = stripJsCommentsPreserveStrings(fs.readFileSync(abs, 'utf8')); } catch { continue; }
+      const raw = readImportSource(abs, label ? label + '/' + entryRel : entryRel, issues);
+      if (raw === null) continue;
+      const text = stripJsCommentsPreserveStrings(raw);
       /** @type {Map<string, string>} */
       const importByIdent = new Map();
       for (const m of text.matchAll(/import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"`]([^'"`]+)['"`]/g)) {
@@ -203,14 +220,10 @@ export function collectVueGlobalRegistrations(labeledRepos) {
   return registered;
 }
 
-/** @param {string} absPath */
-function inspectJavaGlobalInfraFile(absPath) {
-  let raw = '';
-  try {
-    const st = fs.statSync(absPath);
-    if (!st.isFile() || st.size > 512 * 1024) return null;
-    raw = fs.readFileSync(absPath, 'utf8');
-  } catch { return null; }
+/** @param {string} absPath @param {string} file @param {ImportIssue[]} issues */
+function inspectJavaGlobalInfraFile(absPath, file, issues) {
+  const raw = readImportSource(absPath, file, issues);
+  if (raw === null) return null;
   const text = stripJsCommentsPreserveStrings(raw);
   const pkg = text.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m)?.[1] || '';
   const className = text.match(/\b(?:class|interface|record)\s+([A-Za-z0-9_$]+)/)?.[1] || path.basename(absPath, '.java');
@@ -249,6 +262,13 @@ export function detectGlobalInfraImpact(changedFiles, repoRoots, graphIndex = nu
 
   /** @type {ReturnType<typeof collectSpringAutoConfigRegistry> | null} */ let springReg = null;
   /** @type {ReturnType<typeof collectVueGlobalRegistrations> | null} */ let vueRegs = null;
+  /** @type {ImportIssue[]} */ const vueIssues = [];
+  /** @param {string} file @param {ImportIssue[]} issues */
+  const incomplete = (file, issues) => {
+    if (!issues.length) return false;
+    flag(file, 'incomplete-global-scan: ' + issues[0].reason + ' ' + issues[0].file);
+    return true;
+  };
 
   for (const rawFile of changedFiles || []) {
     const file = normRel(rawFile);
@@ -260,10 +280,16 @@ export function detectGlobalInfraImpact(changedFiles, repoRoots, graphIndex = nu
 
     if (file.endsWith('.java')) {
       const resolved = resolveRepoFilePath(file, labeledRepos);
-      const info = resolved ? inspectJavaGlobalInfraFile(resolved.absPath) : null;
+      /** @type {ImportIssue[]} */ const issues = [];
+      // Explicit file lists can describe a hypothetical edit in a graph-only
+      // snapshot. Only existing inputs are part of this local inspection.
+      const info = resolved && fs.existsSync(resolved.absPath)
+        ? inspectJavaGlobalInfraFile(resolved.absPath, file, issues) : null;
+      if (incomplete(file, issues)) continue;
       if (info?.matchedRule) { flag(file, `${info.matchedRule}: ${file}`); continue; }
       if (info) {
         if (!springReg) springReg = collectSpringAutoConfigRegistry(labeledRepos);
+        if (incomplete(file, springReg.issues)) continue;
         if (springReg.autoConfigRelFiles.has(file) || springReg.autoConfigFqcns.has(info.fqcn)) {
           flag(file, `spring-factories-autoconfig: ${file} (${info.fqcn})`);
           continue;
@@ -276,7 +302,8 @@ export function detectGlobalInfraImpact(changedFiles, repoRoots, graphIndex = nu
     }
     if (/\.(?:vue|[jt]sx?)$/i.test(file)) {
       const gcEntry = graphGlobalComps?.[file];
-      if (!vueRegs) vueRegs = collectVueGlobalRegistrations(labeledRepos);
+      if (!vueRegs) vueRegs = collectVueGlobalRegistrations(labeledRepos, vueIssues);
+      if (incomplete(file, vueIssues)) continue;
       const diskReg = vueRegs.get(file);
       if (gcEntry || diskReg) {
         const complete = Boolean(gcEntry?.complete === true && Array.isArray(gcEntry.consumers) && gcEntry.consumers.length > 0 && graphClean);

@@ -48,8 +48,9 @@ export function endpointsForMethod(file, method, index, apis) {
 
 /** Build a bounded view, never use display limits for test selection.
  * @param {any} cm @param {any} atlas @param {Set<string>} directKeys @param {Set<string>} tables
+ * @param {Set<string>} [sharedKeys] @param {Set<string>} [businessSpecs]
  */
-export function relatedOperations(cm, atlas, directKeys, tables) {
+export function relatedOperations(cm, atlas, directKeys, tables, sharedKeys = new Set(), businessSpecs) {
   const touched = new Set([...tables].map(lower));
   const declared = new Set();
   const inferred = new Set();
@@ -78,6 +79,7 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
     const links = (a.linkedDbTables || []).map(lower);
     const kind = directKeys.has(api)
       ? 'direct'
+      : sharedKeys.has(api) ? 'shared-table'
       : links.some((/** @type {string} */ t) => declared.has(t))
         ? 'declared'
         : links.some((/** @type {string} */ t) => inferred.has(t))
@@ -87,9 +89,10 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
     const specs = [
       ...new Set([
         ...(a.coveringSpecs || []),
-        ...(a.linkedRoutes || []).flatMap((/** @type {string} */ r) => cm.routes?.[r]?.coveringSpecs || []),
+        ...(a.linkedRoutes || []).flatMap((/** @type {string} */ r) =>
+          businessSpecs ? cm.routes?.[r]?.uiSpecs ?? cm.routes?.[r]?.coveringSpecs ?? [] : cm.routes?.[r]?.coveringSpecs || []),
       ]),
-    ];
+    ].filter(sp => !businessSpecs || businessSpecs.has(sp));
     for (const spec of specs) candidates.push({ spec: String(spec), via: 'data-' + kind + ': ' + clean(api) });
     paths.push({
       api: clean(api),
@@ -104,17 +107,22 @@ export function relatedOperations(cm, atlas, directKeys, tables) {
     });
   }
   // Sort the complete set before bounding the presentation. Test candidates stay unbounded.
-  const order = ['direct', 'declared', 'inferred', 'ambiguous'];
+  const order = ['direct', 'declared', 'shared-table', 'inferred', 'ambiguous'];
   paths.sort((a,b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.api.localeCompare(b.api, 'en'));
   edges.sort((a,b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.source.localeCompare(b.source, 'en'));
   for (const p of paths) if (!p.specs.length) missing.push(p.api);
   return { paths, edges, missing, candidates };
 }
 
-/** @param {string[]} files @param {any} cm @param {any} atlas */
-export function impactLinks(files, cm, atlas) {
+/** @param {string[]} files @param {any} cm @param {any} atlas @param {Iterable<string>} [callerApis] @param {Set<string>} [businessSpecs] */
+export function impactLinks(files, cm, atlas, callerApis = [], businessSpecs) {
   const targets = new Set(files.map((f) => path.posix.normalize(f.replaceAll('\\', '/'))));
-  const keys = new Set();
+  const callers = new Set(callerApis);
+  const keys = new Set(callers);
+  // A reverse witness establishes the caller, not ownership of its other
+  // tables. Only expand from the changed code or its own entry points.
+  const expandTables = (/** @type {string} */ key, /** @type {any} */ api) =>
+    !callers.has(key) || targets.has(api.controllerFile) || targets.has(api.viewFile) || targets.has(api.frontendApiFile);
   const tables = new Set();
   for (const e of atlas?.entities || [])
     if (e.codeFiles?.some((/** @type {string} */ f) => targets.has(f))) tables.add(lower(e.table));
@@ -130,20 +138,24 @@ export function impactLinks(files, cm, atlas) {
         ...(ch.feignFiles || []),
       ].some((f) => targets.has(f))
     ) {
-      keys.add(ch.apiMethod + ' ' + ch.apiPath);
-      for (const t of ch.dbTables || []) tables.add(lower(t));
+      const key=ch.apiMethod + ' ' + ch.apiPath;
+      keys.add(key);
+      if(expandTables(key,ch))for (const t of ch.methodTables || ch.dbTables || []) tables.add(lower(t));
     }
   }
   for (const [k, a] of Object.entries(cm?.apis || {})) {
-    if (targets.has(a.controllerFile) || a.frontendApiFiles?.some((/** @type {string} */ f) => targets.has(f))) {
+    if (keys.has(k) || targets.has(a.controllerFile) || a.frontendApiFiles?.some((/** @type {string} */ f) => targets.has(f))) {
       keys.add(k);
-      for (const t of a.linkedDbTables || []) tables.add(lower(t));
+      if(expandTables(k,a))for (const t of a.linkedDbTables || []) tables.add(lower(t));
     }
   }
+  // Sharing a table is useful for ordering a regression queue. It does not
+  // establish a call, even when the peer has a directly resolved controller.
+  const sharedKeys = new Set();
   for (const [k, a] of Object.entries(cm?.apis || {})) {
-    if (a.linkedDbTables?.some((/** @type {string} */ t) => tables.has(lower(t)))) keys.add(k);
+    if (a.linkedDbTables?.some((/** @type {string} */ t) => tables.has(lower(t)))) sharedKeys.add(k);
   }
-  return relatedOperations(cm || {}, atlas, keys, tables);
+  return relatedOperations(cm || {}, atlas, keys, tables, sharedKeys, businessSpecs);
 }
 
 /** Tables mentioned by separate statements are not evidence of a join.

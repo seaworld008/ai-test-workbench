@@ -20,7 +20,9 @@ import { reconcileExploreWithCodeMap } from '../../src/explore/reconcile.mjs';
 
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-auto-')));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // Windows may still hold the loopback child process's working directory
+  // briefly after taskkill. Retry only fixture cleanup, never a test assertion.
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }));
   const qa = path.join(root, 'qa');
   for (const p of ['tests/api', 'tests/e2e', 'knowledge']) fs.mkdirSync(path.join(qa, p), { recursive: true });
   fs.writeFileSync(path.join(qa, 'playwright.config.ts'), 'export default {};');
