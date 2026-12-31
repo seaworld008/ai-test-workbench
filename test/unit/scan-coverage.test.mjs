@@ -27,7 +27,10 @@ test('extended rescan remains explicit and bounded per file and across all roots
 });
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-coverage-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => {
+    t.mock.restoreAll();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
   const repo = path.join(root, '样本 项目');
   const qa = path.join(root, 'qa');
   fs.mkdirSync(qa);

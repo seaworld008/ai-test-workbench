@@ -10,7 +10,11 @@ import { indexRepositorySource } from '../../src/codemap/adapters.mjs';
 const limit = 512 * 1024;
 function fixture(t) {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'aitw-import-coverage-'));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  t.after(() => {
+    // Node 22's recursive cleanup can use the same readdirSync we fault-inject.
+    t.mock.restoreAll();
+    fs.rmSync(repo, { recursive: true, force: true });
+  });
   const write = (file, text, bytes = 0) => {
     const full = path.join(repo, file);
     fs.mkdirSync(path.dirname(full), { recursive: true });
